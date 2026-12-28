@@ -33,8 +33,8 @@ import {
   playCoin
 } from "./sfx.js";
 
-const LOCAL_STATE_KEY = "ub_local_state_v15";
-const LANG_KEY = "ub_lang_v15";
+const LOCAL_STATE_KEY = "ub_local_state_v16";
+const LANG_KEY = "ub_lang_v16";
 let CURRENT_LANG = localStorage.getItem(LANG_KEY) || "en";
 function t(key) { return (I18N[CURRENT_LANG] && I18N[CURRENT_LANG][key]) || I18N.en[key] || key; }
 const LOCAL_USERS_DB_KEY = "ub_local_users_db_v9";
@@ -785,7 +785,7 @@ function updateTopbar() {
       ? `👑 ${state.username} <span class="admin-badge ${isSuper ? "super-badge" : ""}" style="margin-left:4px">${isSuper ? "OWNER" : "ADMIN"}</span>`
       : `👤 ${state.username}`;
   } else {
-    userBtn.textContent = "🔑 Войти";
+    userBtn.textContent = t("signIn");
   }
 }
 
@@ -1116,12 +1116,14 @@ function renderDailyGiftsModal() {
     card.className = `daily-day-card ${gift.day === 7 ? "day-7" : ""} ${isClaimed ? "claimed" : ""} ${isToday ? "today" : ""}`;
     const statusText = isClaimed ? "✓ Получено" : isToday ? "Доступно сейчас!" : `День ${gift.day}`;
 
+    const dTitle = gift.day === 7 ? t("dailyDay7Title") : gift.coins ? t("dailyCoinsTitle")(gift.coins) : t(PACKS.find(p => p.id === gift.packId)?.i18nKey || "packRare");
+    const dDesc = gift.day === 7 ? t("dailyDay7Desc") : gift.packId ? t("dailyPackDesc")(3) : t("dailyCoinsDesc");
+    const stText = isClaimed ? t("claimedLabel") : isToday ? t("availableNow") : t("dayN")(gift.day);
     card.innerHTML = `
-      <span class="daily-day-num">День ${gift.day}</span>
-      <div class="daily-day-icon">${gift.icon}</div>
-      <div class="daily-day-title">${gift.title}</div>
-      <div class="daily-day-desc">${gift.desc}</div>
-      <span class="daily-status-pill">${statusText}</span>
+      <span class="daily-day-num">${t("dayN")(gift.day)}</span>
+      <div class="daily-day-title">${dTitle}</div>
+      <div class="daily-day-desc">${dDesc}</div>
+      <span class="daily-status-pill">${stText}</span>
     `;
     frag.appendChild(card);
   });
@@ -1132,11 +1134,11 @@ function renderDailyGiftsModal() {
 
   if (alreadyClaimed) {
     claimBtn.disabled = true;
-    claimBtn.textContent = "✓ Подарок на сегодня (МСК) уже получен — возвращайтесь после 00:00 МСК";
+    claimBtn.textContent = t("dailyClaimed");
   } else {
     const todayGift = DAILY_GIFTS[currentDay - 1];
     claimBtn.disabled = false;
-    claimBtn.textContent = `🎁 Забрать подарок (День ${currentDay}): ${todayGift.title}`;
+    claimBtn.textContent = `${t("claimDaily")} (${t("dayN")(currentDay)})`;
   }
 }
 
@@ -1377,10 +1379,12 @@ function renderDifficultySelector() {
   Object.values(DIFFICULTIES).forEach(diff => {
     const el = document.createElement("div");
     el.className = `diff-card ${selectedDifficulty === diff.id ? "selected" : ""}`;
+    const dName = diff.id === "semi" ? t("diffSemiName") : diff.id === "legends" ? t("diffLegendsName") : t("diffFinalName");
+    const dDesc = diff.id === "semi" ? t("diffSemiDesc") : diff.id === "legends" ? t("diffLegendsDesc") : t("diffFinalDesc");
     el.innerHTML = `
-      <h3>${diff.name}</h3>
-      <p>${diff.desc}</p>
-      <span class="diff-reward">🏆 Победа: +${diff.rewardWin} UC${diff.bonusCard ? " + карта!" : ""}</span>
+      <h3>${dName}</h3>
+      <p>${dDesc}</p>
+      <span class="diff-reward">${t("diffWinBadge")(diff.rewardWin, diff.bonusCard)}</span>
     `;
     el.addEventListener("click", () => {
       selectedDifficulty = diff.id;
@@ -2427,7 +2431,47 @@ function applyLanguage(lang) {
   document.getElementById("daily-modal-sub").textContent = t("dailyModalSub");
   document.getElementById("pack-reveal-all-btn").textContent = t("revealAll");
   document.getElementById("pack-done-btn").textContent = t("claimCollection");
-  document.getElementById("walkout-continue").textContent = "Continue";
+  document.getElementById("walkout-continue").textContent = t("continueBtn");
+  document.getElementById("picker-clear-btn").textContent = t("clearSlot");
+  document.querySelector("#picker-modal h2").textContent = t("selectCardForSlot");
+  document.querySelector("#mode-leaderboard h3").textContent = t("tabLeaderboard");
+  const lbThs = document.querySelectorAll("#mode-leaderboard th");
+  if (lbThs.length === 4) {
+    lbThs[0].textContent = t("lbRank");
+    lbThs[1].textContent = t("lbPlayer");
+    lbThs[2].textContent = t("lbWL");
+    lbThs[3].textContent = t("lbBalance");
+  }
+  const rarSel = document.getElementById("filter-rarity");
+  if (rarSel && rarSel.options.length === 7) {
+    rarSel.options[0].textContent = t("allRarities");
+    rarSel.options[1].textContent = t("rarityUltra");
+    rarSel.options[2].textContent = t("rarityLegendary");
+    rarSel.options[3].textContent = t("rarityMythic");
+    rarSel.options[4].textContent = t("rarityEpic");
+    rarSel.options[5].textContent = t("raritySuper");
+    rarSel.options[6].textContent = t("rarityRare");
+  }
+  const seaSel = document.getElementById("filter-season");
+  if (seaSel && seaSel.options.length === 9) {
+    seaSel.options[0].textContent = t("allSeasons");
+    for (let i = 1; i <= 8; i++) seaSel.options[i].textContent = t("seasonN")(i);
+  }
+  const admSec = document.getElementById("sec-admin");
+  if (admSec) {
+    const h1 = admSec.querySelector(".section-header h1");
+    const sub = admSec.querySelector(".section-header p");
+    if (h1 && h1.firstChild) h1.firstChild.nodeValue = t("adminTitle") + " ";
+    if (sub) sub.textContent = t("adminSub");
+    document.getElementById("adm-export-json-btn").textContent = t("exportCards");
+    const cards = admSec.querySelectorAll(".admin-panel-card h3");
+    if (cards[0]) cards[0].textContent = t("grantResources");
+    if (cards[1]) cards[1].textContent = t("cardEditor");
+    if (cards[2]) cards[2].textContent = t("usersTitle");
+    document.getElementById("adm-save-card-btn").textContent = t("saveCard");
+    document.getElementById("adm-users-search").placeholder = t("usersSearch");
+    document.getElementById("adm-users-refresh-btn").textContent = t("refreshBtn");
+  }
 
   renderPacks();
   renderCollection();

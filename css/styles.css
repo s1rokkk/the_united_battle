@@ -293,41 +293,49 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
   gap: 10px;
 }
 
+/* Rectangular foil booster pack with crimped top/bottom seals */
 .pack-foil {
   position: relative;
   width: 100%;
-  max-width: 210px;
-  height: 188px;
-  border-radius: 10px;
-  padding: 22px 12px 18px;
+  max-width: 184px;
+  height: 256px;
+  border-radius: 6px;
+  padding: 26px 12px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
   overflow: hidden;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  transition: transform 0.18s ease;
 }
+.pack-box:hover .pack-foil { transform: translate3d(0, -3px, 0); }
 .pack-foil::before, .pack-foil::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
-  height: 12px;
-  background: repeating-linear-gradient(90deg, rgba(255,255,255,0.25) 0 3px, rgba(0,0,0,0.3) 3px 6px);
+  height: 15px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.24) 0 3px,
+    rgba(0, 0, 0, 0.36) 3px 6px
+  );
   pointer-events: none;
 }
-.pack-foil::before { top: 0; }
-.pack-foil::after { bottom: 0; }
-.pack-foil-logo { height: 24px; width: auto; object-fit: contain; }
-.pack-foil-tier { font-size: 0.86rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; background: rgba(0,0,0,0.35); padding: 4px 10px; border-radius: 6px; }
-.pack-foil-bar { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.08em; color: #fde68a; }
+.pack-foil::before { top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.25); }
+.pack-foil::after { bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.22); }
+.pack-foil-logo { height: 26px; width: auto; object-fit: contain; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.45)); }
+.pack-foil-tier { font-size: 0.82rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.22); padding: 5px 10px; border-radius: 6px; }
+.pack-foil-bar { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.1em; padding: 3px 8px; border-radius: 4px; background: rgba(0,0,0,0.48); color: #fde68a; }
 
-.pack-free .pack-foil { background: linear-gradient(155deg, #64748b, #334155); }
-.pack-rare .pack-foil { background: linear-gradient(155deg, #22c55e, #14532d); }
-.pack-super_rare .pack-foil { background: linear-gradient(155deg, #3b82f6, #1e3a8a); }
-.pack-epic .pack-foil { background: linear-gradient(155deg, #a855f7, #4c1d95); }
-.pack-mythic .pack-foil { background: linear-gradient(155deg, #f43f5e, #881337); }
-.pack-legendary .pack-foil { background: linear-gradient(155deg, #facc15, #78350f); color: #1f1300; }
+.pack-free .pack-foil { background: linear-gradient(165deg, #64748b 0%, #334155 58%, #0f172a 100%); }
+.pack-rare .pack-foil { background: linear-gradient(165deg, #22c55e 0%, #15803d 58%, #052e16 100%); }
+.pack-super_rare .pack-foil { background: linear-gradient(165deg, #3b82f6 0%, #1d4ed8 58%, #172554 100%); }
+.pack-epic .pack-foil { background: linear-gradient(165deg, #a855f7 0%, #6b21a8 58%, #2e1065 100%); }
+.pack-mythic .pack-foil { background: linear-gradient(165deg, #f43f5e 0%, #be123c 58%, #4c0519 100%); }
+.pack-legendary .pack-foil { background: linear-gradient(165deg, #facc15 0%, #ca8a04 58%, #451a03 100%); color: #1f1300; }
 
 .pack-title { font-size: 1rem; }
 .pack-meta-pill, .free-limit-pill { font-size: 0.74rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--muted); }
