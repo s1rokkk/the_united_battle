@@ -1,0 +1,2394 @@
+import { APP_CONFIG } from "./config.js";
+import {
+  getCachedVideoId,
+  setCachedVideoId,
+  getThumbnailUrl,
+  getFallbackArtwork,
+  resolveCardYouTubeId,
+  getEffectiveYouTubeKey,
+  setCustomYouTubeKey
+} from "./youtube.js";
+import {
+  getSupabaseConfig,
+  setCustomSupabaseConfig,
+  isSupabaseConfigured,
+  getCurrentUser,
+  signInUsername,
+  signUpUsername,
+  signOutUser,
+  loadCloudProfile,
+  saveCloudProfile,
+  fetchLeaderboard,
+  fetchAllProfilesAdmin,
+  updateProfileAdmin
+} from "./supabaseClient.js";
+import {
+  isMuted,
+  toggleMute,
+  playFlip,
+  playGoldWalkout,
+  playWin,
+  playLose,
+  playCoin
+} from "./sfx.js";
+
+const LOCAL_STATE_KEY = "ub_local_state_v14";
+const LOCAL_USERS_DB_KEY = "ub_local_users_db_v9";
+const CUSTOM_CARDS_KEY = "ub_admin_cards_v9";
+
+const FREE_DROP_DAILY_LIMIT = 50;
+const DUPES_PER_UPGRADE = 5;
+
+// ============================================================
+// BRAWL STARS RARITY SYSTEM + DUPLICATE EVOLUTION
+// ============================================================
+const RARITY_ORDER = [
+  "common",
+  "rare",
+  "super_rare",
+  "epic",
+  "mythic",
+  "legendary",
+  "ultra_legendary"
+];
+
+const RARITY_META = {
+  common:          { label: "Common",            icon: "⚪", sell: 15  },
+  rare:            { label: "Rare",              icon: "🟢", sell: 35  },
+  super_rare:      { label: "Super Rare",        icon: "🔵", sell: 75  },
+  epic:            { label: "Epic",              icon: "🟣", sell: 160 },
+  mythic:          { label: "Mythic",            icon: "🔴", sell: 350 },
+  legendary:       { label: "Legendary",         icon: "🟡", sell: 900 },
+  ultra_legendary: { label: "Ultra Legendary",   icon: "🌈", sell: 1800 }
+};
+
+// Лимиты эволюции по базовой редкости:
+// Обычные и Редкие -> максимум Мифическая
+// Сверхредкие, Эпические, Мифические -> максимум Легендарная
+// Легендарные -> Сверхлегендарная (показатели > 100!)
+const MAX_RARITY_BY_BASE = {
+  common: "mythic",
+  rare: "mythic",
+  super_rare: "legendary",
+  epic: "legendary",
+  mythic: "legendary",
+  legendary: "ultra_legendary",
+  ultra_legendary: "ultra_legendary"
+};
+
+// Прибавка к каждому показателю (МЕЛ / ТКС / ИНС) при переходе на следующую редкость
+const STEP_BOOST_INTO = {
+  rare: 5,
+  super_rare: 5,
+  epic: 5,
+  mythic: 5,
+  legendary: 6,
+  ultra_legendary: 10 // > 100 stats!
+};
+
+// ============================================================
+// UNITED PACKS (BRAWL STARS STYLE PACKS)
+// ============================================================
+const PACKS = [
+  {
+    id: "free",
+    name: "Free Pack",
+    shortName: "FREE PACK",
+    starIcon: "⭐",
+    price: 0,
+    count: 1,
+    isFree: true,
+    dailyLimit: FREE_DROP_DAILY_LIMIT,
+    oddsLabel: "78% Common • 20.5% Rare • 1.5% Super Rare",
+    weights: { common: 78, rare: 20.5, super_rare: 1.5 }
+  },
+  {
+    id: "rare",
+    name: "Rare Pack",
+    shortName: "RARE",
+    starIcon: "⭐",
+    price: 200,
+    count: 3,
+    oddsLabel: "30% Common • 55% Rare • 14% Super Rare • 1% Epic",
+    weights: { common: 30, rare: 55, super_rare: 14, epic: 1 }
+  },
+  {
+    id: "super_rare",
+    name: "Super Rare Pack",
+    shortName: "SUPER RARE",
+    starIcon: "⭐",
+    price: 500,
+    count: 3,
+    oddsLabel: "25% Rare • 57% Super Rare • 16% Epic • 2% Mythic",
+    weights: { rare: 25, super_rare: 57, epic: 16, mythic: 2 }
+  },
+  {
+    id: "epic",
+    name: "Epic Pack",
+    shortName: "EPIC",
+    starIcon: "⭐",
+    price: 1200,
+    count: 3,
+    oddsLabel: "16% Super Rare • 66% Epic • 17% Mythic • 1% Leg",
+    weights: { super_rare: 16, epic: 66, mythic: 17, legendary: 1 }
+  },
+  {
+    id: "mythic",
+    name: "Mythic Pack",
+    shortName: "MYTHIC",
+    starIcon: "⭐",
+    price: 3000,
+    count: 3,
+    oddsLabel: "24% Epic • 72% Mythic • 4% Legendary",
+    weights: { epic: 24, mythic: 72, legendary: 4 }
+  },
+  {
+    id: "legendary",
+    name: "Legendary Pack",
+    shortName: "LEGENDARY",
+    starIcon: "🌟",
+    price: 7500,
+    count: 3,
+    oddsLabel: "12% Epic • 73% Mythic • 15% Legendary!",
+    weights: { epic: 12, mythic: 73, legendary: 15 }
+  }
+];
+
+// 7-дневная линейка разных ежедневных подарков по МСК (сброс в 00:00 МСК)
+const DAILY_GIFTS = [
+  { day: 1, icon: "🪙", title: "+150 UC", desc: "Стартовый бонус дня", coins: 150 },
+  { day: 2, icon: "🟢", title: "Редкий Пак", desc: "3 закрытые карты", packId: "rare" },
+  { day: 3, icon: "🪙", title: "+250 UC", desc: "Поддержка зрителей", coins: 250 },
+  { day: 4, icon: "🔵", title: "Сверхредкий Пак", desc: "3 карты (до Мифика)", packId: "super_rare" },
+  { day: 5, icon: "💰", title: "+400 UC", desc: "Награда за серию", coins: 400 },
+  { day: 6, icon: "💰", title: "+600 UC", desc: "Почти у финиша!", coins: 600 },
+  { day: 7, icon: "🟣", title: "+1000 UC + Эпик Пак", desc: "Главный приз недели!", coins: 1000, packId: "epic" }
+];
+
+// ============================================================
+// QUESTS SYSTEM (DAILY BY MSK + PERMANENT MILESTONES)
+// ============================================================
+const DAILY_QUESTS = [
+  { id: "d_free5",   title: "Первые Паки",   desc: "Открой 5 бесплатных Паков сегодня",         key: "freeDrops",      target: 5,  reward: 90 },
+  { id: "d_free25",  title: "Мастер паков",        desc: "Открой 25 бесплатных Паков сегодня",        key: "freeDrops",      target: 25, reward: 220 },
+  { id: "d_paid1",   title: "Премиум-пак",         desc: "Открой 1 платный Пак сегодня",              key: "paidDrops",      target: 1,  reward: 180 },
+  { id: "d_battle1", title: "Выход на сцену",       desc: "Сыграй 1 баттл составов (5 раундов)",              key: "battlesPlayed",  target: 1,  reward: 140 },
+  { id: "d_win2",    title: "Триумфатор",           desc: "Победи в 2 баттлах составов",                      key: "battlesWon",     target: 2,  reward: 300 },
+  { id: "d_blitz6",  title: "Музыкальная интуиция", desc: "Угадай 6 карт в Блиц-дуэли",                       key: "blitzCorrect",   target: 6,  reward: 160 },
+  { id: "d_streak5", title: "Горячая серия",        desc: "Сделай серию из 5 верных ответов в Блиц-дуэли",    key: "blitzBestToday", target: 5,  reward: 260 },
+  { id: "d_evo1",    title: "Эволюция редкости",    desc: "Повысь редкость любой карты за 5 повторок",        key: "upgradesToday",  target: 1,  reward: 350 }
+];
+
+const MILESTONE_QUESTS = [
+  { id: "m_col25",   title: "Коллекционер I",       desc: "Собери 25 уникальных карточек",                    getVal: () => new Set(state.collection).size, target: 25,  reward: 300 },
+  { id: "m_col75",   title: "Коллекционер II",      desc: "Собери 75 уникальных карточек",                    getVal: () => new Set(state.collection).size, target: 75,  reward: 800 },
+  { id: "m_col150",  title: "Коллекционер III",     desc: "Собери 150 уникальных карточек",                   getVal: () => new Set(state.collection).size, target: 150, reward: 1800 },
+  { id: "m_squad5",  title: "Полная пятёрка",       desc: "Собери полный состав из 5 карточек",               getVal: () => state.squad.filter(Boolean).length, target: 5, reward: 200 },
+  { id: "m_evo1",    title: "Первая прокачка",      desc: "Улучши любую карточку через 5 повторок",           getVal: () => Object.values(state.cardUpgrades || {}).reduce((a, b) => a + b, 0), target: 1, reward: 250 },
+  { id: "m_ultra1",  title: "Сверхлегенда (>100)",  desc: "Прокачай Легендарную карту в Сверхлегендарную",    getVal: () => countUltraLegendaries(), target: 1, reward: 2500 },
+  { id: "m_wins10",  title: "Ветеран сцены",        desc: "Одержи 10 побед в баттлах составов",               getVal: () => state.wins || 0, target: 10, reward: 1000 }
+];
+
+const DIFFICULTIES = {
+  semi: {
+    id: "semi",
+    name: "Полуфинал",
+    desc: "Сбалансированный соперник (Обычные, Редкие, Сверхредкие)",
+    rewardWin: 110,
+    rewardDraw: 50,
+    rewardLose: 20,
+    filter: c => c.ovr <= 81
+  },
+  final: {
+    id: "final",
+    name: "Гранд-финал",
+    desc: "Сильные финалисты (Эпические, Мифические и редкие Леги)",
+    rewardWin: 240,
+    rewardDraw: 100,
+    rewardLose: 40,
+    filter: c => c.ovr >= 80
+  },
+  legends: {
+    id: "legends",
+    name: "Арена Легенд",
+    desc: "Элита TUSC (Мифические и Легендарки) + бонусная Эпик/Мифик карта за победу!",
+    rewardWin: 450,
+    rewardDraw: 180,
+    rewardLose: 70,
+    bonusCard: true,
+    filter: c => c.ovr >= 87
+  }
+};
+
+const STAT_META = {
+  mel: { label: "🎵 Melody (MEL)", short: "MEL" },
+  lyr: { label: "✍️ Lyrics (LYR)", short: "LYR" },
+  ins: { label: "🎸 Staging (STG)", short: "STG" },
+  ovr: { label: "⭐ Overall (OVR)", short: "OVR" }
+};
+
+const SQUAD_ROLES = [
+  "Captain / Hit",
+  "Melody (MEL)",
+  "Lyrics (LYR)",
+  "Staging (STG)",
+  "Joker / Final"
+];
+
+const COUNTRY_CODES = {
+  "albania": "al", "andorra": "ad", "armenia": "am", "australia": "au", "austria": "at",
+  "azerbaijan": "az", "belarus": "by", "belgium": "be", "bosnia & herzegovina": "ba",
+  "bosnia and herzegovina": "ba", "brazil": "br", "bulgaria": "bg", "canada": "ca",
+  "croatia": "hr", "cyprus": "cy", "czechia": "cz", "denmark": "dk", "estonia": "ee",
+  "finland": "fi", "france": "fr", "georgia": "ge", "germany": "de", "greece": "gr",
+  "hungary": "hu", "iceland": "is", "ireland": "ie", "israel": "il", "italy": "it",
+  "kazakhstan": "kz", "latvia": "lv", "liechtenstein": "li", "lithuania": "lt",
+  "luxembourg": "lu", "malta": "mt", "mexico": "mx", "moldova": "md", "monaco": "mc",
+  "montenegro": "me", "netherlands": "nl", "north macedonia": "mk", "norway": "no",
+  "poland": "pl", "portugal": "pt", "republic of korea": "kr", "south korea": "kr",
+  "romania": "ro", "russia": "ru", "san marino": "sm", "serbia": "rs", "slovakia": "sk",
+  "slovenia": "si", "spain": "es", "sweden": "se", "switzerland": "ch",
+  "turkiye": "tr", "turkey": "tr", "ukraine": "ua", "united kingdom": "gb",
+  "united states": "us", "usa": "us"
+};
+
+let ALL_CARDS = [];
+let CARD_MAP = new Map();
+let CURRENT_USER = null;
+let ADMIN_USERS_CACHE = [];
+let lastOpenedPack = null;
+let mskTimerHandle = null;
+
+// Arena & Blitz states
+let selectedDifficulty = "final";
+let battle = null;
+let blitz = {
+  streak: 0,
+  bestStreak: Number(localStorage.getItem("ub_blitz_best") || 0),
+  leftCard: null,
+  rightCard: null,
+  statKey: "mel",
+  locked: false
+};
+
+let state = {
+  username: "Guest",
+  isLoggedIn: false,
+  isAdmin: false,
+  coins: APP_CONFIG.STARTING_COINS,
+  collection: [],
+  cardUpgrades: {},
+  squad: [null, null, null, null, null],
+  wins: 0,
+  losses: 0,
+  lastDailyMsk: null,
+  dailyStreak: 0,
+  freeDropsMsk: null,
+  freeDropsUsed: 0,
+  quests: {
+    dailyDateMsk: null,
+    dailyProgress: {},
+    dailyClaimed: [],
+    milestoneClaimed: []
+  }
+};
+
+// ---------------- Moscow Time (UTC+3) Helpers ----------------
+function getMoscowNowParts(date = new Date()) {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Moscow",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(date).map(p => [p.type, p.value]));
+  const h = Number(parts.hour === "24" ? 0 : parts.hour);
+  const m = Number(parts.minute);
+  const s = Number(parts.second);
+  const dateKey = `${parts.year}-${parts.month}-${parts.day}`;
+  return { dateKey, h, m, s, timeStr: `${String(h).padStart(2, "0")}:${parts.minute}:${parts.second}` };
+}
+
+function getPreviousDateKey(dateKey) {
+  const [y, mo, d] = dateKey.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, mo - 1, d - 1));
+  return utc.toISOString().slice(0, 10);
+}
+
+function ensureMskDailyFreshness() {
+  const { dateKey } = getMoscowNowParts();
+  if (state.freeDropsMsk !== dateKey) {
+    state.freeDropsMsk = dateKey;
+    state.freeDropsUsed = 0;
+  }
+  if (!state.quests || typeof state.quests !== "object") {
+    state.quests = { dailyDateMsk: dateKey, dailyProgress: {}, dailyClaimed: [], milestoneClaimed: [] };
+  }
+  if (state.quests.dailyDateMsk !== dateKey) {
+    state.quests.dailyDateMsk = dateKey;
+    state.quests.dailyProgress = {};
+    state.quests.dailyClaimed = [];
+  }
+  if (!Array.isArray(state.quests.dailyClaimed)) state.quests.dailyClaimed = [];
+  if (!Array.isArray(state.quests.milestoneClaimed)) state.quests.milestoneClaimed = [];
+  if (!state.quests.dailyProgress) state.quests.dailyProgress = {};
+}
+
+function getFreeDropsRemaining() {
+  ensureMskDailyFreshness();
+  return Math.max(0, FREE_DROP_DAILY_LIMIT - (state.freeDropsUsed || 0));
+}
+
+function addDailyQuestProgress(key, amount = 1, { mode = "add" } = {}) {
+  ensureMskDailyFreshness();
+  const prev = state.quests.dailyProgress[key] || 0;
+  state.quests.dailyProgress[key] = mode === "max" ? Math.max(prev, amount) : prev + amount;
+  updateQuestsNotificationDot();
+}
+
+function getNextDailyGiftInfo() {
+  const { dateKey } = getMoscowNowParts();
+  const yesterday = getPreviousDateKey(dateKey);
+  if (state.lastDailyMsk === dateKey) {
+    return { alreadyClaimed: true, currentDay: ((Math.max(1, state.dailyStreak) - 1) % 7) + 1, nextStreak: state.dailyStreak };
+  }
+  const continues = state.lastDailyMsk === yesterday;
+  const nextStreak = continues ? (state.dailyStreak || 0) + 1 : 1;
+  const currentDay = ((nextStreak - 1) % 7) + 1;
+  return { alreadyClaimed: false, currentDay, nextStreak };
+}
+
+function updateDailyNotificationDot() {
+  const dot = document.getElementById("daily-notif");
+  if (!dot) return;
+  const { alreadyClaimed } = getNextDailyGiftInfo();
+  dot.classList.toggle("visible", !alreadyClaimed);
+}
+
+function updateQuestsNotificationDot() {
+  const dot = document.getElementById("quests-notif");
+  if (!dot) return;
+  ensureMskDailyFreshness();
+  const hasDaily = DAILY_QUESTS.some(q =>
+    !state.quests.dailyClaimed.includes(q.id) && (state.quests.dailyProgress[q.key] || 0) >= q.target
+  );
+  const hasMilestone = MILESTONE_QUESTS.some(q =>
+    !state.quests.milestoneClaimed.includes(q.id) && q.getVal() >= q.target
+  );
+  dot.classList.toggle("visible", hasDaily || hasMilestone);
+}
+
+// ============================================================
+// EFFECTIVE CARD STATS & DUPLICATE EVOLUTION ENGINE
+// ============================================================
+function getCollectionCounts() {
+  const counts = {};
+  for (let i = 0; i < state.collection.length; i++) {
+    const id = state.collection[i];
+    counts[id] = (counts[id] || 0) + 1;
+  }
+  return counts;
+}
+
+function getEffectiveCard(baseCard, { usePlayerUpgrade = true } = {}) {
+  if (!baseCard) return null;
+  const baseRarity = baseCard.baseRarity || baseCard.rarity || "common";
+  const baseIdx = Math.max(0, RARITY_ORDER.indexOf(baseRarity));
+  const maxRarity = MAX_RARITY_BY_BASE[baseRarity] || "legendary";
+  const maxIdx = Math.max(baseIdx, RARITY_ORDER.indexOf(maxRarity));
+  const maxSteps = maxIdx - baseIdx;
+
+  const rawSteps = usePlayerUpgrade ? (state.cardUpgrades?.[baseCard.id] || 0) : 0;
+  const steps = Math.max(0, Math.min(maxSteps, rawSteps));
+  const currentRarity = RARITY_ORDER[baseIdx + steps];
+  const nextRarity = steps < maxSteps ? RARITY_ORDER[baseIdx + steps + 1] : null;
+
+  let mel = baseCard.mel;
+  let lyr = baseCard.lyr;
+  let ins = baseCard.ins;
+
+  for (let s = 1; s <= steps; s++) {
+    const stepRarity = RARITY_ORDER[baseIdx + s];
+    const boost = STEP_BOOST_INTO[stepRarity] || 5;
+    if (stepRarity === "ultra_legendary") {
+      // Сверхлегендарная может пробивать 100!
+      mel += boost;
+      lyr += boost;
+      ins += boost;
+    } else {
+      mel = Math.min(99, mel + boost);
+      lyr = Math.min(99, lyr + boost);
+      ins = Math.min(99, ins + boost);
+    }
+  }
+
+  const ovr = Math.round((mel + lyr + ins) / 3);
+  return {
+    ...baseCard,
+    baseRarity,
+    maxRarity,
+    rarity: currentRarity,
+    nextRarity,
+    upgradeLevel: steps,
+    maxSteps,
+    isMaxed: steps >= maxSteps,
+    mel,
+    lyr,
+    ins,
+    ovr
+  };
+}
+
+function countUltraLegendaries() {
+  let n = 0;
+  for (const id of Object.keys(state.cardUpgrades || {})) {
+    const base = CARD_MAP.get(id);
+    if (!base) continue;
+    const eff = getEffectiveCard(base);
+    if (eff.rarity === "ultra_legendary") n++;
+  }
+  return n;
+}
+
+function upgradeCardRarity(cardId, { silent = false } = {}) {
+  const base = CARD_MAP.get(cardId);
+  if (!base) return false;
+  const eff = getEffectiveCard(base);
+  if (eff.isMaxed) {
+    if (!silent) toast("Карта уже на максимальной редкости!");
+    return false;
+  }
+
+  const totalCopies = state.collection.filter(id => id === cardId).length;
+  const dupes = Math.max(0, totalCopies - 1);
+  if (dupes < DUPES_PER_UPGRADE) {
+    if (!silent) toast(`Нужно ${DUPES_PER_UPGRADE} повторок (сейчас ${dupes}/${DUPES_PER_UPGRADE}).`);
+    return false;
+  }
+
+  // Списываем ровно 5 повторок (оставляем минимум 1 саму карту + лишние дубликаты)
+  let removed = 0;
+  for (let i = state.collection.length - 1; i >= 0 && removed < DUPES_PER_UPGRADE; i--) {
+    if (state.collection[i] === cardId) {
+      state.collection.splice(i, 1);
+      removed++;
+    }
+  }
+
+  if (!state.cardUpgrades) state.cardUpgrades = {};
+  state.cardUpgrades[cardId] = (state.cardUpgrades[cardId] || 0) + 1;
+
+  const upgraded = getEffectiveCard(base);
+  addDailyQuestProgress("upgradesToday", 1);
+  saveState();
+
+  if (!silent) {
+    renderCollection();
+    renderSquad();
+    if (upgraded.rarity === "ultra_legendary" || upgraded.rarity === "legendary") {
+      triggerWalkout(upgraded, {
+        title: upgraded.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ КАРТА! 🌈" : "🌟 ЭВОЛЮЦИЯ В ЛЕГЕНДАРНУЮ! 🌟",
+        ultra: upgraded.rarity === "ultra_legendary"
+      });
+    } else {
+      playWin();
+      toast(`⬆️ ${upgraded.artist} повышен до «${RARITY_META[upgraded.rarity].label}» (${upgraded.ovr} OVR)!`);
+    }
+  }
+  return true;
+}
+
+function upgradeAllAvailableCards() {
+  const counts = getCollectionCounts();
+  let upgradedCount = 0;
+  let latestUltra = null;
+
+  for (const card of ALL_CARDS) {
+    let safety = 0;
+    while (safety++ < 10) {
+      const eff = getEffectiveCard(card);
+      const total = state.collection.filter(id => id === card.id).length;
+      if (!eff.isMaxed && (total - 1) >= DUPES_PER_UPGRADE) {
+        if (upgradeCardRarity(card.id, { silent: true })) {
+          upgradedCount++;
+          const after = getEffectiveCard(card);
+          if (after.rarity === "ultra_legendary") latestUltra = after;
+        }
+      } else {
+        break;
+      }
+    }
+  }
+
+  if (!upgradedCount) return toast("Нет карточек с 5+ повторками для прокачки.");
+  renderCollection();
+  renderSquad();
+  if (latestUltra) {
+    triggerWalkout(latestUltra, { title: "🌈 СВЕРХЛЕГЕНДАРНАЯ КАРТА! 🌈", ultra: true });
+  } else {
+    playWin();
+  }
+  toast(`⬆️ Прокачано улучшений редкости: ${upgradedCount}!`);
+}
+
+// ---------------- Helpers ----------------
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => el.classList.remove("show"), 3400);
+}
+
+function debounce(fn, delay = 150) {
+  let t;
+  return (...args) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...args), delay);
+  };
+}
+
+function isSuperAdminName(name) {
+  if (!name) return false;
+  return APP_CONFIG.SUPER_ADMINS.map(u => u.toLowerCase()).includes(name.trim().toLowerCase());
+}
+
+function isAdminUser() {
+  return Boolean(state.isLoggedIn && (state.isAdmin || isSuperAdminName(state.username)));
+}
+
+function rebuildCardMap() {
+  CARD_MAP = new Map();
+  ALL_CARDS.forEach(c => CARD_MAP.set(c.id, c));
+}
+
+function saveAdminCardsLocal() {
+  try { localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(ALL_CARDS)); } catch {}
+}
+
+function loadLocalUsersDB() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_USERS_DB_KEY) || "{}"); } catch { return {}; }
+}
+
+function saveLocalUsersDB(db) {
+  try { localStorage.setItem(LOCAL_USERS_DB_KEY, JSON.stringify(db)); } catch {}
+}
+
+function simplePassHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+function syncCurrentToLocalDB() {
+  if (!state.isLoggedIn || CURRENT_USER) return;
+  const db = loadLocalUsersDB();
+  const key = state.username.toLowerCase();
+  if (db[key]) {
+    db[key] = {
+      ...db[key],
+      username: state.username,
+      is_admin: Boolean(state.isAdmin || isSuperAdminName(state.username)),
+      coins: state.coins,
+      collection: state.collection,
+      card_upgrades: state.cardUpgrades,
+      squad: state.squad,
+      wins: state.wins,
+      losses: state.losses,
+      last_daily_msk: state.lastDailyMsk,
+      daily_streak: state.dailyStreak,
+      free_drops_msk: state.freeDropsMsk,
+      free_drops_used: state.freeDropsUsed,
+      quests_data: state.quests,
+      updated_at: new Date().toISOString()
+    };
+    saveLocalUsersDB(db);
+  }
+}
+
+function saveState() {
+  ensureMskDailyFreshness();
+  localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
+  syncCurrentToLocalDB();
+  if (CURRENT_USER) {
+    saveCloudProfile(CURRENT_USER.id, state).catch(() => {});
+  }
+  updateTopbar();
+  updateHeroStats();
+  updateDailyNotificationDot();
+  updateQuestsNotificationDot();
+}
+
+function loadLocalState() {
+  try {
+    const raw = localStorage.getItem(LOCAL_STATE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      state = {
+        ...state,
+        ...parsed,
+        cardUpgrades: parsed.cardUpgrades || {},
+        quests: parsed.quests || state.quests
+      };
+    }
+  } catch {}
+  ensureMskDailyFreshness();
+}
+
+// Строго 3:2 векторные флаги (country-flag-icons/3x2) с тремя зеркалами
+function getFlagMirrors(code) {
+  const iso = (code || "EU").toUpperCase();
+  return [
+    `https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/${iso}.svg`,
+    `https://purecatamphetamine.github.io/country-flag-icons/3x2/${iso}.svg`,
+    `https://catamphetamine.gitlab.io/country-flag-icons/3x2/${iso}.svg`
+  ];
+}
+
+function getFlagUrl(code) {
+  return getFlagMirrors(code)[0];
+}
+
+function getFlagFallbackUrl(code) {
+  return getFlagMirrors(code)[1];
+}
+
+window.__ubFlagFallback = function(img, code) {
+  const step = Number(img.dataset.flagStep || "0") + 1;
+  const mirrors = getFlagMirrors(code);
+  if (step < mirrors.length) {
+    img.dataset.flagStep = String(step);
+    img.src = mirrors[step];
+  } else {
+    img.onerror = null;
+  }
+};
+
+function getRarityLabel(r) {
+  return RARITY_META[r]?.label || r;
+}
+
+// ---------------- Card Renderer ----------------
+function createCardElement(rawCard, { count = 0, onClick = null, hideStats = false, autoFetch = true, applyUpgrade = true } = {}) {
+  const card = applyUpgrade ? getEffectiveCard(rawCard) : rawCard;
+  const div = document.createElement("div");
+  div.className = `tusc-card rarity-${card.rarity}`;
+  div.dataset.cardId = card.id;
+
+  const ytId = getCachedVideoId(card);
+  const imgSrc = ytId ? getThumbnailUrl(ytId) : getFallbackArtwork(card);
+
+  const dupes = Math.max(0, count - 1);
+  const canUpgrade = count > 0 && !card.isMaxed && dupes >= DUPES_PER_UPGRADE;
+
+  let badgeHtml = "";
+  if (card.rarity === "ultra_legendary") {
+    badgeHtml = `<span class="dup-badge is-max">🌈 ULTRA</span>`;
+  } else if (canUpgrade) {
+    badgeHtml = `<span class="dup-badge can-upgrade">⬆️ ${dupes}/5</span>`;
+  } else if (card.isMaxed && count > 0) {
+    badgeHtml = `<span class="dup-badge">MAX${dupes > 0 ? ` +${dupes}` : ""}</span>`;
+  } else if (dupes > 0) {
+    badgeHtml = `<span class="dup-badge">${dupes}/5</span>`;
+  }
+
+  const evoPct = card.isMaxed ? 100 : Math.min(100, Math.round((dupes / DUPES_PER_UPGRADE) * 100));
+  const showEvoBar = count > 0 && !hideStats;
+
+  div.innerHTML = `
+    ${badgeHtml}
+    <div class="card-top">
+      <div class="card-rating-col">
+        <div class="card-ovr">${hideStats ? "??" : card.ovr}</div>
+        <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${card.country}" loading="lazy" decoding="async" />
+        <span class="card-season-tag">S${card.season}</span>
+      </div>
+      <div class="card-thumb-wrap">
+        <img class="card-thumb" src="${imgSrc}" alt="${card.song}" loading="lazy" decoding="async" />
+        <span class="card-play-badge">▶</span>
+      </div>
+    </div>
+    <div class="card-meta">
+      <div class="card-artist" title="${card.artist}">${card.artist}</div>
+      <div class="card-song" title="${card.song}">${card.song}</div>
+    </div>
+    <div class="card-stats">
+      <div class="stat-cell"><div class="stat-val">${hideStats ? "??" : card.mel}</div><div class="stat-lbl">МЕЛ</div></div>
+      <div class="stat-cell"><div class="stat-val">${hideStats ? "??" : card.lyr}</div><div class="stat-lbl">ТКС</div></div>
+      <div class="stat-cell"><div class="stat-val">${hideStats ? "??" : card.ins}</div><div class="stat-lbl">ИНС</div></div>
+    </div>
+    ${showEvoBar ? `<div class="evo-mini-bar"><div class="evo-mini-fill" style="width:${evoPct}%"></div></div>` : ""}
+    <div class="card-footer-badge">
+      <span>${card.country}</span>
+      <span>${RARITY_META[card.rarity]?.icon || ""} ${getRarityLabel(card.rarity)}</span>
+    </div>
+  `;
+
+  if (autoFetch && !ytId && !card.needsSync && getEffectiveYouTubeKey()) {
+    resolveCardYouTubeId(card).then(foundId => {
+      if (foundId) {
+        const img = div.querySelector(".card-thumb");
+        if (img) img.src = getThumbnailUrl(foundId);
+      }
+    });
+  }
+
+  div.addEventListener("click", (e) => {
+    if (onClick) onClick(card, e);
+    else openCardDetailModal(CARD_MAP.get(card.id) || rawCard);
+  });
+
+  return div;
+}
+
+// ---------------- UI Updates ----------------
+function updateTopbar() {
+  document.getElementById("coin-amount").textContent = `${state.coins} ${APP_CONFIG.CURRENCY_SYMBOL}`;
+  document.getElementById("mute-btn").textContent = isMuted() ? "🔇" : "🔊";
+
+  const adminTab = document.getElementById("nav-admin-btn");
+  const settingsBtn = document.getElementById("settings-btn");
+  const isAdm = isAdminUser();
+  const isSuper = isAdm && isSuperAdminName(state.username);
+
+  adminTab.style.display = isAdm ? "inline-block" : "none";
+  if (settingsBtn) settingsBtn.style.display = isAdm ? "inline-block" : "none";
+
+  const roleBadge = document.getElementById("admin-role-badge");
+  if (roleBadge) {
+    roleBadge.textContent = isSuper ? `СУПЕР-АДМИН • ${state.username}` : `АДМИН • ${state.username}`;
+    roleBadge.className = `admin-badge ${isSuper ? "super-badge" : ""}`;
+  }
+
+  const userBtn = document.getElementById("user-btn");
+  if (state.isLoggedIn) {
+    userBtn.innerHTML = isAdm
+      ? `👑 ${state.username} <span class="admin-badge ${isSuper ? "super-badge" : ""}" style="margin-left:4px">${isSuper ? "OWNER" : "ADMIN"}</span>`
+      : `👤 ${state.username}`;
+  } else {
+    userBtn.textContent = "🔑 Войти";
+  }
+}
+
+function updateHeroStats() {
+  const uniqueIds = [...new Set(state.collection)];
+  const legOwned = uniqueIds
+    .map(id => getEffectiveCard(CARD_MAP.get(id)))
+    .filter(c => c && (c.rarity === "legendary" || c.rarity === "ultra_legendary")).length;
+  document.getElementById("hero-owned").textContent = `${uniqueIds.length}/${ALL_CARDS.length}`;
+  document.getElementById("hero-golds").textContent = legOwned;
+  document.getElementById("hero-free-left").textContent = `${getFreeDropsRemaining()}/${FREE_DROP_DAILY_LIMIT}`;
+  document.getElementById("hero-wins").textContent = state.wins;
+}
+
+// ---------------- UNITED PACKS STORE ----------------
+function renderPacks() {
+  const grid = document.getElementById("packs-grid");
+  const frag = document.createDocumentFragment();
+  const freeLeft = getFreeDropsRemaining();
+
+  PACKS.forEach(pack => {
+    const box = document.createElement("div");
+    box.className = `pack-box pack-${pack.id}`;
+    const btnClass = pack.id === "legendary" ? "btn-gold" : pack.isFree ? "btn-success" : "btn-primary";
+    const btnLabel = pack.isFree
+      ? (freeLeft > 0 ? `Открыть БЕСПЛАТНО (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Лимит 50/50 на сегодня (до 00:00 МСК)")
+      : `Открыть за ${pack.price} ${APP_CONFIG.CURRENCY_SYMBOL}`;
+
+    box.innerHTML = `
+      <div class="pack-foil">
+        <div class="pack-foil-shine"></div>
+        <div class="pack-foil-top">UNITEDBATTLE • S1–S8</div>
+        <div class="pack-foil-emblem">
+          <div class="pack-foil-icon">${pack.starIcon}</div>
+          <div class="pack-foil-brand">UB XL</div>
+        </div>
+        <div class="pack-foil-tier">${pack.shortName}</div>
+        <div class="pack-foil-bar">${pack.isFree ? "1 CARD INSIDE" : `${pack.count} CARDS INSIDE`}</div>
+      </div>
+      <h3 class="pack-title">${pack.name}</h3>
+      ${pack.isFree ? `<span class="free-limit-pill">MSK Free: ${freeLeft} / ${FREE_DROP_DAILY_LIMIT}</span>` : `<span class="pack-meta-pill">${pack.count} sealed cards</span>`}
+      <div class="pack-odds">${pack.oddsLabel}</div>
+      <button class="btn ${btnClass} pack-buy-btn" ${pack.isFree && freeLeft <= 0 ? "disabled" : ""}>
+        ${pack.isFree ? (freeLeft > 0 ? `Rip Free (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Daily Limit Reached (00:00 MSK)") : `Open for ${pack.price} ${APP_CONFIG.CURRENCY_SYMBOL}`}
+      </button>
+    `;
+    box.querySelector("button").addEventListener("click", () => openPack(pack));
+    frag.appendChild(box);
+  });
+
+  grid.innerHTML = "";
+  grid.appendChild(frag);
+}
+
+function rollRarity(weights) {
+  const r = Math.random() * 100;
+  let acc = 0;
+  for (const [rarity, w] of Object.entries(weights)) {
+    acc += w;
+    if (r <= acc) return rarity;
+  }
+  return Object.keys(weights)[0] || "common";
+}
+
+function openPack(pack, { free = false, labelOverride = null } = {}) {
+  ensureMskDailyFreshness();
+
+  if (pack.isFree && !free) {
+    if (getFreeDropsRemaining() <= 0) {
+      toast("Лимит 50 бесплатных Паков на сегодня исчерпан! Сброс в 00:00 МСК.");
+      renderPacks();
+      return;
+    }
+    state.freeDropsUsed = (state.freeDropsUsed || 0) + 1;
+    addDailyQuestProgress("freeDrops", 1);
+  } else if (!free) {
+    if (state.coins < pack.price) {
+      toast(`Недостаточно ${APP_CONFIG.CURRENCY_NAME}! Выполняй задания или открывай бесплатные Паки.`);
+      return;
+    }
+    state.coins -= pack.price;
+    addDailyQuestProgress("paidDrops", 1);
+  }
+
+  lastOpenedPack = free ? null : pack;
+
+  const pulled = [];
+  for (let i = 0; i < pack.count; i++) {
+    const targetRarity = rollRarity(pack.weights);
+    let pool = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRarity);
+    if (!pool.length) pool = ALL_CARDS;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    const prevCount = state.collection.filter(id => id === picked.id).length;
+    state.collection.push(picked.id);
+    pulled.push({ card: picked, isDuplicate: prevCount > 0, newCount: prevCount + 1 });
+  }
+
+  saveState();
+  renderPacks();
+  renderCollection();
+  openFlipStage(pack, pulled, { free, labelOverride });
+}
+
+function openFlipStage(pack, pulledItems, { free = false, labelOverride = null } = {}) {
+  const stage = document.getElementById("pack-stage");
+  const title = document.getElementById("pack-stage-title");
+  const subtitle = document.getElementById("pack-stage-sub");
+  const row = document.getElementById("pack-flip-row");
+  const revealAllBtn = document.getElementById("pack-reveal-all-btn");
+  const doneBtn = document.getElementById("pack-done-btn");
+  const againBtn = document.getElementById("pack-again-btn");
+
+  title.textContent = labelOverride || pack.name;
+  subtitle.textContent = pulledItems.length === 1
+    ? "Нажмите на закрытый Пак, чтобы открыть карту!"
+    : "Все карты закрыты — нажимайте на каждую по очереди, чтобы перевернуть!";
+  row.innerHTML = "";
+  doneBtn.disabled = true;
+  revealAllBtn.style.display = pulledItems.length > 1 ? "inline-block" : "none";
+  againBtn.style.display = "none";
+
+  let flippedCount = 0;
+  const wraps = [];
+
+  const checkAllFlipped = () => {
+    if (flippedCount >= pulledItems.length) {
+      const dupesFound = pulledItems.filter(x => x.isDuplicate).length;
+      subtitle.textContent = dupesFound > 0
+        ? `Открыто! Повторок в этом паке: ${dupesFound} (собери 5 повторок для повышения редкости!)`
+        : "Все карты открыты и добавлены в вашу коллекцию!";
+      doneBtn.disabled = false;
+      revealAllBtn.style.display = "none";
+
+      if (!free && lastOpenedPack) {
+        if (lastOpenedPack.isFree) {
+          const left = getFreeDropsRemaining();
+          if (left > 0) {
+            againBtn.style.display = "inline-block";
+            againBtn.textContent = `⭐ Ещё бесплатный (${left}/${FREE_DROP_DAILY_LIMIT})`;
+          }
+        } else {
+          againBtn.style.display = "inline-block";
+          againBtn.textContent = `Открыть ещё (${pack.price} ${APP_CONFIG.CURRENCY_SYMBOL})`;
+        }
+      }
+    }
+  };
+
+  pulledItems.forEach(({ card, newCount }, index) => {
+    const effCard = getEffectiveCard(card);
+    const wrap = document.createElement("div");
+    wrap.className = "flip-card-wrap";
+    wrap.style.animationDelay = `${index * 110}ms`;
+
+    const inner = document.createElement("div");
+    inner.className = "flip-card-inner";
+
+    const back = document.createElement("div");
+    back.className = `flip-face flip-back hint-${card.rarity}`;
+    back.innerHTML = `
+      <div class="flip-back-crest">⭐</div>
+      <div class="flip-back-label">UNITED PACK</div>
+      <div class="flip-back-tap">Нажмите, чтобы открыть</div>
+    `;
+
+    const front = document.createElement("div");
+    front.className = "flip-face flip-front";
+    front.appendChild(createCardElement(card, {
+      count: newCount,
+      onClick: (c, e) => {
+        if (!wrap.classList.contains("flipped")) return;
+        e.stopPropagation();
+        openCardDetailModal(CARD_MAP.get(c.id) || card);
+      }
+    }));
+
+    inner.appendChild(back);
+    inner.appendChild(front);
+    wrap.appendChild(inner);
+
+    const flipThisCard = ({ skipWalkout = false } = {}) => {
+      if (wrap.classList.contains("flipped")) return;
+      wrap.classList.add("flipped");
+      playFlip();
+      flippedCount++;
+      if ((card.rarity === "legendary" || effCard.rarity === "ultra_legendary") && !skipWalkout) {
+        setTimeout(() => triggerWalkout(effCard, {
+          title: effCard.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ! 🌈" : "🌟 ЛЕГЕНДАРНЫЙ ПАК! 🌟",
+          ultra: effCard.rarity === "ultra_legendary"
+        }), 300);
+      }
+      checkAllFlipped();
+    };
+
+    wrap.addEventListener("click", () => flipThisCard());
+    wrap.__flip = flipThisCard;
+    wraps.push({ wrap, card, effCard });
+    row.appendChild(wrap);
+  });
+
+  revealAllBtn.onclick = () => {
+    let legToShow = null;
+    wraps.forEach(({ wrap, card, effCard }, i) => {
+      if (!wrap.classList.contains("flipped")) {
+        if ((card.rarity === "legendary" || effCard.rarity === "ultra_legendary") && !legToShow) legToShow = effCard;
+        setTimeout(() => wrap.__flip({ skipWalkout: true }), i * 140);
+      }
+    });
+    if (legToShow) {
+      setTimeout(() => triggerWalkout(legToShow, {
+        title: legToShow.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ! 🌈" : "🌟 ЛЕГЕНДАРНЫЙ ПАК! 🌟",
+        ultra: legToShow.rarity === "ultra_legendary"
+      }), wraps.length * 140 + 200);
+    }
+  };
+
+  doneBtn.onclick = () => stage.classList.remove("open");
+  againBtn.onclick = () => {
+    stage.classList.remove("open");
+    if (lastOpenedPack) openPack(lastOpenedPack);
+  };
+
+  stage.classList.add("open");
+}
+
+function triggerWalkout(card, { title = "🌟 ЛЕГЕНДАРНАЯ КАРТА 🌟", ultra = false } = {}, onDone = null) {
+  playGoldWalkout();
+  const overlay = document.getElementById("walkout-overlay");
+  const titleEl = document.getElementById("walkout-title");
+  const slot = document.getElementById("walkout-card-slot");
+  const sub = document.getElementById("walkout-sub");
+
+  overlay.classList.toggle("ultra-mode", Boolean(ultra));
+  titleEl.textContent = title;
+  slot.innerHTML = "";
+  slot.appendChild(createCardElement(card, { applyUpgrade: false, onClick: () => {} }));
+  sub.textContent = `${card.country} • TUSC #${card.season} • ${card.artist} — ${card.song} (${card.ovr} OVR)`;
+  overlay.classList.add("active");
+
+  document.getElementById("walkout-continue").onclick = () => {
+    overlay.classList.remove("active");
+    if (onDone) onDone();
+  };
+}
+
+// ---------------- QUESTS RENDERING & CLAIMING ----------------
+function renderQuests() {
+  ensureMskDailyFreshness();
+  const { timeStr } = getMoscowNowParts();
+  const infoEl = document.getElementById("quests-msk-info");
+  if (infoEl) infoEl.textContent = `🕒 МСК: ${timeStr} • Сброс в 00:00 МСК`;
+
+  const renderList = (gridId, list, isDaily) => {
+    const grid = document.getElementById(gridId);
+    const frag = document.createDocumentFragment();
+
+    list.forEach(q => {
+      const current = isDaily ? (state.quests.dailyProgress[q.key] || 0) : q.getVal();
+      const clamped = Math.min(q.target, current);
+      const claimed = isDaily
+        ? state.quests.dailyClaimed.includes(q.id)
+        : state.quests.milestoneClaimed.includes(q.id);
+      const ready = !claimed && current >= q.target;
+      const pct = Math.round((clamped / q.target) * 100);
+
+      const el = document.createElement("div");
+      el.className = `quest-card ${ready ? "ready" : ""} ${claimed ? "claimed" : ""}`;
+      el.innerHTML = `
+        <div class="quest-top">
+          <div>
+            <div class="quest-title">${q.title}</div>
+            <div class="quest-desc">${q.desc}</div>
+          </div>
+          <span class="quest-reward">+${q.reward} UC</span>
+        </div>
+        <div class="quest-bar-track"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
+        <div class="quest-footer">
+          <span>Прогресс: <strong>${clamped} / ${q.target}</strong></span>
+          ${claimed
+            ? `<span style="color:#86efac;font-weight:800">✓ Выполнено</span>`
+            : ready
+              ? `<button class="btn btn-sm btn-success">Забрать +${q.reward} UC</button>`
+              : `<span>В процессе</span>`}
+        </div>
+      `;
+
+      el.querySelector("button")?.addEventListener("click", () => {
+        if (isDaily) state.quests.dailyClaimed.push(q.id);
+        else state.quests.milestoneClaimed.push(q.id);
+        state.coins += q.reward;
+        saveState();
+        playCoin();
+        renderQuests();
+        toast(`📋 Задание «${q.title}» выполнено! Начислено +${q.reward} UC!`);
+      });
+
+      frag.appendChild(el);
+    });
+
+    grid.innerHTML = "";
+    grid.appendChild(frag);
+  };
+
+  renderList("daily-quests-grid", DAILY_QUESTS, true);
+  renderList("milestone-quests-grid", MILESTONE_QUESTS, false);
+}
+
+// ---------------- DAILY GIFTS BY MOSCOW TIME ----------------
+function updateMskClockUI() {
+  const { timeStr, h, m, s } = getMoscowNowParts();
+  const secsLeft = (24 * 3600) - (h * 3600 + m * 60 + s);
+  const rh = String(Math.floor(secsLeft / 3600)).padStart(2, "0");
+  const rm = String(Math.floor((secsLeft % 3600) / 60)).padStart(2, "0");
+  const rs = String(secsLeft % 60).padStart(2, "0");
+
+  const nowEl = document.getElementById("msk-clock-now");
+  const cdEl = document.getElementById("msk-countdown");
+  if (nowEl) nowEl.textContent = `🕒 Сейчас по МСК: ${timeStr}`;
+  if (cdEl) cdEl.textContent = `До нового дня МСК: ${rh}:${rm}:${rs}`;
+}
+
+function renderDailyGiftsModal() {
+  const grid = document.getElementById("daily-grid");
+  const claimBtn = document.getElementById("claim-daily-btn");
+  const { alreadyClaimed, currentDay } = getNextDailyGiftInfo();
+
+  const frag = document.createDocumentFragment();
+  DAILY_GIFTS.forEach(gift => {
+    const isClaimed = alreadyClaimed ? gift.day <= currentDay : gift.day < currentDay;
+    const isToday = !alreadyClaimed && gift.day === currentDay;
+
+    const card = document.createElement("div");
+    card.className = `daily-day-card ${gift.day === 7 ? "day-7" : ""} ${isClaimed ? "claimed" : ""} ${isToday ? "today" : ""}`;
+    const statusText = isClaimed ? "✓ Получено" : isToday ? "Доступно сейчас!" : `День ${gift.day}`;
+
+    card.innerHTML = `
+      <span class="daily-day-num">День ${gift.day}</span>
+      <div class="daily-day-icon">${gift.icon}</div>
+      <div class="daily-day-title">${gift.title}</div>
+      <div class="daily-day-desc">${gift.desc}</div>
+      <span class="daily-status-pill">${statusText}</span>
+    `;
+    frag.appendChild(card);
+  });
+
+  grid.innerHTML = "";
+  grid.appendChild(frag);
+  updateMskClockUI();
+
+  if (alreadyClaimed) {
+    claimBtn.disabled = true;
+    claimBtn.textContent = "✓ Подарок на сегодня (МСК) уже получен — возвращайтесь после 00:00 МСК";
+  } else {
+    const todayGift = DAILY_GIFTS[currentDay - 1];
+    claimBtn.disabled = false;
+    claimBtn.textContent = `🎁 Забрать подарок (День ${currentDay}): ${todayGift.title}`;
+  }
+}
+
+function claimDailyGift() {
+  const { dateKey } = getMoscowNowParts();
+  const { alreadyClaimed, currentDay, nextStreak } = getNextDailyGiftInfo();
+  if (alreadyClaimed) {
+    toast("Вы уже забрали сегодняшний подарок по МСК! Новый откроется в 00:00 МСК.");
+    return;
+  }
+
+  const gift = DAILY_GIFTS[currentDay - 1];
+  state.lastDailyMsk = dateKey;
+  state.dailyStreak = nextStreak;
+
+  const rewardsLog = [];
+  if (gift.coins) {
+    state.coins += gift.coins;
+    rewardsLog.push(`+${gift.coins} ${APP_CONFIG.CURRENCY_SYMBOL}`);
+  }
+
+  saveState();
+  playCoin();
+  renderDailyGiftsModal();
+
+  if (gift.packId) {
+    const packObj = PACKS.find(p => p.id === gift.packId);
+    document.getElementById("daily-modal").classList.remove("open");
+    stopMskClock();
+    if (packObj) {
+      openPack(packObj, { free: true, labelOverride: `🎁 Подарок дня #${currentDay}: ${packObj.name}` });
+    }
+    if (rewardsLog.length) toast(`🎁 Подарок дня #${currentDay}: ${rewardsLog.join(" + ")} и бесплатный Пак!`);
+  } else {
+    toast(`🎁 Подарок дня #${currentDay} получен: ${rewardsLog.join(" + ")}!`);
+  }
+}
+
+function startMskClock() {
+  stopMskClock();
+  updateMskClockUI();
+  mskTimerHandle = setInterval(updateMskClockUI, 1000);
+}
+
+function stopMskClock() {
+  if (mskTimerHandle) {
+    clearInterval(mskTimerHandle);
+    mskTimerHandle = null;
+  }
+}
+
+// ---------------- Collection (Batched DocumentFragment) ----------------
+function renderCollection() {
+  const grid = document.getElementById("collection-grid");
+  const search = (document.getElementById("filter-search").value || "").trim().toLowerCase();
+  const rarity = document.getElementById("filter-rarity").value;
+  const season = document.getElementById("filter-season").value;
+  const onlyOwned = document.getElementById("filter-owned").checked;
+  const onlyUpgradable = document.getElementById("filter-upgradable").checked;
+
+  const counts = getCollectionCounts();
+
+  // Compute ready-to-upgrade count across entire collection
+  let readyUpgradeCount = 0;
+  const effectiveAll = ALL_CARDS.map(base => {
+    const eff = getEffectiveCard(base);
+    const cnt = counts[base.id] || 0;
+    const canUp = cnt > 0 && !eff.isMaxed && (cnt - 1) >= DUPES_PER_UPGRADE;
+    if (canUp) readyUpgradeCount++;
+    return { base, eff, cnt, canUp };
+  });
+
+  const upAllBtn = document.getElementById("upgrade-all-btn");
+  if (upAllBtn) {
+    upAllBtn.style.display = readyUpgradeCount > 0 ? "inline-block" : "none";
+    upAllBtn.textContent = `⬆️ Прокачать все готовые (${readyUpgradeCount})`;
+  }
+
+  const filtered = effectiveAll.filter(({ eff, cnt, canUp }) => {
+    if (onlyOwned && !cnt) return false;
+    if (onlyUpgradable && !canUp) return false;
+    if (rarity !== "all" && eff.rarity !== rarity) return false;
+    if (season !== "all" && String(eff.season) !== season) return false;
+    if (search && !`${eff.artist} ${eff.song} ${eff.country}`.toLowerCase().includes(search)) return false;
+    return true;
+  }).sort((a, b) => b.eff.ovr - a.eff.ovr || a.eff.season - b.eff.season);
+
+  const uniqueOwned = Object.keys(counts).length;
+  document.getElementById("collection-counter").textContent =
+    `Собрано: ${uniqueOwned} / ${ALL_CARDS.length} уникальных (${state.collection.length} всего) • Готовы к эволюции: ${readyUpgradeCount}`;
+
+  if (!filtered.length) {
+    grid.innerHTML = `<p style="color:var(--muted);grid-column:1/-1;text-align:center;padding:30px">Карточки не найдены.</p>`;
+    return;
+  }
+
+  const LIMIT = 60;
+  const showAll = Boolean(grid.dataset.showAll === "1" || search || rarity !== "all" || season !== "all" || onlyOwned || onlyUpgradable);
+  const visible = showAll ? filtered : filtered.slice(0, LIMIT);
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < visible.length; i++) {
+    const { eff, cnt } = visible[i];
+    const el = createCardElement(eff, { count: cnt, autoFetch: false, applyUpgrade: false });
+    if (!cnt) el.style.opacity = "0.42";
+    frag.appendChild(el);
+  }
+  grid.innerHTML = "";
+  grid.appendChild(frag);
+  if (!showAll && filtered.length > LIMIT) {
+    const moreWrap = document.createElement("div");
+    moreWrap.style.cssText = "grid-column:1/-1;text-align:center;margin-top:8px";
+    const moreBtn = document.createElement("button");
+    moreBtn.className = "btn btn-primary";
+    moreBtn.textContent = `Show All ${filtered.length} Cards`;
+    moreBtn.addEventListener("click", () => {
+      grid.dataset.showAll = "1";
+      renderCollection();
+    });
+    moreWrap.appendChild(moreBtn);
+    grid.appendChild(moreWrap);
+  }
+}
+
+// ---------------- Squad Builder ----------------
+function renderSquad() {
+  const slotsWrap = document.getElementById("squad-slots");
+  const frag = document.createDocumentFragment();
+  const counts = getCollectionCounts();
+
+  let totalOvr = 0;
+  let filled = 0;
+  const seasonsUsed = new Set();
+
+  state.squad.forEach((cardId, idx) => {
+    const slot = document.createElement("div");
+    slot.className = "squad-slot";
+    const label = document.createElement("div");
+    label.className = "slot-label";
+    label.textContent = `${idx + 1}. ${SQUAD_ROLES[idx]}`;
+    slot.appendChild(label);
+
+    const base = cardId ? CARD_MAP.get(cardId) : null;
+    if (base) {
+      const eff = getEffectiveCard(base);
+      filled++;
+      totalOvr += eff.ovr;
+      seasonsUsed.add(eff.season);
+      slot.appendChild(createCardElement(eff, { count: counts[base.id] || 1, applyUpgrade: false, onClick: () => openSquadPicker(idx) }));
+    } else {
+      const empty = document.createElement("div");
+      empty.className = "empty-slot";
+      empty.innerHTML = `<span style="font-size:2rem">＋</span><span>Выбрать карту</span>`;
+      empty.addEventListener("click", () => openSquadPicker(idx));
+      slot.appendChild(empty);
+    }
+    frag.appendChild(slot);
+  });
+
+  slotsWrap.innerHTML = "";
+  slotsWrap.appendChild(frag);
+
+  const avgOvr = filled ? Math.round(totalOvr / filled) : 0;
+  const chemBonus = filled === 5 ? (seasonsUsed.size <= 2 ? 100 : 80) : filled * 15;
+  document.getElementById("squad-ovr").textContent = avgOvr;
+  document.getElementById("squad-chem").textContent = `${chemBonus}%`;
+  document.getElementById("squad-filled").textContent = `${filled} / 5`;
+}
+
+function openSquadPicker(slotIndex) {
+  const modal = document.getElementById("picker-modal");
+  const grid = document.getElementById("picker-grid");
+  const counts = getCollectionCounts();
+
+  const uniqueOwnedIds = [...new Set(state.collection)];
+  const alreadyInSquad = new Set(state.squad.filter((id, i) => id && i !== slotIndex));
+
+  const available = uniqueOwnedIds
+    .filter(id => !alreadyInSquad.has(id))
+    .map(id => getEffectiveCard(CARD_MAP.get(id)))
+    .filter(Boolean)
+    .sort((a, b) => b.ovr - a.ovr);
+
+  if (!available.length) {
+    grid.innerHTML = `<p style="color:var(--muted)">Нет свободных карт в коллекции. Откройте Паки!</p>`;
+  } else {
+    const frag = document.createDocumentFragment();
+    available.forEach(eff => {
+      frag.appendChild(createCardElement(eff, {
+        count: counts[eff.id] || 1,
+        autoFetch: false,
+        applyUpgrade: false,
+        onClick: () => {
+          state.squad[slotIndex] = eff.id;
+          saveState();
+          renderSquad();
+          modal.classList.remove("open");
+        }
+      }));
+    });
+    grid.innerHTML = "";
+    grid.appendChild(frag);
+  }
+
+  document.getElementById("picker-clear-btn").onclick = () => {
+    state.squad[slotIndex] = null;
+    saveState();
+    renderSquad();
+    modal.classList.remove("open");
+  };
+
+  modal.classList.add("open");
+}
+
+function autoFillSquad() {
+  const uniqueOwned = [...new Set(state.collection)]
+    .map(id => getEffectiveCard(CARD_MAP.get(id)))
+    .filter(Boolean)
+    .sort((a, b) => b.ovr - a.ovr)
+    .slice(0, 5);
+
+  if (!uniqueOwned.length) {
+    toast("Сначала откройте хотя бы один Пак!");
+    return;
+  }
+  state.squad = [0, 1, 2, 3, 4].map(i => uniqueOwned[i]?.id || null);
+  saveState();
+  renderSquad();
+  toast("Лучший состав (с учётом всех прокачек) собран!");
+}
+
+// ============================================================
+// BATTLE MINI-GAMES (5-Round Tactical Arena + Blitz Duel)
+// ============================================================
+function renderDifficultySelector() {
+  const grid = document.getElementById("battle-diff-grid");
+  const frag = document.createDocumentFragment();
+  Object.values(DIFFICULTIES).forEach(diff => {
+    const el = document.createElement("div");
+    el.className = `diff-card ${selectedDifficulty === diff.id ? "selected" : ""}`;
+    el.innerHTML = `
+      <h3>${diff.name}</h3>
+      <p>${diff.desc}</p>
+      <span class="diff-reward">🏆 Победа: +${diff.rewardWin} UC${diff.bonusCard ? " + карта!" : ""}</span>
+    `;
+    el.addEventListener("click", () => {
+      selectedDifficulty = diff.id;
+      renderDifficultySelector();
+    });
+    frag.appendChild(el);
+  });
+  grid.innerHTML = "";
+  grid.appendChild(frag);
+}
+
+function startBattle() {
+  const playerCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
+  if (playerCards.length < 5) {
+    toast("Соберите полный состав из 5 карт во вкладке «Состав»!");
+    return;
+  }
+
+  const diff = DIFFICULTIES[selectedDifficulty] || DIFFICULTIES.final;
+  let aiPool = ALL_CARDS.filter(diff.filter);
+  if (aiPool.length < 5) aiPool = [...ALL_CARDS];
+  const aiCards = [...aiPool].sort(() => Math.random() - 0.5).slice(0, 5);
+
+  const cats = ["mel", "lyr", "ins", "ovr"];
+  const roundCategories = Array.from({ length: 5 }, (_, i) =>
+    i === 4 ? "ovr" : cats[Math.floor(Math.random() * 3)]
+  );
+
+  battle = {
+    diff,
+    round: 0,
+    playerPts: 0,
+    aiPts: 0,
+    playerCards,
+    usedIndices: new Set(),
+    selectedHandIdx: null,
+    aiCards,
+    roundCategories,
+    history: [],
+    reveal: false,
+    finished: false,
+    currentPlayerCard: null,
+    currentAiCard: null
+  };
+  document.getElementById("battle-log").textContent = "Выберите карту из руки ниже и отправьте её на сцену!";
+  renderBattleArena();
+}
+
+function renderBattleArena() {
+  const activeBox = document.getElementById("battle-active");
+  const idleBox = document.getElementById("battle-idle");
+  if (!battle) {
+    activeBox.style.display = "none";
+    idleBox.style.display = "block";
+    return;
+  }
+  idleBox.style.display = "none";
+  activeBox.style.display = "block";
+
+  const totalPts = Math.max(1, battle.playerPts + battle.aiPts);
+  const pPct = battle.playerPts + battle.aiPts === 0 ? 50 : Math.round((battle.playerPts / totalPts) * 100);
+  document.getElementById("esc-bar-player").style.width = `${pPct}%`;
+  document.getElementById("esc-bar-ai").style.width = `${100 - pPct}%`;
+
+  document.getElementById("battle-round-label").textContent =
+    battle.finished ? `Матч завершён (${battle.diff.name})` : `Раунд ${battle.round + 1} / 5 • ${battle.diff.name}`;
+  document.getElementById("battle-score").textContent =
+    `Вы ${battle.playerPts} pts  :  ${battle.aiPts} pts Соперник`;
+
+  const catKey = battle.roundCategories[Math.min(battle.round, 4)];
+  document.getElementById("battle-cat-banner").textContent = battle.finished
+    ? "🎤 Итоги голосования жюри и зрителей подведены!"
+    : `Категория раунда: ${STAT_META[catKey].label} — выберите сильнейшую карту из вашей руки!`;
+
+  const pSlot = document.getElementById("battle-player-card");
+  const aSlot = document.getElementById("battle-ai-card");
+  pSlot.innerHTML = "";
+  aSlot.innerHTML = "";
+
+  if (battle.currentPlayerCard) {
+    pSlot.appendChild(createCardElement(battle.currentPlayerCard, { applyUpgrade: false, onClick: () => {} }));
+  } else {
+    pSlot.innerHTML = `<div class="empty-slot" style="cursor:default"><span style="font-size:2.2rem">🎤</span><span>Выберите карту ниже</span></div>`;
+  }
+
+  if (battle.reveal && battle.currentAiCard) {
+    aSlot.appendChild(createCardElement(battle.currentAiCard, { applyUpgrade: false, onClick: () => {} }));
+  } else {
+    aSlot.innerHTML = `<div class="empty-slot" style="cursor:default"><span style="font-size:2.2rem">❓</span><span>Скрытая заявка соперника</span></div>`;
+  }
+
+  const histEl = document.getElementById("battle-history");
+  histEl.innerHTML = "";
+  battle.history.forEach((h, i) => {
+    const chip = document.createElement("span");
+    chip.className = `round-chip ${h.result}`;
+    chip.textContent = `R${i + 1} (${STAT_META[h.cat].short}): ${h.pPts}:${h.aPts}`;
+    histEl.appendChild(chip);
+  });
+
+  const handEl = document.getElementById("battle-hand");
+  const handFrag = document.createDocumentFragment();
+  battle.playerCards.forEach((card, idx) => {
+    const used = battle.usedIndices.has(idx);
+    const mini = document.createElement("div");
+    mini.className = `mini-hand-card rarity-${card.rarity} ${used ? "used" : ""} ${battle.selectedHandIdx === idx ? "selected" : ""}`;
+    mini.innerHTML = `
+      <div class="mini-hand-top">
+        <span class="mini-hand-ovr">${card.ovr}</span>
+        <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${card.country}" style="width:27px;height:18px" />
+      </div>
+      <div class="mini-hand-name" title="${card.artist}">${card.artist}</div>
+      <div style="font-size:0.68rem;opacity:0.84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${card.song}</div>
+      <div class="mini-hand-stats">
+        <span>М:${card.mel}</span>
+        <span>Т:${card.lyr}</span>
+        <span>И:${card.ins}</span>
+      </div>
+    `;
+    if (!used && !battle.reveal && !battle.finished) {
+      mini.addEventListener("click", () => playHandCard(idx));
+    }
+    handFrag.appendChild(mini);
+  });
+  handEl.innerHTML = "";
+  handEl.appendChild(handFrag);
+}
+
+function playHandCard(handIdx) {
+  if (!battle || battle.finished || battle.reveal || battle.usedIndices.has(handIdx)) return;
+
+  const catKey = battle.roundCategories[battle.round];
+  const pCard = battle.playerCards[handIdx];
+  const aCard = battle.aiCards[battle.round];
+
+  battle.usedIndices.add(handIdx);
+  battle.selectedHandIdx = handIdx;
+  battle.currentPlayerCard = pCard;
+  battle.currentAiCard = aCard;
+  battle.reveal = true;
+  playFlip();
+
+  const pVal = pCard[catKey];
+  const aVal = aCard[catKey];
+  const diffVal = Math.abs(pVal - aVal);
+  const log = document.getElementById("battle-log");
+
+  let pPts = 5, aPts = 5, result = "draw";
+  if (pVal > aVal) {
+    result = "win";
+    pPts = diffVal >= 8 ? 12 : diffVal >= 4 ? 10 : 8;
+    aPts = diffVal >= 8 ? 2 : diffVal >= 4 ? 4 : 6;
+    playWin();
+    log.textContent = `🔥 +${pPts} pts! ${STAT_META[catKey].short}: ${pVal} против ${aVal} (${aCard.country})`;
+  } else if (pVal < aVal) {
+    result = "lose";
+    aPts = diffVal >= 8 ? 12 : diffVal >= 4 ? 10 : 8;
+    pPts = diffVal >= 8 ? 2 : diffVal >= 4 ? 4 : 6;
+    playLose();
+    log.textContent = `Соперник взял раунд (+${aPts} pts). ${STAT_META[catKey].short}: ${pVal} против ${aVal}`;
+  } else {
+    log.textContent = `Ничья (+5 pts каждому)! ${STAT_META[catKey].short}: ${pVal} = ${aVal}`;
+  }
+
+  battle.playerPts += pPts;
+  battle.aiPts += aPts;
+  battle.history.push({ cat: catKey, pPts, aPts, result });
+  renderBattleArena();
+
+  setTimeout(() => {
+    battle.reveal = false;
+    battle.selectedHandIdx = null;
+    battle.round++;
+    if (battle.round >= 5) {
+      battle.finished = true;
+      addDailyQuestProgress("battlesPlayed", 1);
+      if (battle.playerPts > battle.aiPts) {
+        state.coins += battle.diff.rewardWin;
+        state.wins++;
+        addDailyQuestProgress("battlesWon", 1);
+        playCoin();
+        let bonusMsg = "";
+        if (battle.diff.bonusCard) {
+          const bonusRarity = rollRarity({ epic: 80, mythic: 18, legendary: 2 });
+          const bonusPool = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === bonusRarity);
+          const bonus = bonusPool[Math.floor(Math.random() * bonusPool.length)];
+          if (bonus) {
+            state.collection.push(bonus.id);
+            bonusMsg = ` + БОНУС-КАРТА: ${bonus.artist} (${bonus.ovr})!`;
+          }
+        }
+        log.textContent = `🏆 ПОБЕДА (${battle.playerPts}:${battle.aiPts})! Награда: +${battle.diff.rewardWin} UC${bonusMsg}`;
+      } else if (battle.playerPts < battle.aiPts) {
+        state.coins += battle.diff.rewardLose;
+        state.losses++;
+        log.textContent = `Поражение (${battle.playerPts}:${battle.aiPts}). Утешительный приз: +${battle.diff.rewardLose} UC`;
+      } else {
+        state.coins += battle.diff.rewardDraw;
+        log.textContent = `Ничья (${battle.playerPts}:${battle.aiPts})! Награда: +${battle.diff.rewardDraw} UC`;
+      }
+      saveState();
+      renderCollection();
+    } else {
+      battle.currentPlayerCard = null;
+      battle.currentAiCard = null;
+    }
+    renderBattleArena();
+  }, 1450);
+}
+
+// ---------------- BLITZ MINI-GAME ----------------
+function nextBlitzRound() {
+  if (ALL_CARDS.length < 2) return;
+  const idx1 = Math.floor(Math.random() * ALL_CARDS.length);
+  let idx2 = Math.floor(Math.random() * ALL_CARDS.length);
+  while (idx2 === idx1) idx2 = Math.floor(Math.random() * ALL_CARDS.length);
+
+  const cats = ["mel", "lyr", "ins", "ovr"];
+  blitz.leftCard = ALL_CARDS[idx1];
+  blitz.rightCard = ALL_CARDS[idx2];
+  blitz.statKey = cats[Math.floor(Math.random() * cats.length)];
+  blitz.locked = false;
+  renderBlitz();
+}
+
+function renderBlitz(reveal = false) {
+  document.getElementById("blitz-streak").textContent = `Серия: ${blitz.streak} 🔥 (Рекорд: ${blitz.bestStreak})`;
+  const mult = Math.min(4, 1 + Math.floor(blitz.streak / 3));
+  document.getElementById("blitz-mult").textContent = `Множитель: ×${mult} (+${15 * mult} UC)`;
+  document.getElementById("blitz-prompt").textContent =
+    `У какой заявки выше базовый ${STAT_META[blitz.statKey].label}? Нажмите на карту!`;
+
+  const leftWrap = document.getElementById("blitz-left");
+  const rightWrap = document.getElementById("blitz-right");
+  leftWrap.innerHTML = "";
+  rightWrap.innerHTML = "";
+
+  const leftEl = createCardElement(blitz.leftCard, { applyUpgrade: false, hideStats: !reveal, onClick: () => pickBlitz("left") });
+  const rightEl = createCardElement(blitz.rightCard, { applyUpgrade: false, hideStats: !reveal, onClick: () => pickBlitz("right") });
+
+  if (reveal) {
+    const lv = blitz.leftCard[blitz.statKey];
+    const rv = blitz.rightCard[blitz.statKey];
+    if (lv >= rv) leftEl.classList.add("winner-glow"); else leftEl.classList.add("loser-dim");
+    if (rv >= lv) rightEl.classList.add("winner-glow"); else rightEl.classList.add("loser-dim");
+  }
+
+  leftWrap.appendChild(leftEl);
+  rightWrap.appendChild(rightEl);
+}
+
+function pickBlitz(side) {
+  if (blitz.locked) return;
+  blitz.locked = true;
+  playFlip();
+
+  const lv = blitz.leftCard[blitz.statKey];
+  const rv = blitz.rightCard[blitz.statKey];
+  const correct = (side === "left" && lv >= rv) || (side === "right" && rv >= lv);
+  const log = document.getElementById("blitz-log");
+
+  if (correct) {
+    const mult = Math.min(4, 1 + Math.floor(blitz.streak / 3));
+    const reward = 15 * mult;
+    blitz.streak++;
+    if (blitz.streak > blitz.bestStreak) {
+      blitz.bestStreak = blitz.streak;
+      localStorage.setItem("ub_blitz_best", String(blitz.bestStreak));
+    }
+    state.coins += reward;
+    addDailyQuestProgress("blitzCorrect", 1);
+    addDailyQuestProgress("blitzBestToday", blitz.streak, { mode: "max" });
+    saveState();
+    playCoin();
+    log.textContent = `✅ Верно! (${lv} vs ${rv}) Начислено +${reward} UC!`;
+  } else {
+    blitz.streak = 0;
+    playLose();
+    log.textContent = `❌ Мимо! (${lv} vs ${rv}) Серия сброшена.`;
+  }
+
+  renderBlitz(true);
+  setTimeout(() => nextBlitzRound(), 1250);
+}
+
+// ---------------- Leaderboard ----------------
+async function renderLeaderboard() {
+  const tbody = document.getElementById("lb-tbody");
+  tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);text-align:center">Загрузка...</td></tr>`;
+  let rows = await fetchLeaderboard();
+  if (!rows.length) {
+    const db = loadLocalUsersDB();
+    rows = Object.values(db).sort((a, b) => (b.wins || 0) - (a.wins || 0) || (b.coins || 0) - (a.coins || 0));
+  }
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);text-align:center">Пока нет зарегистрированных игроков.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map((r, i) => `
+    <tr>
+      <td><strong>#${i + 1}</strong></td>
+      <td>${r.username}</td>
+      <td>${r.wins || 0} / ${r.losses || 0}</td>
+      <td><strong>${r.coins || 0} UC</strong></td>
+    </tr>
+  `).join("");
+}
+
+// ---------------- Card Detail, Upgrade & YouTube Modal ----------------
+async function openCardDetailModal(baseCard) {
+  const modal = document.getElementById("detail-modal");
+  const card = getEffectiveCard(baseCard);
+
+  document.getElementById("detail-title").textContent = `${card.artist} — ${card.song}`;
+  document.getElementById("detail-sub").textContent =
+    `${card.country} • TUSC #${card.season} • ${card.status} • ${RARITY_META[card.rarity].icon} ${getRarityLabel(card.rarity)} (${card.ovr} OVR • М:${card.mel} Т:${card.lyr} И:${card.ins})`;
+
+  const ownedCount = state.collection.filter(id => id === card.id).length;
+  const dupes = Math.max(0, ownedCount - 1);
+
+  // Evolution / Upgrade panel
+  const evoPanel = document.getElementById("detail-upgrade-panel");
+  const evoTitle = document.getElementById("detail-evo-title");
+  const evoDesc = document.getElementById("detail-evo-desc");
+  const evoBar = document.getElementById("detail-evo-bar");
+  const upBtn = document.getElementById("detail-upgrade-btn");
+
+  if (ownedCount === 0) {
+    evoPanel.style.display = "none";
+  } else {
+    evoPanel.style.display = "flex";
+    if (card.isMaxed) {
+      evoTitle.textContent = `${RARITY_META[card.rarity].icon} Максимальная редкость достигнута (${getRarityLabel(card.rarity)})`;
+      evoDesc.textContent = `Лимит для этой карты: ${getRarityLabel(card.maxRarity)}. Лишние повторки (${dupes}) можно продать за UC.`;
+      evoBar.style.width = "100%";
+      upBtn.style.display = "none";
+    } else {
+      const nextMeta = RARITY_META[card.nextRarity];
+      const boost = STEP_BOOST_INTO[card.nextRarity] || 5;
+      evoTitle.textContent = `Эволюция → ${nextMeta.icon} ${nextMeta.label} (+${boost} ко всем статам${card.nextRarity === "ultra_legendary" ? ", >100!" : ""})`;
+      evoDesc.textContent = `Повторки: ${dupes} / ${DUPES_PER_UPGRADE} (лимит этой карты: ${RARITY_META[card.maxRarity].icon} ${getRarityLabel(card.maxRarity)})`;
+      evoBar.style.width = `${Math.min(100, Math.round((dupes / DUPES_PER_UPGRADE) * 100))}%`;
+      upBtn.style.display = "inline-block";
+      upBtn.disabled = dupes < DUPES_PER_UPGRADE;
+      upBtn.className = `btn ${card.nextRarity === "ultra_legendary" ? "btn-ultra" : "btn-success"}`;
+      upBtn.textContent = dupes >= DUPES_PER_UPGRADE
+        ? `⬆️ Повысить до ${nextMeta.label} (-5 повторок)`
+        : `Нужно ещё ${DUPES_PER_UPGRADE - dupes} повт.`;
+      upBtn.onclick = () => {
+        if (upgradeCardRarity(card.id)) {
+          openCardDetailModal(baseCard);
+        }
+      };
+    }
+  }
+
+  // Sell duplicate button
+  const sellBtn = document.getElementById("detail-sell-btn");
+  const sellVal = RARITY_META[card.baseRarity]?.sell || 30;
+  if (dupes > 0) {
+    sellBtn.style.display = "inline-block";
+    sellBtn.textContent = `Продать 1 повторку (+${sellVal} ${APP_CONFIG.CURRENCY_SYMBOL})`;
+    sellBtn.onclick = () => {
+      const idx = state.collection.indexOf(card.id);
+      if (idx !== -1) {
+        state.collection.splice(idx, 1);
+        state.coins += sellVal;
+        saveState();
+        playCoin();
+        renderCollection();
+        openCardDetailModal(baseCard);
+        toast(`Повторка продана за +${sellVal} ${APP_CONFIG.CURRENCY_SYMBOL}`);
+      }
+    };
+  } else {
+    sellBtn.style.display = "none";
+  }
+
+  const editBtn = document.getElementById("detail-admin-edit-btn");
+  if (isAdminUser()) {
+    editBtn.style.display = "inline-block";
+    editBtn.onclick = () => {
+      modal.classList.remove("open");
+      openAdminEditCard(baseCard);
+    };
+  } else {
+    editBtn.style.display = "none";
+  }
+
+  const ytWrap = document.getElementById("detail-yt-wrap");
+  const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(card.youtubeQuery || (card.artist + " " + card.song))}`;
+  ytWrap.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:var(--muted);padding:16px;text-align:center">Поиск клипа на YouTube...</div>`;
+  modal.classList.add("open");
+
+  const videoId = await resolveCardYouTubeId(baseCard);
+  if (videoId) {
+    document.querySelectorAll(`.tusc-card[data-card-id="${card.id}"] .card-thumb`).forEach(img => {
+      img.src = getThumbnailUrl(videoId);
+    });
+    ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${videoId}?autoplay=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+  } else {
+    ytWrap.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:10px;padding:18px;text-align:center">
+        <p style="color:var(--muted);font-size:0.9rem">Клип не найден автоматически.</p>
+        <a class="btn btn-primary" href="${ytSearchUrl}" target="_blank" rel="noopener noreferrer">▶ Найти клип на YouTube</a>
+      </div>`;
+  }
+}
+
+// ============================================================
+// ADMIN PANEL (s1rok_k & Promoted Admins)
+// ============================================================
+function populateAdminCardSelect() {
+  const sel = document.getElementById("adm-give-card-select");
+  if (!sel) return;
+  const frag = document.createDocumentFragment();
+  const sorted = [...ALL_CARDS].sort((a, b) => b.ovr - a.ovr || a.season - b.season);
+  sorted.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = `${RARITY_META[c.rarity]?.icon || ""} [${c.ovr} • S${c.season}] ${c.artist} — ${c.song} (${c.country})`;
+    frag.appendChild(opt);
+  });
+  sel.innerHTML = "";
+  sel.appendChild(frag);
+}
+
+async function loadAdminUsersList() {
+  if (!isAdminUser()) return;
+  const tbody = document.getElementById("adm-users-tbody");
+  const summary = document.getElementById("adm-users-summary");
+  tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);text-align:center">Загрузка пользователей...</td></tr>`;
+
+  try {
+    if (isSupabaseConfigured() && CURRENT_USER) {
+      const cloudUsers = await fetchAllProfilesAdmin();
+      ADMIN_USERS_CACHE = (cloudUsers || []).map(u => ({ ...u, _source: "cloud" }));
+      summary.textContent = `Зарегистрировано пользователей: ${ADMIN_USERS_CACHE.length} (админов: ${ADMIN_USERS_CACHE.filter(u => u.is_admin || isSuperAdminName(u.username)).length})`;
+    } else {
+      const db = loadLocalUsersDB();
+      ADMIN_USERS_CACHE = Object.values(db).map(u => ({ ...u, _source: "local" }));
+      summary.textContent = `Локальный режим (облачный сервер не подключён): ${ADMIN_USERS_CACHE.length} аккаунтов`;
+    }
+    renderAdminUsersTable();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:#fca5a5;text-align:center">Ошибка загрузки списка пользователей: ${err.message || err}</td></tr>`;
+  }
+}
+
+function renderAdminUsersTable() {
+  const tbody = document.getElementById("adm-users-tbody");
+  const q = (document.getElementById("adm-users-search").value || "").trim().toLowerCase();
+
+  const rows = ADMIN_USERS_CACHE.filter(u => !q || (u.username || "").toLowerCase().includes(q));
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);text-align:center">Пользователи не найдены.</td></tr>`;
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  rows.forEach(u => {
+    const isSuper = isSuperAdminName(u.username);
+    const isAdm = Boolean(isSuper || u.is_admin);
+    const colLen = Array.isArray(u.collection) ? u.collection.length : 0;
+
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><strong>${u.username}</strong></td>
+      <td>${isSuper ? `<span class="admin-badge super-badge">👑 СУПЕР-АДМИН</span>` : isAdm ? `<span class="admin-badge">🛡️ АДМИН</span>` : `<span style="color:var(--muted)">Игрок</span>`}</td>
+      <td><strong>${u.coins ?? 0} UC</strong></td>
+      <td>${colLen}</td>
+      <td>${u.wins ?? 0}W / 🔥${u.daily_streak ?? 0}д</td>
+      <td>
+        <div class="user-actions">
+          ${!isSuper ? `<button class="btn btn-sm ${isAdm ? "btn-danger" : "btn-primary"}" data-act="toggle-admin">${isAdm ? "Снять админа" : "🛡️ Сделать админом"}</button>` : `<span style="font-size:0.74rem;color:var(--gold)">Защищён</span>`}
+          <button class="btn btn-sm" data-act="grant-coins">+5000 UC</button>
+          <button class="btn btn-sm btn-gold" data-act="grant-all-cards">🃏 Все карты</button>
+        </div>
+      </td>
+    `;
+
+    tr.querySelector('[data-act="toggle-admin"]')?.addEventListener("click", () => adminModifyUser(u, "toggle-admin"));
+    tr.querySelector('[data-act="grant-coins"]')?.addEventListener("click", () => adminModifyUser(u, "grant-coins"));
+    tr.querySelector('[data-act="grant-all-cards"]')?.addEventListener("click", () => adminModifyUser(u, "grant-all-cards"));
+
+    frag.appendChild(tr);
+  });
+
+  tbody.innerHTML = "";
+  tbody.appendChild(frag);
+}
+
+async function adminModifyUser(targetUser, action) {
+  if (!isAdminUser()) return toast("Нет прав администратора.");
+  if (action === "toggle-admin" && isSuperAdminName(targetUser.username)) {
+    return toast("Нельзя снять права главного администратора s1rok_k.");
+  }
+
+  let patch = {};
+  let msg = "";
+
+  if (action === "toggle-admin") {
+    const nextAdmin = !Boolean(targetUser.is_admin);
+    patch = { is_admin: nextAdmin };
+    msg = nextAdmin
+      ? `🛡️ Пользователь ${targetUser.username} назначен админом!`
+      : `Права админа сняты с ${targetUser.username}.`;
+  } else if (action === "grant-coins") {
+    patch = { coins: (targetUser.coins || 0) + 5000 };
+    msg = `🪙 Выдано +5000 UC пользователю ${targetUser.username}!`;
+  } else if (action === "grant-all-cards") {
+    const existing = Array.isArray(targetUser.collection) ? [...targetUser.collection] : [];
+    const set = new Set(existing);
+    ALL_CARDS.forEach(c => { if (!set.has(c.id)) existing.push(c.id); });
+    patch = { collection: existing };
+    msg = `🃏 Все ${ALL_CARDS.length} карт выданы пользователю ${targetUser.username}!`;
+  }
+
+  try {
+    if (targetUser._source === "cloud") {
+      await updateProfileAdmin(targetUser.id, patch);
+    } else {
+      const db = loadLocalUsersDB();
+      const key = targetUser.username.toLowerCase();
+      if (db[key]) {
+        db[key] = { ...db[key], ...patch, updated_at: new Date().toISOString() };
+        saveLocalUsersDB(db);
+      }
+    }
+
+    if (targetUser.username.toLowerCase() === state.username.toLowerCase()) {
+      if (patch.coins !== undefined) state.coins = patch.coins;
+      if (patch.collection !== undefined) state.collection = patch.collection;
+      if (patch.is_admin !== undefined) state.isAdmin = patch.is_admin;
+      saveState();
+      renderCollection();
+    }
+
+    toast(msg);
+    await loadAdminUsersList();
+  } catch (err) {
+    toast(`Ошибка обновления пользователя: ${err.message || err}`);
+  }
+}
+
+function openAdminEditCard(card) {
+  document.querySelector('[data-tab="admin"]').click();
+  document.getElementById("adm-id").value = card.id;
+  document.getElementById("adm-season").value = card.season;
+  document.getElementById("adm-country").value = card.country;
+  document.getElementById("adm-artist").value = card.artist;
+  document.getElementById("adm-song").value = card.song;
+  document.getElementById("adm-mel").value = card.mel;
+  document.getElementById("adm-lyr").value = card.lyr;
+  document.getElementById("adm-ins").value = card.ins;
+  document.getElementById("adm-rarity").value = card.baseRarity || card.rarity;
+  document.getElementById("adm-yt").value = getCachedVideoId(card) || "";
+  toast(`Карта ${card.id} загружена в редактор`);
+}
+
+function bindAdminPanel() {
+  document.getElementById("adm-add-coins-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const val = parseInt(document.getElementById("adm-coins-input").value, 10) || 10000;
+    state.coins += val;
+    saveState();
+    playCoin();
+    toast(`👑 Начислено +${val} ${APP_CONFIG.CURRENCY_SYMBOL}`);
+  });
+
+  document.getElementById("adm-set-coins-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const val = Math.max(0, parseInt(document.getElementById("adm-coins-input").value, 10) || 0);
+    state.coins = val;
+    saveState();
+    playCoin();
+    toast(`👑 Баланс установлен: ${val} ${APP_CONFIG.CURRENCY_SYMBOL}`);
+  });
+
+  document.getElementById("adm-unlock-all-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const owned = new Set(state.collection);
+    ALL_CARDS.forEach(c => { if (!owned.has(c.id)) state.collection.push(c.id); });
+    saveState();
+    renderCollection();
+    toast(`👑 Все ${ALL_CARDS.length} карточек добавлены в коллекцию!`);
+  });
+
+  document.getElementById("adm-unlock-golds-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const legs = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary");
+    legs.forEach(c => {
+      for (let i = 0; i < 6; i++) state.collection.push(c.id);
+    });
+    saveState();
+    renderCollection();
+    playGoldWalkout();
+    toast(`👑 Выданы все ${legs.length} Легендарок по ×6 (можно сразу эволюционировать в Сверхлегендарные >100)!`);
+  });
+
+  document.getElementById("adm-max-all-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    if (!state.cardUpgrades) state.cardUpgrades = {};
+    const ownedSet = new Set(state.collection);
+    ALL_CARDS.forEach(c => {
+      if (!ownedSet.has(c.id)) state.collection.push(c.id);
+      const eff = getEffectiveCard(c, { usePlayerUpgrade: false });
+      state.cardUpgrades[c.id] = eff.maxSteps;
+    });
+    saveState();
+    renderCollection();
+    renderSquad();
+    playGoldWalkout();
+    toast("🌈 Все 213 карточек прокачаны до максимальной редкости (включая Сверхлегендарные >100)!");
+  });
+
+  document.getElementById("adm-reset-daily-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    state.lastDailyMsk = null;
+    state.freeDropsUsed = 0;
+    saveState();
+    renderPacks();
+    toast("👑 Таймер подарка МСК и лимит 50/50 бесплатных Паков сброшены!");
+  });
+
+  document.getElementById("adm-clear-col-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    state.collection = [];
+    state.cardUpgrades = {};
+    state.squad = [null, null, null, null, null];
+    saveState();
+    renderCollection();
+    renderSquad();
+    toast("Коллекция, прокачки и состав очищены.");
+  });
+
+  document.getElementById("adm-add-wins-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    state.wins += 10;
+    saveState();
+    toast("👑 +10 побед добавлено в профиль!");
+  });
+
+  document.querySelectorAll("[data-adm-free-pack]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (!isAdminUser()) return;
+      const pack = PACKS.find(p => p.id === btn.dataset.admFreePack);
+      if (pack) openPack(pack, { free: true, labelOverride: `👑 Админ-пак: ${pack.name}` });
+    });
+  });
+
+  document.getElementById("adm-give-card-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const cardId = document.getElementById("adm-give-card-select").value;
+    const qty = Math.max(1, Math.min(50, parseInt(document.getElementById("adm-give-card-qty").value, 10) || 1));
+    const card = CARD_MAP.get(cardId);
+    if (!card) return;
+    for (let i = 0; i < qty; i++) state.collection.push(card.id);
+    saveState();
+    renderCollection();
+    playCoin();
+    toast(`👑 Выдано: ${card.artist} — ${card.song} (×${qty})`);
+  });
+
+  document.getElementById("adm-test-walkout-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const legs = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary");
+    const sample = legs[Math.floor(Math.random() * legs.length)] || ALL_CARDS[0];
+    if (sample) {
+      const eff = getEffectiveCard(sample);
+      triggerWalkout(eff, {
+        title: eff.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ! 🌈" : "🌟 ЛЕГЕНДАРНАЯ КАРТА 🌟",
+        ultra: eff.rarity === "ultra_legendary"
+      });
+    }
+  });
+
+  document.getElementById("adm-users-refresh-btn").addEventListener("click", loadAdminUsersList);
+  document.getElementById("adm-users-search").addEventListener("input", debounce(renderAdminUsersTable, 120));
+
+  document.getElementById("adm-save-card-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const id = document.getElementById("adm-id").value.trim() || `custom-${Date.now()}`;
+    const season = parseInt(document.getElementById("adm-season").value, 10) || 1;
+    const country = document.getElementById("adm-country").value.trim() || "Lithuania";
+    const code = COUNTRY_CODES[country.toLowerCase()] || "eu";
+    const artist = document.getElementById("adm-artist").value.trim() || "Unknown";
+    const song = document.getElementById("adm-song").value.trim() || "Untitled";
+    const mel = Math.max(50, Math.min(120, parseInt(document.getElementById("adm-mel").value, 10) || 80));
+    const lyr = Math.max(50, Math.min(120, parseInt(document.getElementById("adm-lyr").value, 10) || 80));
+    const ins = Math.max(50, Math.min(120, parseInt(document.getElementById("adm-ins").value, 10) || 80));
+    const ovr = Math.round((mel + lyr + ins) / 3);
+    const rarity = document.getElementById("adm-rarity").value;
+    const yt = document.getElementById("adm-yt").value.trim();
+
+    const existingIdx = ALL_CARDS.findIndex(c => c.id === id);
+    const existing = existingIdx >= 0 ? ALL_CARDS[existingIdx] : null;
+    const updated = {
+      id, season, country, code, artist, song,
+      youtubeQuery: `${artist} - ${song}`,
+      place: existing?.place ?? null,
+      points: existing?.points ?? 0,
+      mel, lyr, ins, ovr, rarity, baseRarity: rarity,
+      status: existing?.status || "Полуфинал (NQ)",
+      youtubeId: yt,
+      needsSync: false
+    };
+
+    if (yt) setCachedVideoId(id, yt);
+    if (existingIdx >= 0) ALL_CARDS[existingIdx] = updated;
+    else ALL_CARDS.push(updated);
+
+    rebuildCardMap();
+    populateAdminCardSelect();
+    saveAdminCardsLocal();
+    renderCollection();
+    renderSquad();
+    toast(`👑 Карта «${artist} — ${song}» сохранена!`);
+  });
+
+  document.getElementById("adm-yt-batch-btn").addEventListener("click", async () => {
+    if (!isAdminUser()) return;
+    const targets = ALL_CARDS.filter(c => !c.needsSync && !getCachedVideoId(c)).slice(0, 25);
+    if (!targets.length) return toast("Все клипы уже найдены!");
+    toast(`Поиск клипов для ${targets.length} карт...`);
+    let found = 0;
+    for (const card of targets) {
+      const vid = await resolveCardYouTubeId(card, { force: true });
+      if (vid) found++;
+    }
+    saveAdminCardsLocal();
+    renderCollection();
+    toast(`📺 Найдено клипов: ${found} из ${targets.length}`);
+  });
+
+  document.getElementById("adm-export-json-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const blob = new Blob([JSON.stringify(ALL_CARDS, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "cards.json";
+    a.click();
+    toast("Файл cards.json скачан — замените им data/cards.json на хостинге!");
+  });
+}
+
+// ---------------- Auth (Username + Password ONLY) & Modals ----------------
+function bindModals() {
+  document.querySelectorAll("[data-close-modal]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const modal = btn.closest(".modal-backdrop");
+      modal.classList.remove("open");
+      if (modal.id === "detail-modal") document.getElementById("detail-yt-wrap").innerHTML = "";
+      if (modal.id === "daily-modal") stopMskClock();
+    });
+  });
+
+  document.getElementById("mute-btn").addEventListener("click", () => {
+    toggleMute();
+    updateTopbar();
+  });
+
+  document.getElementById("daily-btn").addEventListener("click", () => {
+    renderDailyGiftsModal();
+    document.getElementById("daily-modal").classList.add("open");
+    startMskClock();
+  });
+  document.getElementById("claim-daily-btn").addEventListener("click", claimDailyGift);
+
+  document.getElementById("user-btn").addEventListener("click", () => {
+    document.getElementById("auth-modal").classList.add("open");
+    renderAuthModalState();
+  });
+
+  document.getElementById("auth-login-btn").addEventListener("click", async () => {
+    const username = document.getElementById("auth-username").value.trim();
+    const pass = document.getElementById("auth-pass").value;
+    if (!username || !pass) return toast("Введите никнейм и пароль.");
+
+    if (isSupabaseConfigured()) {
+      try {
+        const user = await signInUsername(username, pass);
+        await handleCloudUserSignedIn(user);
+        document.getElementById("auth-modal").classList.remove("open");
+        toast(`С возвращением, ${state.username}!`);
+      } catch (err) {
+        toast(err.message || "Ошибка входа");
+      }
+      return;
+    }
+
+    const db = loadLocalUsersDB();
+    const rec = db[username.toLowerCase()];
+    if (!rec || rec.passHash !== simplePassHash(pass)) {
+      return toast("Неверный никнейм или пароль (или сначала нажмите «Регистрация»).");
+    }
+    applyLocalUserRecord(rec);
+    document.getElementById("auth-modal").classList.remove("open");
+    toast(isAdminUser() ? `👑 Добро пожаловать, админ ${state.username}!` : `С возвращением, ${state.username}!`);
+  });
+
+  document.getElementById("auth-register-btn").addEventListener("click", async () => {
+    const username = document.getElementById("auth-username").value.trim();
+    const pass = document.getElementById("auth-pass").value;
+    if (username.length < 2) return toast("Никнейм должен быть от 2 символов.");
+    if (pass.length < 6) return toast("Пароль должен быть минимум 6 символов.");
+
+    if (isSupabaseConfigured()) {
+      try {
+        const user = await signUpUsername(username, pass);
+        if (user) await handleCloudUserSignedIn(user);
+        document.getElementById("auth-modal").classList.remove("open");
+        toast(`Аккаунт ${username} создан!`);
+      } catch (err) {
+        toast(err.message || "Ошибка регистрации");
+      }
+      return;
+    }
+
+    const db = loadLocalUsersDB();
+    const key = username.toLowerCase();
+    if (db[key]) return toast("Этот никнейм уже занят. Нажмите «Войти».");
+    const rec = {
+      id: `local-${Date.now()}`,
+      username,
+      passHash: simplePassHash(pass),
+      is_admin: isSuperAdminName(username),
+      coins: APP_CONFIG.STARTING_COINS,
+      collection: [],
+      card_upgrades: {},
+      squad: [null, null, null, null, null],
+      wins: 0,
+      losses: 0,
+      last_daily_msk: null,
+      daily_streak: 0,
+      free_drops_msk: null,
+      free_drops_used: 0,
+      quests_data: {},
+      created_at: new Date().toISOString()
+    };
+    db[key] = rec;
+    saveLocalUsersDB(db);
+    applyLocalUserRecord(rec);
+    document.getElementById("auth-modal").classList.remove("open");
+    toast(isAdminUser() ? `👑 Аккаунт супер-админа ${username} создан!` : `Аккаунт ${username} создан!`);
+  });
+
+  document.getElementById("auth-logout-btn").addEventListener("click", async () => {
+    await signOutUser();
+    CURRENT_USER = null;
+    state.username = "Гость";
+    state.isLoggedIn = false;
+    state.isAdmin = false;
+    saveState();
+    renderAuthModalState();
+    document.getElementById("settings-modal").classList.remove("open");
+    if (document.getElementById("sec-admin").classList.contains("active")) {
+      document.querySelector('[data-tab="packs"]').click();
+    }
+    toast("Вы вышли из аккаунта.");
+  });
+
+  document.getElementById("settings-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return toast("Настройки API доступны только администратору.");
+    const sb = getSupabaseConfig();
+    document.getElementById("cfg-yt-key").value = getEffectiveYouTubeKey();
+    document.getElementById("cfg-sb-url").value = sb.url;
+    document.getElementById("cfg-sb-key").value = sb.key;
+    document.getElementById("settings-modal").classList.add("open");
+  });
+
+  document.getElementById("save-settings-btn").addEventListener("click", () => {
+    if (!isAdminUser()) return toast("Настройки API доступны только администратору.");
+    setCustomYouTubeKey(document.getElementById("cfg-yt-key").value);
+    setCustomSupabaseConfig(
+      document.getElementById("cfg-sb-url").value,
+      document.getElementById("cfg-sb-key").value
+    );
+    document.getElementById("settings-modal").classList.remove("open");
+    renderCollection();
+    renderSquad();
+    toast("👑 Настройки API сохранены!");
+  });
+}
+
+function applyLocalUserRecord(rec) {
+  CURRENT_USER = null;
+  state.username = rec.username;
+  state.isLoggedIn = true;
+  state.isAdmin = Boolean(rec.is_admin || isSuperAdminName(rec.username));
+  state.coins = rec.coins ?? APP_CONFIG.STARTING_COINS;
+  state.collection = Array.isArray(rec.collection) ? rec.collection : [];
+  state.cardUpgrades = rec.card_upgrades || {};
+  state.squad = Array.isArray(rec.squad) && rec.squad.length === 5 ? rec.squad : [null, null, null, null, null];
+  state.wins = rec.wins || 0;
+  state.losses = rec.losses || 0;
+  state.lastDailyMsk = rec.last_daily_msk || null;
+  state.dailyStreak = rec.daily_streak || 0;
+  state.freeDropsMsk = rec.free_drops_msk || null;
+  state.freeDropsUsed = rec.free_drops_used || 0;
+  state.quests = rec.quests_data || state.quests;
+  saveState();
+  renderPacks();
+  renderCollection();
+  renderSquad();
+}
+
+function renderAuthModalState() {
+  const loggedInBox = document.getElementById("auth-logged-in");
+  const formBox = document.getElementById("auth-form-box");
+  if (state.isLoggedIn) {
+    loggedInBox.style.display = "block";
+    formBox.style.display = "none";
+    const roleTag = isSuperAdminName(state.username) ? " [СУПЕР-АДМИН]" : isAdminUser() ? " [АДМИН]" : "";
+    document.getElementById("auth-user-info").textContent =
+      `${state.username}${roleTag} • Баланс: ${state.coins} UC • Побед: ${state.wins} • Бесплатных паков: ${getFreeDropsRemaining()}/50`;
+  } else {
+    loggedInBox.style.display = "none";
+    formBox.style.display = "block";
+  }
+}
+
+async function handleCloudUserSignedIn(user) {
+  CURRENT_USER = user;
+  const profile = await loadCloudProfile(user.id);
+  if (profile) {
+    state.username = profile.username || user.user_metadata?.username || "Игрок";
+    state.isLoggedIn = true;
+    state.isAdmin = Boolean(profile.is_admin || isSuperAdminName(state.username));
+    state.coins = profile.coins ?? APP_CONFIG.STARTING_COINS;
+    state.collection = Array.isArray(profile.collection) ? profile.collection : [];
+    state.cardUpgrades = profile.card_upgrades || {};
+    state.squad = Array.isArray(profile.squad) && profile.squad.length === 5 ? profile.squad : [null, null, null, null, null];
+    state.wins = profile.wins || 0;
+    state.losses = profile.losses || 0;
+    state.lastDailyMsk = profile.last_daily_msk || null;
+    state.dailyStreak = profile.daily_streak || 0;
+    state.freeDropsMsk = profile.free_drops_msk || null;
+    state.freeDropsUsed = profile.free_drops_used || 0;
+    state.quests = profile.quests_data || state.quests;
+  } else {
+    state.username = user.user_metadata?.username || "Игрок";
+    state.isLoggedIn = true;
+    state.isAdmin = isSuperAdminName(state.username);
+    await saveCloudProfile(user.id, state);
+  }
+  saveState();
+  renderPacks();
+  renderCollection();
+  renderSquad();
+}
+
+// ---------------- Navigation & Boot ----------------
+function bindNavigation() {
+  document.querySelectorAll(".nav-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.tab === "admin" && !isAdminUser()) return;
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(`sec-${btn.dataset.tab}`).classList.add("active");
+      if (btn.dataset.tab === "packs") renderPacks();
+      if (btn.dataset.tab === "quests") renderQuests();
+      if (btn.dataset.tab === "collection") renderCollection();
+      if (btn.dataset.tab === "squad") renderSquad();
+      if (btn.dataset.tab === "battle") renderDifficultySelector();
+      if (btn.dataset.tab === "admin") loadAdminUsersList();
+    });
+  });
+
+  document.querySelectorAll("[data-battle-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-battle-mode]").forEach(b => b.classList.remove("btn-primary"));
+      btn.classList.add("btn-primary");
+      const mode = btn.dataset.battleMode;
+      document.getElementById("mode-arena").style.display = mode === "arena" ? "block" : "none";
+      document.getElementById("mode-leaderboard").style.display = mode === "leaderboard" ? "block" : "none";
+      if (mode === "leaderboard") renderLeaderboard();
+    });
+  });
+
+  document.getElementById("filter-search").addEventListener("input", debounce(renderCollection, 140));
+  ["filter-rarity", "filter-season", "filter-owned", "filter-upgradable"].forEach(id => {
+    document.getElementById(id).addEventListener("change", renderCollection);
+  });
+
+  document.getElementById("upgrade-all-btn").addEventListener("click", upgradeAllAvailableCards);
+  document.getElementById("autofill-squad-btn").addEventListener("click", autoFillSquad);
+  document.getElementById("start-battle-btn").addEventListener("click", startBattle);
+  document.getElementById("restart-battle-btn").addEventListener("click", startBattle);
+}
+
+async function init() {
+  loadLocalState();
+  const cardsRes = await fetch("./data/cards.json");
+  const baseCards = await cardsRes.json();
+
+  const savedAdminCards = localStorage.getItem(CUSTOM_CARDS_KEY);
+  ALL_CARDS = savedAdminCards ? JSON.parse(savedAdminCards) : baseCards;
+  rebuildCardMap();
+  populateAdminCardSelect();
+
+  bindNavigation();
+  bindModals();
+  bindAdminPanel();
+  renderPacks();
+  renderDifficultySelector();
+  renderCollection();
+  renderSquad();
+  updateTopbar();
+  updateHeroStats();
+  updateDailyNotificationDot();
+  updateQuestsNotificationDot();
+
+  const user = await getCurrentUser();
+  if (user) await handleCloudUserSignedIn(user);
+}
+
+init();
