@@ -283,6 +283,7 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 @media (max-width: 600px) { .packs-grid { grid-template-columns: 1fr; } }
 
 .pack-box {
+  text-align: center;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -327,7 +328,7 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 .pack-foil::before { top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.25); }
 .pack-foil::after { bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.22); }
 .pack-foil-logo { height: 26px; width: auto; object-fit: contain; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.45)); }
-.pack-foil-tier { font-size: 0.82rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.22); padding: 5px 10px; border-radius: 6px; }
+.pack-foil-tier { font-size: 0.82rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; text-align: center; background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.22); padding: 5px 10px; border-radius: 6px; width: 100%; }
 .pack-foil-bar { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.1em; padding: 3px 8px; border-radius: 4px; background: rgba(0,0,0,0.48); color: #fde68a; }
 
 .pack-free .pack-foil { background: linear-gradient(165deg, #64748b 0%, #334155 58%, #0f172a 100%); }
@@ -337,7 +338,7 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 .pack-mythic .pack-foil { background: linear-gradient(165deg, #f43f5e 0%, #be123c 58%, #4c0519 100%); }
 .pack-legendary .pack-foil { background: linear-gradient(165deg, #facc15 0%, #ca8a04 58%, #451a03 100%); color: #1f1300; }
 
-.pack-title { font-size: 1rem; }
+.pack-title { font-size: 1rem; text-align: center; width: 100%; }
 .pack-meta-pill, .free-limit-pill { font-size: 0.74rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--muted); }
 .pack-odds { font-size: 0.72rem; color: var(--muted); line-height: 1.35; }
 .pack-buy-btn { width: 100%; margin-top: auto; }
@@ -505,4 +506,198 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 @media (max-width: 720px) {
   .topbar { border-radius: 20px; margin: 8px; }
   .battle-duel { grid-template-columns: 1fr; }
+}
+
+
+/* ============================================================
+   GLOSSY CARD SHINE & HOLOGRAPHIC GLARE
+   ============================================================ */
+.tusc-card::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(255, 255, 255, 0.12) 56%,
+    transparent 68%
+  );
+  transform: translate3d(-110%, 0, 0) rotate(6deg);
+  animation: glossySweep 4.8s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.tusc-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.05) 32%,
+    transparent 52%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border-radius: 17px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.tusc-card:hover::before {
+  animation-duration: 1.8s;
+}
+
+.rarity-legendary::before {
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 248, 196, 0.22) 40%,
+    rgba(255, 255, 255, 0.68) 50%,
+    rgba(250, 204, 21, 0.26) 58%,
+    transparent 74%
+  );
+  animation-duration: 3.1s;
+}
+
+.rarity-ultra_legendary::before {
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(56, 189, 248, 0.35) 38%,
+    rgba(255, 255, 255, 0.82) 50%,
+    rgba(236, 72, 153, 0.38) 62%,
+    transparent 80%
+  );
+  animation-duration: 2.3s;
+}
+
+@keyframes glossySweep {
+  0% { transform: translate3d(-115%, 0, 0) rotate(6deg); }
+  45%, 100% { transform: translate3d(125%, 0, 0) rotate(6deg); }
+}
+
+/* ============================================================
+   PACK RIPPING / TEARING OPENING ANIMATION
+   ============================================================ */
+.rip-stage {
+  position: relative;
+  width: 240px;
+  height: 310px;
+  display: grid;
+  place-items: center;
+}
+
+.rip-flash {
+  position: absolute;
+  inset: -40px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,0.92) 0%, rgba(250,204,21,0.38) 38%, transparent 72%);
+  opacity: 0;
+  transform: scale(0.4);
+  pointer-events: none;
+  z-index: 6;
+}
+.rip-flash.active {
+  animation: ripFlashBurst 0.62s ease-out forwards;
+}
+
+@keyframes ripFlashBurst {
+  0% { opacity: 0; transform: scale(0.4); }
+  30% { opacity: 1; transform: scale(1.25); }
+  100% { opacity: 0; transform: scale(1.75); }
+}
+
+.rip-pack {
+  position: relative;
+  width: 204px;
+  height: 286px;
+  cursor: pointer;
+  animation: ripShake 0.65s ease-in-out infinite alternate;
+}
+.rip-pack.ripping {
+  animation: none;
+}
+
+@keyframes ripShake {
+  0% { transform: rotate(-1.6deg) scale(1); }
+  100% { transform: rotate(1.6deg) scale(1.03); }
+}
+
+.rip-half {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(255,255,255,0.42);
+  box-shadow: 0 18px 38px rgba(0,0,0,0.55);
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease;
+}
+
+.rip-top {
+  top: 0;
+  height: 36%;
+  border-radius: 7px 7px 0 0;
+  border-bottom: none;
+  background: linear-gradient(165deg, rgba(255,255,255,0.18), rgba(0,0,0,0.16));
+}
+
+.rip-bottom {
+  bottom: 0;
+  height: 64%;
+  border-radius: 0 0 7px 7px;
+  border-top: none;
+  gap: 12px;
+  padding: 16px 14px 24px;
+}
+
+.pack-free .rip-half { background: linear-gradient(165deg, #64748b 0%, #334155 58%, #0f172a 100%); }
+.pack-rare .rip-half { background: linear-gradient(165deg, #22c55e 0%, #15803d 58%, #052e16 100%); }
+.pack-super_rare .rip-half { background: linear-gradient(165deg, #3b82f6 0%, #1d4ed8 58%, #172554 100%); }
+.pack-epic .rip-half { background: linear-gradient(165deg, #a855f7 0%, #6b21a8 58%, #2e1065 100%); }
+.pack-mythic .rip-half { background: linear-gradient(165deg, #f43f5e 0%, #be123c 58%, #4c0519 100%); }
+.pack-legendary .rip-half { background: linear-gradient(165deg, #facc15 0%, #ca8a04 58%, #451a03 100%); color: #1f1300; }
+
+.rip-crimp-top, .rip-crimp-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 15px;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,0.28) 0 3px, rgba(0,0,0,0.34) 3px 6px);
+}
+.rip-crimp-top { top: 0; }
+.rip-crimp-bottom { bottom: 0; }
+
+.rip-seam {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 36%;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.9), transparent);
+  box-shadow: 0 0 14px rgba(255,255,255,0.85);
+  z-index: 4;
+  opacity: 0.75;
+}
+
+.rip-pack.ripping .rip-top {
+  transform: translate3d(-48px, -110px, 0) rotate(-26deg);
+  opacity: 0;
+}
+
+.rip-pack.ripping .rip-bottom {
+  transform: translate3d(0, 75px, 0) scale(0.9);
+  opacity: 0;
+}
+
+.rip-pack.ripping .rip-seam {
+  opacity: 0;
+  transform: scaleX(1.6);
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }

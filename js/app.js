@@ -33,7 +33,7 @@ import {
   playCoin
 } from "./sfx.js";
 
-const LOCAL_STATE_KEY = "ub_local_state_v16";
+const LOCAL_STATE_KEY = "ub_local_state_v17";
 const LANG_KEY = "ub_lang_v16";
 let CURRENT_LANG = localStorage.getItem(LANG_KEY) || "en";
 function t(key) { return (I18N[CURRENT_LANG] && I18N[CURRENT_LANG][key]) || I18N.en[key] || key; }
@@ -57,13 +57,13 @@ const RARITY_ORDER = [
 ];
 
 const RARITY_META = {
-  common:          { label: "Common",            icon: "⚪", sell: 15  },
-  rare:            { label: "Rare",              icon: "🟢", sell: 35  },
-  super_rare:      { label: "Super Rare",        icon: "🔵", sell: 75  },
-  epic:            { label: "Epic",              icon: "🟣", sell: 160 },
-  mythic:          { label: "Mythic",            icon: "🔴", sell: 350 },
-  legendary:       { label: "Legendary",         icon: "🟡", sell: 900 },
-  ultra_legendary: { label: "Ultra Legendary",   icon: "🌈", sell: 1800 }
+  common:          { label: "Common",            icon: "", sell: 15  },
+  rare:            { label: "Rare",              icon: "", sell: 35  },
+  super_rare:      { label: "Super Rare",        icon: "", sell: 75  },
+  epic:            { label: "Epic",              icon: "", sell: 160 },
+  mythic:          { label: "Mythic",            icon: "", sell: 350 },
+  legendary:       { label: "Legendary",         icon: "", sell: 900 },
+  ultra_legendary: { label: "Ultra Legendary",   icon: "", sell: 1800 }
 };
 
 // Лимиты эволюции по базовой редкости:
@@ -739,7 +739,7 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
     ${showEvoBar ? `<div class="evo-mini-bar"><div class="evo-mini-fill" style="width:${evoPct}%"></div></div>` : ""}
     <div class="card-footer-badge">
       <span>${card.country}</span>
-      <span>${RARITY_META[card.rarity]?.icon || ""} ${getRarityLabel(card.rarity)}</span>
+      <span>${getRarityLabel(card.rarity)}</span>
     </div>
   `;
 
@@ -885,7 +885,7 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
   openFlipStage(pack, pulled, { free, labelOverride });
 }
 
-function openFlipStage(pack, pulledItems, { free = false, labelOverride = null } = {}) {
+function playPackRipSequence(pack, onComplete) {
   const stage = document.getElementById("pack-stage");
   const title = document.getElementById("pack-stage-title");
   const subtitle = document.getElementById("pack-stage-sub");
@@ -894,10 +894,65 @@ function openFlipStage(pack, pulledItems, { free = false, labelOverride = null }
   const doneBtn = document.getElementById("pack-done-btn");
   const againBtn = document.getElementById("pack-again-btn");
 
-  title.textContent = labelOverride || pack.name;
+  title.textContent = t(pack.i18nKey) || pack.name;
+  subtitle.textContent = t("flipHint");
+  revealAllBtn.style.display = "none";
+  againBtn.style.display = "none";
+  doneBtn.disabled = true;
+
+  row.innerHTML = `
+    <div class="rip-stage pack-${pack.id}">
+      <div class="rip-flash"></div>
+      <div class="rip-pack" role="button" tabindex="0" aria-label="Rip pack">
+        <div class="rip-half rip-top">
+          <div class="rip-crimp-top"></div>
+          <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
+        </div>
+        <div class="rip-seam"></div>
+        <div class="rip-half rip-bottom">
+          <div class="pack-foil-tier">${t(pack.i18nKey)}</div>
+          <div class="pack-foil-bar">${t("cardsInside")(pack.count)}</div>
+          <div class="rip-crimp-bottom"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  stage.classList.add("open");
+  const ripEl = row.querySelector(".rip-pack");
+  const flashEl = row.querySelector(".rip-flash");
+  let ripped = false;
+
+  const doRip = () => {
+    if (ripped) return;
+    ripped = true;
+    playFlip();
+    ripEl.classList.add("ripping");
+    flashEl.classList.add("active");
+    setTimeout(() => onComplete(), 650);
+  };
+
+  ripEl.addEventListener("click", doRip);
+  setTimeout(doRip, 950);
+}
+
+function openFlipStage(pack, pulledItems, { free = false, labelOverride = null } = {}) {
+  playPackRipSequence(pack, () => renderFlipCards(pack, pulledItems, { free, labelOverride }));
+}
+
+function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null } = {}) {
+  const stage = document.getElementById("pack-stage");
+  const title = document.getElementById("pack-stage-title");
+  const subtitle = document.getElementById("pack-stage-sub");
+  const row = document.getElementById("pack-flip-row");
+  const revealAllBtn = document.getElementById("pack-reveal-all-btn");
+  const doneBtn = document.getElementById("pack-done-btn");
+  const againBtn = document.getElementById("pack-again-btn");
+
+  title.textContent = labelOverride || t(pack.i18nKey) || pack.name;
   subtitle.textContent = pulledItems.length === 1
-    ? "Нажмите на закрытый Пак, чтобы открыть карту!"
-    : "Все карты закрыты — нажимайте на каждую по очереди, чтобы перевернуть!";
+    ? t("packStageSingle")
+    : t("packStageMulti");
   row.innerHTML = "";
   doneBtn.disabled = true;
   revealAllBtn.style.display = pulledItems.length > 1 ? "inline-block" : "none";
