@@ -24,7 +24,7 @@ create table if not exists public.profiles (
 
 -- Безопасное добавление новых колонок для существующих баз
 alter table public.profiles add column if not exists is_admin boolean not null default false;
-alter table public.profiles add column if not exists ud integer not null default 0;
+alter table public.profiles add column if not exists ud numeric(12,2) not null default 0;
 alter table public.profiles add column if not exists card_upgrades jsonb not null default '{}'::jsonb;
 alter table public.profiles add column if not exists last_daily_msk text;
 alter table public.profiles add column if not exists daily_streak integer not null default 0;

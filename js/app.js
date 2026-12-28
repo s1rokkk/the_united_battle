@@ -34,7 +34,7 @@ import {
   playCoin
 } from "./sfx.js";
 
-const LOCAL_STATE_KEY = "ub_local_state_v19";
+const LOCAL_STATE_KEY = "ub_local_state_v20";
 const LANG_KEY = "ub_lang_v16";
 let CURRENT_LANG = localStorage.getItem(LANG_KEY) || "en";
 function t(key) { return (I18N[CURRENT_LANG] && I18N[CURRENT_LANG][key]) || I18N.en[key] || key; }
@@ -162,6 +162,18 @@ const PACKS = [
     count: 3,
     oddsLabel: "12% Epic • 73% Mythic • 15% Legendary!",
     weights: { epic: 12, mythic: 73, legendary: 15 }
+  },
+  {
+    id: "elite",
+    i18nKey: "packElite",
+    name: "Elite Pack",
+    shortName: "ELITE",
+    starIcon: "💎",
+    price: 100,
+    currency: "ud",
+    count: 3,
+    oddsLabel: "50% Mythic • 35% Legendary • 15% Ultra Legendary!",
+    weights: { mythic: 50, legendary: 35, ultra_legendary: 15 }
   }
 ];
 
@@ -500,7 +512,6 @@ function upgradeCardRarity(cardId, { silent = false } = {}) {
 
   if (!silent) {
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     renderSquad();
     if (upgraded.rarity === "ultra_legendary" || upgraded.rarity === "legendary") {
       triggerWalkout(upgraded, {
@@ -539,7 +550,6 @@ function upgradeAllAvailableCards() {
 
   if (!upgradedCount) return toast("Нет карточек с 5+ повторками для прокачки.");
   renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
   renderSquad();
   if (latestUltra) {
     triggerWalkout(latestUltra, { title: "🌈 СВЕРХЛЕГЕНДАРНАЯ КАРТА! 🌈", ultra: true });
@@ -611,6 +621,7 @@ function syncCurrentToLocalDB() {
       username: state.username,
       is_admin: Boolean(state.isAdmin || isSuperAdminName(state.username)),
       coins: state.coins,
+      ud: Number((state.ud || 0).toFixed(2)),
       collection: state.collection,
       card_upgrades: state.cardUpgrades,
       squad: state.squad,
@@ -766,11 +777,12 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
 function updateTopbar() {
   document.getElementById("coin-amount").textContent = `${state.coins} UC`;
   const udEl = document.getElementById("ud-amount");
-  if (udEl) udEl.textContent = `${state.ud || 0} UD`;
+  const udFmt = Number((state.ud || 0).toFixed(2));
+  if (udEl) udEl.textContent = `${udFmt} UD`;
   const exUc = document.getElementById("ex-uc-bal");
   const exUd = document.getElementById("ex-ud-bal");
   if (exUc) exUc.textContent = `${state.coins} UC`;
-  if (exUd) exUd.textContent = `${state.ud || 0} UD`;
+  if (exUd) exUd.textContent = `${udFmt} UD`;
   document.getElementById("mute-btn").textContent = isMuted() ? "SFX OFF" : "SFX ON";
 
   const adminTab = document.getElementById("nav-admin-btn");
@@ -817,7 +829,8 @@ function renderPacks() {
   PACKS.forEach(pack => {
     const box = document.createElement("div");
     box.className = `pack-box pack-${pack.id}`;
-    const btnClass = pack.id === "legendary" ? "btn-gold" : pack.isFree ? "btn-success" : "btn-primary";
+    const btnClass = pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : pack.isFree ? "btn-success" : "btn-primary";
+    const priceSym = pack.currency === "ud" ? "UD" : APP_CONFIG.CURRENCY_SYMBOL;
     const btnLabel = pack.isFree
       ? (freeLeft > 0 ? `Открыть БЕСПЛАТНО (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Лимит 50/50 на сегодня (до 00:00 МСК)")
       : `Открыть за ${pack.price} ${APP_CONFIG.CURRENCY_SYMBOL}`;
@@ -832,7 +845,7 @@ function renderPacks() {
       ${pack.isFree ? `<span class="free-limit-pill">MSK Free: ${freeLeft} / ${FREE_DROP_DAILY_LIMIT}</span>` : `<span class="pack-meta-pill">${pack.count} sealed cards</span>`}
       <div class="pack-odds">${pack.oddsLabel}</div>
       <button class="btn ${btnClass} pack-buy-btn" ${pack.isFree && freeLeft <= 0 ? "disabled" : ""}>
-        ${pack.isFree ? (freeLeft > 0 ? `Rip Free (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Daily Limit Reached (00:00 MSK)") : `Open for ${pack.price} ${APP_CONFIG.CURRENCY_SYMBOL}`}
+        ${pack.isFree ? (freeLeft > 0 ? `Rip Free (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Daily Limit Reached (00:00 MSK)") : `Open for ${pack.price} ${priceSym}`}
       </button>
     `;
     box.querySelector("button").addEventListener("click", () => openPack(pack));
@@ -865,11 +878,19 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
     state.freeDropsUsed = (state.freeDropsUsed || 0) + 1;
     addDailyQuestProgress("freeDrops", 1);
   } else if (!free) {
-    if (state.coins < pack.price) {
-      toast(`Недостаточно ${APP_CONFIG.CURRENCY_NAME}! Выполняй задания или открывай бесплатные Паки.`);
-      return;
+    if (pack.currency === "ud") {
+      if ((state.ud || 0) < pack.price) {
+        toast(`Need ${pack.price} UD! Swap UC to UD in the top bar.`);
+        return;
+      }
+      state.ud = Number(((state.ud || 0) - pack.price).toFixed(2));
+    } else {
+      if (state.coins < pack.price) {
+        toast(`Not enough ${APP_CONFIG.CURRENCY_NAME}!`);
+        return;
+      }
+      state.coins -= pack.price;
     }
-    state.coins -= pack.price;
     addDailyQuestProgress("paidDrops", 1);
   }
 
@@ -878,18 +899,24 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
   const pulled = [];
   for (let i = 0; i < pack.count; i++) {
     const targetRarity = rollRarity(pack.weights);
-    let pool = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRarity);
+    let pool = targetRarity === "ultra_legendary"
+      ? ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary")
+      : ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRarity);
     if (!pool.length) pool = ALL_CARDS;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     const prevCount = state.collection.filter(id => id === picked.id).length;
     state.collection.push(picked.id);
+    if (targetRarity === "ultra_legendary") {
+      if (!state.cardUpgrades) state.cardUpgrades = {};
+      const baseEff = getEffectiveCard(picked, { usePlayerUpgrade: false });
+      state.cardUpgrades[picked.id] = baseEff.maxSteps;
+    }
     pulled.push({ card: picked, isDuplicate: prevCount > 0, newCount: prevCount + 1 });
   }
 
   saveState();
   renderPacks();
   renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
   openFlipStage(pack, pulled, { free, labelOverride });
 }
 
@@ -1319,7 +1346,6 @@ function renderCollection() {
     moreBtn.addEventListener("click", () => {
       grid.dataset.showAll = "1";
       renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     });
     moreWrap.appendChild(moreBtn);
     grid.appendChild(moreWrap);
@@ -1651,7 +1677,6 @@ function playHandCard(handIdx) {
       }
       saveState();
       renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     } else {
       battle.currentPlayerCard = null;
       battle.currentAiCard = null;
@@ -1820,7 +1845,6 @@ async function openCardDetailModal(baseCard) {
         saveState();
         playCoin();
         renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
         openCardDetailModal(baseCard);
         toast(`Повторка продана за +${sellVal} ${APP_CONFIG.CURRENCY_SYMBOL}`);
       }
@@ -1987,7 +2011,6 @@ async function adminModifyUser(targetUser, action) {
       if (patch.is_admin !== undefined) state.isAdmin = patch.is_admin;
       saveState();
       renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     }
 
     toast(msg);
@@ -2037,7 +2060,6 @@ function bindAdminPanel() {
     ALL_CARDS.forEach(c => { if (!owned.has(c.id)) state.collection.push(c.id); });
     saveState();
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     toast(`👑 Все ${ALL_CARDS.length} карточек добавлены в коллекцию!`);
   });
 
@@ -2049,7 +2071,6 @@ function bindAdminPanel() {
     });
     saveState();
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     playGoldWalkout();
     toast(`👑 Выданы все ${legs.length} Легендарок по ×6 (можно сразу эволюционировать в Сверхлегендарные >100)!`);
   });
@@ -2065,7 +2086,6 @@ function bindAdminPanel() {
     });
     saveState();
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     renderSquad();
     playGoldWalkout();
     toast("🌈 Все 213 карточек прокачаны до максимальной редкости (включая Сверхлегендарные >100)!");
@@ -2087,7 +2107,6 @@ function bindAdminPanel() {
     state.squad = [null, null, null, null, null];
     saveState();
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     renderSquad();
     toast("Коллекция, прокачки и состав очищены.");
   });
@@ -2116,7 +2135,6 @@ function bindAdminPanel() {
     for (let i = 0; i < qty; i++) state.collection.push(card.id);
     saveState();
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     playCoin();
     toast(`👑 Выдано: ${card.artist} — ${card.song} (×${qty})`);
   });
@@ -2173,7 +2191,6 @@ function bindAdminPanel() {
     populateAdminCardSelect();
     saveAdminCardsLocal();
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     renderSquad();
     toast(`👑 Карта «${artist} — ${song}» сохранена!`);
   });
@@ -2190,7 +2207,6 @@ function bindAdminPanel() {
     }
     saveAdminCardsLocal();
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     toast(`📺 Найдено клипов: ${found} из ${targets.length}`);
   });
 
@@ -2340,7 +2356,6 @@ function bindModals() {
     );
     document.getElementById("settings-modal").classList.remove("open");
     renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
     renderSquad();
     toast("👑 Настройки API сохранены!");
   });
@@ -2352,6 +2367,7 @@ function applyLocalUserRecord(rec) {
   state.isLoggedIn = true;
   state.isAdmin = Boolean(rec.is_admin || isSuperAdminName(rec.username));
   state.coins = rec.coins ?? APP_CONFIG.STARTING_COINS;
+  state.ud = Number(rec.ud || 0);
   state.collection = Array.isArray(rec.collection) ? rec.collection : [];
   state.cardUpgrades = rec.card_upgrades || {};
   state.squad = Array.isArray(rec.squad) && rec.squad.length === 5 ? rec.squad : [null, null, null, null, null];
@@ -2365,7 +2381,6 @@ function applyLocalUserRecord(rec) {
   saveState();
   renderPacks();
   renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
   renderSquad();
 }
 
@@ -2392,6 +2407,7 @@ async function handleCloudUserSignedIn(user) {
     state.isLoggedIn = true;
     state.isAdmin = Boolean(profile.is_admin || isSuperAdminName(state.username));
     state.coins = profile.coins ?? APP_CONFIG.STARTING_COINS;
+    state.ud = Number(profile.ud || 0);
     state.collection = Array.isArray(profile.collection) ? profile.collection : [];
     state.cardUpgrades = profile.card_upgrades || {};
     state.squad = Array.isArray(profile.squad) && profile.squad.length === 5 ? profile.squad : [null, null, null, null, null];
@@ -2411,7 +2427,6 @@ async function handleCloudUserSignedIn(user) {
   saveState();
   renderPacks();
   renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
   renderSquad();
 }
 
@@ -2424,6 +2439,7 @@ function bindNavigation() {
       document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById(`sec-${btn.dataset.tab}`).classList.add("active");
+      if (btn.dataset.tab !== "battle" && dropGame.running) stopDropGame(false);
       if (btn.dataset.tab === "packs") renderPacks();
       if (btn.dataset.tab === "quests") renderQuests();
       if (btn.dataset.tab === "collection") renderCollection();
@@ -2544,7 +2560,6 @@ function applyLanguage(lang) {
 
   renderPacks();
   renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
   renderSquad();
   renderDifficultySelector();
   if (battle) renderBattleArena();
@@ -2577,7 +2592,6 @@ function bindLanguagePicker() {
   renderPacks();
   renderDifficultySelector();
   renderCollection();
-  if (getEffectiveYouTubeKey()) { ALL_CARDS.slice(0, 12).forEach(c => { if (!getCachedVideoId(c)) resolveCardYouTubeId(c).catch(() => {}); }); }
   renderSquad();
   updateTopbar();
   updateHeroStats();
@@ -2590,70 +2604,196 @@ function bindLanguagePicker() {
 
 
 // ============================================================
-// CURRENCY EXCHANGE (1 UD = 100 UC)
+// CURRENCY EXCHANGE (1 UD = 100 UC — ANY AMOUNT)
 // ============================================================
 function bindCurrencyExchange() {
   const btn = document.getElementById("exchange-btn");
   const modal = document.getElementById("exchange-modal");
   if (!btn || !modal) return;
+
+  const ucInput = document.getElementById("ex-uc-input");
+  const udInput = document.getElementById("ex-ud-input");
+  const ucPrev = document.getElementById("ex-uc-preview");
+  const udPrev = document.getElementById("ex-ud-preview");
+
+  const updatePreviews = () => {
+    const ucVal = Math.max(0, parseInt(ucInput?.value || "0", 10) || 0);
+    if (ucPrev) ucPrev.textContent = `= ${(ucVal / 100).toFixed(2)} UD`;
+    const udVal = Math.max(0, parseFloat(udInput?.value || "0") || 0);
+    if (udPrev) udPrev.textContent = `= ${Math.floor(udVal * 100)} UC`;
+  };
+
+  ucInput?.addEventListener("input", updatePreviews);
+  udInput?.addEventListener("input", updatePreviews);
+
   btn.addEventListener("click", () => {
     updateTopbar();
+    updatePreviews();
     modal.classList.add("open");
   });
-  document.getElementById("ex-buy-ud-btn")?.addEventListener("click", () => {
-    const qty = Math.max(1, parseInt(document.getElementById("ex-ud-input").value, 10) || 1);
-    const cost = qty * 100;
-    if (state.coins < cost) return toast(`Need ${cost} UC to buy ${qty} UD.`);
-    state.coins -= cost;
-    state.ud = (state.ud || 0) + qty;
+
+  document.getElementById("ex-uc-to-ud-btn")?.addEventListener("click", () => {
+    const ucAmt = Math.floor(Number(ucInput?.value || 0));
+    if (ucAmt < 1) return toast("Enter at least 1 UC.");
+    if (state.coins < ucAmt) return toast(`Not enough UC (you have ${state.coins} UC).`);
+    const udGain = Number((ucAmt / 100).toFixed(2));
+    state.coins -= ucAmt;
+    state.ud = Number(((state.ud || 0) + udGain).toFixed(2));
     saveState();
     playCoin();
-    toast(`Swapped ${cost} UC -> ${qty} UD`);
+    toast(`Swapped ${ucAmt} UC -> +${udGain.toFixed(2)} UD`);
   });
-  document.getElementById("ex-sell-ud-btn")?.addEventListener("click", () => {
-    const qty = Math.max(1, parseInt(document.getElementById("ex-ud-input").value, 10) || 1);
-    if ((state.ud || 0) < qty) return toast(`Need ${qty} UD to sell.`);
-    state.ud -= qty;
-    state.coins += qty * 100;
+
+  document.getElementById("ex-ud-to-uc-btn")?.addEventListener("click", () => {
+    const udAmt = Number(parseFloat(udInput?.value || "0").toFixed(2));
+    if (udAmt < 0.01) return toast("Enter at least 0.01 UD.");
+    if ((state.ud || 0) + 0.0001 < udAmt) return toast(`Not enough UD (you have ${(state.ud || 0).toFixed(2)} UD).`);
+    const ucGain = Math.floor(udAmt * 100);
+    state.ud = Math.max(0, Number(((state.ud || 0) - udAmt).toFixed(2)));
+    state.coins += ucGain;
     saveState();
     playCoin();
-    toast(`Swapped ${qty} UD -> ${qty * 100} UC`);
+    toast(`Swapped ${udAmt.toFixed(2)} UD -> +${ucGain} UC`);
   });
 }
 
 // ============================================================
-// GAME 1: 12 POINTS DROP (RHYTHM JURY DURING TRACK)
+// GAME 1: 12 POINTS DROP (RHYTHM JURY WITH AUTO-PLAY / AUTO-STOP VIDEO)
 // ============================================================
-let dropGame = { running: false, score: 0, combo: 0, hype: 50, timeLeft: 20, notes: [], timer: null, spawnTimer: null, track: null };
+let dropGame = {
+  running: false,
+  score: 0,
+  hits: 0,
+  misses: 0,
+  combo: 0,
+  hype: 50,
+  timeLeft: 20,
+  notes: [],
+  timer: null,
+  spawnTimer: null,
+  track: null
+};
+
+let mmSession = null;
+let activeRoom = null;
+let botTimer = null;
+let rivalScore = 0;
+let rivalName = "";
+let isMatchMode = false;
 
 function pickDropTrack() {
   const owned = [...new Set(state.collection)].map(id => CARD_MAP.get(id)).filter(Boolean);
   const pool = owned.length ? owned : ALL_CARDS;
   dropGame.track = pool[Math.floor(Math.random() * pool.length)];
   const titleEl = document.getElementById("drop-track-title");
-  if (titleEl && dropGame.track) titleEl.textContent = `${dropGame.track.artist} — ${dropGame.track.song}`;
+  if (titleEl && dropGame.track) {
+    titleEl.textContent = `${dropGame.track.artist} — ${dropGame.track.song}`;
+  }
+}
+
+function stopDropVideo() {
+  const ytWrap = document.getElementById("drop-yt-wrap");
+  if (ytWrap) {
+    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Click "Start Performance" or "Find Match (20s)" to play</div>`;
+  }
+}
+
+function stopDropGame(showResults = true) {
+  dropGame.running = false;
+  clearInterval(dropGame.spawnTimer);
+  clearInterval(botTimer);
+  cancelAnimationFrame(dropGame.timer);
+  dropGame.notes.forEach(n => n.el?.remove());
+  dropGame.notes = [];
+
+  // Auto-stop clip when round finishes
+  stopDropVideo();
+
+  if (activeRoom) {
+    activeRoom.leave?.().catch(() => {});
+    activeRoom = null;
+  }
+
+  if (!showResults) return;
+
+  let rewardUc = Math.max(20, Math.round(dropGame.score * 0.45));
+  let badge = "PERFORMANCE COMPLETE";
+  let title = dropGame.track ? `${dropGame.track.artist} — ${dropGame.track.song}` : "Stage Results";
+
+  if (isMatchMode) {
+    if (dropGame.score > rivalScore) {
+      rewardUc += 80;
+      state.wins++;
+      badge = "VICTORY (+80 UC BONUS)";
+      playWin();
+    } else if (dropGame.score < rivalScore) {
+      state.losses++;
+      badge = "DEFEAT";
+      playLose();
+    } else {
+      rewardUc += 30;
+      badge = "DRAW (+30 UC)";
+      playCoin();
+    }
+  } else {
+    playWin();
+  }
+
+  state.coins += rewardUc;
+  saveState();
+
+  const card = document.getElementById("drop-results-card");
+  if (card) {
+    document.getElementById("drop-res-badge").textContent = badge;
+    document.getElementById("drop-res-title").textContent = title;
+    document.getElementById("drop-res-score").textContent = dropGame.score;
+    document.getElementById("drop-res-hits").textContent = `${dropGame.hits} / ${dropGame.misses}`;
+    document.getElementById("drop-res-reward").textContent = `+${rewardUc} UC`;
+    const rivalBox = document.getElementById("drop-res-rival-box");
+    if (isMatchMode && rivalBox) {
+      rivalBox.style.display = "block";
+      document.getElementById("drop-res-rival-lbl").textContent = rivalName || "Rival";
+      document.getElementById("drop-res-rival").textContent = rivalScore;
+    } else if (rivalBox) {
+      rivalBox.style.display = "none";
+    }
+    card.style.display = "block";
+  }
+
+  document.getElementById("drop-feedback").textContent = `Finished! Score ${dropGame.score} -> +${rewardUc} UC`;
 }
 
 async function startDropGame() {
-  if (dropGame.running) return;
+  if (dropGame.running) stopDropGame(false);
   if (!dropGame.track) pickDropTrack();
+
+  const resCard = document.getElementById("drop-results-card");
+  if (resCard) resCard.style.display = "none";
+
   dropGame.running = true;
   dropGame.score = 0;
+  dropGame.hits = 0;
+  dropGame.misses = 0;
   dropGame.combo = 0;
   dropGame.hype = 50;
   dropGame.timeLeft = 20;
   dropGame.notes = [];
+
   const layer = document.getElementById("drop-notes-layer");
   if (layer) layer.innerHTML = "";
-  document.getElementById("drop-feedback").textContent = "Hit 1 / 2 / 3 when notes enter the gold line.";
+  document.getElementById("drop-feedback").textContent = "Tap 1 / 2 / 3 when notes enter the gold line!";
 
+  // Auto-start clip for the performance
   const ytWrap = document.getElementById("drop-yt-wrap");
   if (dropGame.track && ytWrap) {
+    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Loading clip: ${dropGame.track.artist} — ${dropGame.track.song}...</div>`;
     const vid = await resolveCardYouTubeId(dropGame.track);
-    if (vid) {
-      ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&start=35" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
-    } else {
-      ytWrap.innerHTML = `<div class="drop-yt-placeholder">${dropGame.track.artist} — ${dropGame.track.song} (beat mode)</div>`;
+    if (dropGame.running) {
+      if (vid) {
+        ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&start=35&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      } else {
+        ytWrap.innerHTML = `<div class="drop-yt-placeholder">${dropGame.track.artist} — ${dropGame.track.song} (beat mode)</div>`;
+      }
     }
   }
 
@@ -2681,8 +2821,9 @@ async function startDropGame() {
       const n = dropGame.notes[i];
       n.y += dt * 118;
       n.el.style.transform = `translateY(${n.y}px)`;
-      if (n.y > 225) {
+      if (n.y > 215) {
         if (!n.hit) {
+          dropGame.misses++;
           dropGame.combo = 0;
           dropGame.hype = Math.max(0, dropGame.hype - 8);
         }
@@ -2697,7 +2838,7 @@ async function startDropGame() {
     document.getElementById("drop-hype-bar").style.width = `${dropGame.hype}%`;
 
     if (dropGame.timeLeft <= 0) {
-      finishDropGame();
+      stopDropGame(true);
     } else {
       dropGame.timer = requestAnimationFrame(tick);
     }
@@ -2707,13 +2848,14 @@ async function startDropGame() {
 
 function handleDropHit(cat) {
   if (!dropGame.running) return;
-  const idx = dropGame.notes.findIndex(n => !n.hit && n.cat === cat && n.y >= 132 && n.y <= 198);
+  const idx = dropGame.notes.findIndex(n => !n.hit && n.cat === cat && n.y >= 122 && n.y <= 198);
   const fb = document.getElementById("drop-feedback");
   if (idx !== -1) {
     const n = dropGame.notes[idx];
     n.hit = true;
     n.el.remove();
     dropGame.notes.splice(idx, 1);
+    dropGame.hits++;
     dropGame.combo++;
     const mult = 1 + Math.floor(dropGame.combo / 4);
     const pts = 12 * mult;
@@ -2721,31 +2863,17 @@ function handleDropHit(cat) {
     dropGame.hype = Math.min(100, dropGame.hype + 7);
     playCoin();
     activeRoom?.sendHit?.({ pts, cat, combo: mult });
-    fb.textContent = `12 POINTS! +${pts} (Combo x${mult})`;
+    fb.textContent = isMatchMode
+      ? `12 POINTS! You: ${dropGame.score} | ${rivalName}: ${rivalScore}`
+      : `12 POINTS! +${pts} (Combo x${mult})`;
   } else {
+    dropGame.misses++;
     dropGame.combo = 0;
     dropGame.hype = Math.max(0, dropGame.hype - 5);
     playLose();
     fb.textContent = "Missed timing!";
   }
 }
-
-function finishDropGame() {
-  dropGame.running = false;
-  clearInterval(dropGame.spawnTimer);
-  cancelAnimationFrame(dropGame.timer);
-  const rewardUc = Math.max(20, Math.round(dropGame.score * 0.45));
-  state.coins += rewardUc;
-  saveState();
-  playWin();
-  document.getElementById("drop-feedback").textContent = `Performance done! Score ${dropGame.score} -> +${rewardUc} UC`;
-}
-
-let mmSession = null;
-let activeRoom = null;
-let botTimer = null;
-let rivalScore = 0;
-let isBotMatch = false;
 
 async function prefetchAllVideos() {
   const key = getEffectiveYouTubeKey();
@@ -2768,7 +2896,8 @@ async function prefetchAllVideos() {
 function startBotRival() {
   clearInterval(botTimer);
   rivalScore = 0;
-  isBotMatch = true;
+  rivalName = "Stage Bot";
+  isMatchMode = true;
   botTimer = setInterval(() => {
     if (!dropGame.running) {
       clearInterval(botTimer);
@@ -2777,19 +2906,20 @@ function startBotRival() {
     if (Math.random() < 0.72) {
       rivalScore += 12;
       const fb = document.getElementById("drop-feedback");
-      if (fb) fb.textContent = `You: ${dropGame.score} | Bot: ${rivalScore}`;
+      if (fb) fb.textContent = `You: ${dropGame.score} | ${rivalName}: ${rivalScore}`;
     }
   }, 1350);
 }
 
 function bindDropGame() {
   document.getElementById("adm-yt-all-btn")?.addEventListener("click", prefetchAllVideos);
+
   document.getElementById("drop-mm-btn")?.addEventListener("click", async () => {
     if (mmSession) return;
     const mmBtn = document.getElementById("drop-mm-btn");
     const cancelBtn = document.getElementById("drop-mm-cancel-btn");
     const statusEl = document.getElementById("drop-mm-status");
-    const userId = CURRENT_USER?.id || `guest_${state.username}_${navigator.userAgent.length}`;
+    const userId = CURRENT_USER?.id || `guest_${state.username}_${Math.floor(Math.random() * 1e5)}`;
 
     mmBtn.disabled = true;
     cancelBtn.style.display = "inline-block";
@@ -2809,7 +2939,8 @@ function bindDropGame() {
         mmBtn.disabled = false;
         cancelBtn.style.display = "none";
         statusEl.textContent = `Matched vs ${opponentName}!`;
-        isBotMatch = false;
+        isMatchMode = true;
+        rivalName = opponentName;
         rivalScore = 0;
         activeRoom = await joinMatchRoom(roomId, {
           onHit: (p) => {
@@ -2824,7 +2955,7 @@ function bindDropGame() {
         mmSession = null;
         mmBtn.disabled = false;
         cancelBtn.style.display = "none";
-        statusEl.textContent = "No player found in 20s — playing against Bot.";
+        statusEl.textContent = "No player found in 20s — playing against Stage Bot.";
         startBotRival();
         startDropGame();
       }
@@ -2842,16 +2973,25 @@ function bindDropGame() {
   document.getElementById("drop-start-btn")?.addEventListener("click", () => {
     clearInterval(botTimer);
     rivalScore = 0;
-    isBotMatch = false;
+    rivalName = "";
+    isMatchMode = false;
     startDropGame();
   });
+
+  document.getElementById("drop-play-again-btn")?.addEventListener("click", () => {
+    pickDropTrack();
+    startDropGame();
+  });
+
   document.getElementById("drop-new-track-btn")?.addEventListener("click", () => {
-    if (dropGame.running) finishDropGame();
+    if (dropGame.running) stopDropGame(false);
     pickDropTrack();
   });
+
   document.querySelectorAll("[data-hit-cat]").forEach(btn => {
     btn.addEventListener("click", () => handleDropHit(btn.dataset.hitCat));
   });
+
   document.addEventListener("keydown", (e) => {
     if (!dropGame.running) return;
     if (e.key === "1") handleDropHit("mel");
@@ -2892,8 +3032,8 @@ function bindRocketGame() {
       // Cash out
       rocket.flying = false;
       cancelAnimationFrame(rocket.raf);
-      const payout = Math.floor(rocket.bet * rocket.mult);
-      if (rocket.cur === "ud") state.ud = (state.ud || 0) + payout;
+      const payout = rocket.cur === "ud" ? Number((rocket.bet * rocket.mult).toFixed(2)) : Math.floor(rocket.bet * rocket.mult);
+      if (rocket.cur === "ud") state.ud = Number(((state.ud || 0) + payout).toFixed(2));
       else state.coins += payout;
       saveState();
       playWin();

@@ -79,6 +79,7 @@ export async function signUpUsername(username, password) {
       username: cleanUser,
       is_admin: isSuper,
       coins: APP_CONFIG.STARTING_COINS,
+      ud: 0,
       collection: [],
       card_upgrades: {},
       squad: [null, null, null, null, null],
@@ -148,6 +149,7 @@ export async function saveCloudProfile(userId, state) {
     id: userId,
     username: state.username,
     coins: state.coins,
+    ud: Number((state.ud || 0).toFixed(2)),
     collection: state.collection,
     card_upgrades: state.cardUpgrades || {},
     squad: state.squad,
@@ -175,7 +177,7 @@ export async function fetchAllProfilesAdmin() {
   if (!client) return null;
   const { data, error } = await client
     .from("profiles")
-    .select("id, username, is_admin, coins, collection, card_upgrades, wins, losses, daily_streak, last_daily_msk, free_drops_used, created_at, updated_at")
+    .select("id, username, is_admin, coins, ud, collection, card_upgrades, wins, losses, daily_streak, last_daily_msk, free_drops_used, created_at, updated_at")
     .order("is_admin", { ascending: false })
     .order("created_at", { ascending: false });
   if (error) throw error;

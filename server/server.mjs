@@ -31,7 +31,7 @@ if (fs.existsSync(envPath)) {
 
 const PORT = Number(process.env.PORT || 3000);
 const BASE_PATH = (process.env.BASE_PATH || "/").replace(/\/+$/, "") || "";
-const YT_KEY = process.env.YOUTUBE_API_KEY || "AIzaSyCmFSdVahRNp8ZKckVMPVbvKvrz5glTogY";
+const YT_KEY = process.env.YOUTUBE_API_KEY || "AIzaSyDAP6yyaTNY96Ygy5e6KaSZHzY3L6ahoYI";
 const ytMemCache = new Map();
 
 const MIME = {
