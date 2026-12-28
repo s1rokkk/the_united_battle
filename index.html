@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UnitedBattle — The United Song Contest Card Game</title>
+  <title>the united BATTLE — Song Contest Card Game</title>
   <link rel="preload" href="./fonts/Inerta-Regular.otf" as="font" type="font/otf" crossorigin />
   <link rel="preload" href="./fonts/Inerta-SemiBold.otf" as="font" type="font/otf" crossorigin />
   <link rel="preload" href="./fonts/Inerta-ExtraBold.otf" as="font" type="font/otf" crossorigin />
@@ -12,44 +12,65 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-badge">★</div>
-      <span>UnitedBattle<small>The United Song • S1–S8</small></span>
+      <img src="./assets/logo.png" alt="the united" class="brand-logo" />
+      <span class="brand-battle">BATTLE</span>
     </div>
 
     <nav class="nav-tabs">
-      <button class="nav-btn active" data-tab="packs">Packs</button>
-      <button class="nav-btn" data-tab="quests">Quests<span id="quests-notif" class="notif-dot"></span></button>
-      <button class="nav-btn" data-tab="collection">Collection</button>
-      <button class="nav-btn" data-tab="squad">Squad</button>
-      <button class="nav-btn" data-tab="battle">Mini-Game</button>
-      <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none">👑 Admin</button>
+      <button class="nav-btn active" data-tab="packs" data-i18n="navPacks">Packs</button>
+      <button class="nav-btn" data-tab="quests"><span data-i18n="navQuests">Quests</span><span id="quests-notif" class="notif-dot"></span></button>
+      <button class="nav-btn" data-tab="collection" data-i18n="navCollection">Collection</button>
+      <button class="nav-btn" data-tab="squad" data-i18n="navSquad">Squad</button>
+      <button class="nav-btn" data-tab="battle" data-i18n="navMiniGame">Mini-Game</button>
+      <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none" data-i18n="navAdmin">Admin</button>
     </nav>
 
     <div class="topbar-right">
-      <div class="coin-pill">🪙 <span id="coin-amount">600 UC</span></div>
-      <button class="btn" id="daily-btn" title="Daily Rewards (MSK)">
-        🎁 Daily
+      <div class="lang-picker" id="lang-picker">
+        <button class="lang-btn" id="lang-toggle" type="button" aria-expanded="false">
+          <img id="lang-current-flag" class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/GB.svg" alt="EN" />
+          <span id="lang-current-label">English</span>
+        </button>
+        <div class="lang-menu" id="lang-menu">
+          <button class="lang-option" data-lang="en">
+            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/GB.svg" alt="EN" />
+            <span>English</span>
+          </button>
+          <button class="lang-option" data-lang="ru">
+            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/RU.svg" alt="RU" />
+            <span>Русский</span>
+          </button>
+          <button class="lang-option" data-lang="uk">
+            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/UA.svg" alt="UA" />
+            <span>Українська</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="coin-pill"><span id="coin-amount">600 UC</span></div>
+      <button class="btn" id="daily-btn" type="button">
+        <span data-i18n="dailyBtn">Daily</span>
         <span id="daily-notif" class="notif-dot"></span>
       </button>
-      <button class="btn" id="mute-btn" title="Audio">🔊</button>
-      <button class="btn" id="settings-btn" title="API Settings (Admin)" style="display:none">⚙️</button>
-      <button class="btn btn-primary" id="user-btn">🔑 Sign In</button>
+      <button class="btn" id="mute-btn" type="button">SFX ON</button>
+      <button class="btn" id="settings-btn" type="button" style="display:none">API</button>
+      <button class="btn btn-primary" id="user-btn" type="button" data-i18n="signIn">Sign In</button>
     </div>
   </header>
 
   <main class="container">
     <!-- PACK SHOP -->
     <section id="sec-packs" class="section active">
-      <div class="hero-banner">
-        <div>
-          <h1>UnitedBattle Booster Packs</h1>
-          <p>Rip up to 50 free packs per day, stack 5 duplicates to evolve rarities up to Ultra Legendary (&gt;100 OVR), and complete quests.</p>
-        </div>
+      <div class="hero-panel">
+        <img src="./assets/logo.png" alt="the united" class="hero-logo" />
+        <div class="hero-edition">BATTLE EDITION • S1–S8</div>
+        <h1 data-i18n="heroTitle">UnitedBattle Booster Shop</h1>
+        <p data-i18n="heroSub">Open packs in a compact grid, evolve 5 duplicates up to Ultra Legendary, and complete quests.</p>
         <div class="hero-stats">
-          <div class="hero-stat"><span>Collection</span><strong id="hero-owned">0/213</strong></div>
-          <div class="hero-stat"><span>Leg / Ultra</span><strong id="hero-golds" style="color:var(--gold)">0</strong></div>
-          <div class="hero-stat"><span>Free Left</span><strong id="hero-free-left" style="color:var(--accent-3)">50/50</strong></div>
-          <div class="hero-stat"><span>Wins</span><strong id="hero-wins" style="color:#4ade80">0</strong></div>
+          <div class="hero-stat"><span data-i18n="lblCollection">Collection</span><strong id="hero-owned">0/213</strong></div>
+          <div class="hero-stat"><span data-i18n="lblLegUltra">Legend / Ultra</span><strong id="hero-golds">0</strong></div>
+          <div class="hero-stat"><span data-i18n="lblFreeLeft">Free Left</span><strong id="hero-free-left">50/50</strong></div>
+          <div class="hero-stat"><span data-i18n="lblWins">Wins</span><strong id="hero-wins">0</strong></div>
         </div>
       </div>
 
@@ -60,16 +81,16 @@
     <section id="sec-quests" class="section">
       <div class="section-header">
         <div>
-          <h1>📋 Quests &amp; Milestones</h1>
-          <p>Daily quests reset at 00:00 MSK. Permanent milestones reward long-term progress in United Coins (UC).</p>
+          <h1 data-i18n="questsTitle">Quests &amp; Milestones</h1>
+          <p data-i18n="questsSub">Daily quests reset at 00:00 MSK. Milestones track permanent progress.</p>
         </div>
-        <span id="quests-msk-info" class="free-limit-pill">🕒 MSK Reset 00:00</span>
+        <span id="quests-msk-info" class="free-limit-pill" data-i18n="mskReset">MSK Reset 00:00</span>
       </div>
 
-      <h3 class="quests-group-title">🔥 Daily Quests (MSK)</h3>
+      <h3 class="quests-group-title" data-i18n="dailyQuests">Daily Quests (MSK)</h3>
       <div id="daily-quests-grid" class="quests-grid"></div>
 
-      <h3 class="quests-group-title">🏆 Permanent Milestones</h3>
+      <h3 class="quests-group-title" data-i18n="milestones">Permanent Milestones</h3>
       <div id="milestone-quests-grid" class="quests-grid"></div>
     </section>
 
@@ -77,25 +98,25 @@
     <section id="sec-collection" class="section">
       <div class="section-header">
         <div>
-          <h1>Card Collection</h1>
+          <h1 data-i18n="colTitle">Card Collection</h1>
           <p id="collection-counter">Collected: 0</p>
         </div>
-        <button id="upgrade-all-btn" class="btn btn-success" style="display:none">⬆️ Evolve All Ready (0)</button>
+        <button id="upgrade-all-btn" class="btn btn-success" style="display:none">Evolve All Ready (0)</button>
       </div>
       <div class="filters-bar">
         <input id="filter-search" class="input" type="search" placeholder="Search artist, song, country..." />
         <select id="filter-rarity" class="select">
           <option value="all">All Rarities</option>
-          <option value="ultra_legendary">🌈 Ultra Legendary (&gt;100)</option>
-          <option value="legendary">🟡 Legendary</option>
-          <option value="mythic">🔴 Mythic</option>
-          <option value="epic">🟣 Epic</option>
-          <option value="super_rare">🔵 Super Rare</option>
-          <option value="rare">🟢 Rare</option>
-          <option value="common">⚪ Common (NQ)</option>
+          <option value="ultra_legendary">Ultra Legendary (&gt;100)</option>
+          <option value="legendary">Legendary</option>
+          <option value="mythic">Mythic</option>
+          <option value="epic">Epic</option>
+          <option value="super_rare">Super Rare</option>
+          <option value="rare">Rare</option>
+          <option value="common">Common (NQ)</option>
         </select>
         <select id="filter-season" class="select">
-          <option value="all">All Seasons (1–8)</option>
+          <option value="all">All Seasons (1-8)</option>
           <option value="1">Season #1</option>
           <option value="2">Season #2</option>
           <option value="3">Season #3</option>
@@ -105,11 +126,11 @@
           <option value="7">Season #7</option>
           <option value="8">Season #8</option>
         </select>
-        <label style="display:flex;align-items:center;gap:6px;font-size:0.88rem;color:var(--muted);cursor:pointer">
-          <input id="filter-owned" type="checkbox" /> Owned Only
+        <label class="filter-check">
+          <input id="filter-owned" type="checkbox" /> <span data-i18n="ownedOnly">Owned Only</span>
         </label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:0.88rem;color:#86efac;cursor:pointer">
-          <input id="filter-upgradable" type="checkbox" /> Ready to Evolve (5+ dupes)
+        <label class="filter-check filter-check-accent">
+          <input id="filter-upgradable" type="checkbox" /> <span data-i18n="readyToEvolve">Ready to Evolve (5+ dupes)</span>
         </label>
       </div>
       <div id="collection-grid" class="cards-grid"></div>
@@ -119,48 +140,48 @@
     <section id="sec-squad" class="section">
       <div class="section-header">
         <div>
-          <h1>My Squad</h1>
-          <p>Build your 5-card lineup. All rarity evolutions and stats above 100 are included.</p>
+          <h1 data-i18n="squadTitle">My Squad</h1>
+          <p data-i18n="squadSub">Assemble your 5-entry lineup. Evolutions and ratings above 100 are applied.</p>
         </div>
-        <button id="autofill-squad-btn" class="btn btn-primary">⚡ Auto-Fill Best Squad</button>
+        <button id="autofill-squad-btn" class="btn btn-primary" data-i18n="autofill">Auto-Fill Best Squad</button>
       </div>
 
       <div class="squad-summary">
-        <div class="summary-pill"><span>Squad Rating (OVR)</span><strong id="squad-ovr">0</strong></div>
-        <div class="summary-pill"><span>Chemistry</span><strong id="squad-chem">0%</strong></div>
-        <div class="summary-pill"><span>Slots</span><strong id="squad-filled">0 / 5</strong></div>
+        <div class="summary-pill"><span data-i18n="squadOvr">Squad Rating</span><strong id="squad-ovr">0</strong></div>
+        <div class="summary-pill"><span data-i18n="squadChem">Chemistry</span><strong id="squad-chem">0%</strong></div>
+        <div class="summary-pill"><span data-i18n="squadSlots">Slots</span><strong id="squad-filled">0 / 5</strong></div>
       </div>
 
       <div id="squad-slots" class="squad-slots"></div>
     </section>
 
-    <!-- MAIN MINI-GAME: 5-ROUND ESC BATTLE + LEADERBOARD -->
+    <!-- MAIN MINI-GAME -->
     <section id="sec-battle" class="section">
       <div class="section-header">
         <div>
-          <h1>Main Mini-Game: 5-Round Stage Battle</h1>
-          <p>Tactical 5-round lineup battles using the Eurovision 12-point scoring system.</p>
+          <h1 data-i18n="gameTitle">Main Mini-Game: 5-Round Battle</h1>
+          <p data-i18n="gameSub">Tactical 5-round lineup battle using the Eurovision 12-point system.</p>
         </div>
       </div>
 
       <div class="battle-mode-tabs">
-        <button class="btn btn-primary" data-battle-mode="arena">⚔️ Stage Battle (5 Rounds)</button>
-        <button class="btn" data-battle-mode="leaderboard">🏆 Leaderboard</button>
+        <button class="btn btn-primary" data-battle-mode="arena" data-i18n="tabBattle">Stage Battle (5 Rounds)</button>
+        <button class="btn" data-battle-mode="leaderboard" data-i18n="tabLeaderboard">Leaderboard</button>
       </div>
 
       <div id="mode-arena">
         <div id="battle-idle" class="battle-stage" style="text-align:center">
-          <h2 style="font-size:1.5rem">Choose Tournament Tier</h2>
-          <p style="color:var(--muted);margin-top:4px">Each round draws a category — play your cards from hand wisely.</p>
+          <h2 style="font-size:1.5rem" data-i18n="chooseTier">Choose Tournament Tier</h2>
+          <p style="color:var(--muted);margin-top:4px" data-i18n="chooseTierSub">Each round draws a full category — select the matching card from your hand.</p>
           <div id="battle-diff-grid" class="battle-diff-grid"></div>
-          <button id="start-battle-btn" class="btn btn-gold" style="padding:13px 30px;font-size:1rem">🔥 Enter the Stage</button>
+          <button id="start-battle-btn" class="btn btn-gold" style="padding:13px 32px;font-size:1rem" data-i18n="enterStage">Enter the Stage</button>
         </div>
 
         <div id="battle-active" class="battle-stage" style="display:none">
           <div class="battle-scoreboard">
             <span id="battle-round-label">Round 1 / 5</span>
             <span id="battle-score">You 0 pts : 0 pts Rival</span>
-            <button id="restart-battle-btn" class="btn">New Match</button>
+            <button id="restart-battle-btn" class="btn" data-i18n="newMatch">New Match</button>
           </div>
 
           <div class="esc-scorebar">
@@ -182,17 +203,17 @@
           <div id="battle-history" class="round-history"></div>
 
           <div class="battle-hand-wrap">
-            <div class="battle-hand-title">Your Hand (click a card to perform it this round)</div>
+            <div class="battle-hand-title" data-i18n="yourHand">Your Hand (click a card to perform it this round)</div>
             <div id="battle-hand" class="battle-hand"></div>
           </div>
         </div>
       </div>
 
       <div id="mode-leaderboard" class="battle-stage" style="display:none">
-        <h3>🏆 UnitedBattle Leaderboard</h3>
+        <h3 data-i18n="tabLeaderboard">Leaderboard</h3>
         <table class="lb-table">
           <thead>
-            <tr><th>Rank</th><th>Player</th><th>W / L</th><th>Balance</th></tr>
+            <tr><th>#</th><th>Player</th><th>W / L</th><th>Balance</th></tr>
           </thead>
           <tbody id="lb-tbody"></tbody>
         </table>
@@ -203,36 +224,36 @@
     <section id="sec-admin" class="section">
       <div class="section-header">
         <div>
-          <h1>👑 Admin Panel <span id="admin-role-badge" class="admin-badge super-badge">ADMIN</span></h1>
+          <h1>Admin Panel <span id="admin-role-badge" class="admin-badge super-badge">ADMIN</span></h1>
           <p>Manage users, admin roles, balances, packs, cards, and evolutions.</p>
         </div>
-        <button id="adm-export-json-btn" class="btn btn-gold">💾 Export cards.json</button>
+        <button id="adm-export-json-btn" class="btn btn-gold">Export cards.json</button>
       </div>
 
       <div class="admin-grid">
         <div class="admin-panel-card">
-          <h3>⚡ Grant Resources</h3>
+          <h3>Grant Resources</h3>
           <div class="admin-row">
             <input id="adm-coins-input" class="input" type="number" value="10000" placeholder="UC amount" />
             <button id="adm-add-coins-btn" class="btn btn-primary">+ Add UC</button>
             <button id="adm-set-coins-btn" class="btn">Set Balance</button>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px">
-            <button id="adm-unlock-all-btn" class="btn btn-sm">🔓 All 213 Cards</button>
-            <button id="adm-unlock-golds-btn" class="btn btn-gold btn-sm">🟡 All 9 Legs (×6 Ultra)</button>
-            <button id="adm-max-all-btn" class="btn btn-ultra btn-sm">🌈 Max All Cards</button>
-            <button id="adm-reset-daily-btn" class="btn btn-sm">🎁 Reset MSK Timers</button>
-            <button id="adm-test-walkout-btn" class="btn btn-sm">✨ Test Walkout</button>
-            <button id="adm-clear-col-btn" class="btn btn-danger btn-sm">🗑️ Reset Collection</button>
+            <button id="adm-unlock-all-btn" class="btn btn-sm">All 213 Cards</button>
+            <button id="adm-unlock-golds-btn" class="btn btn-gold btn-sm">All 9 Legs (x6 Ultra)</button>
+            <button id="adm-max-all-btn" class="btn btn-ultra btn-sm">Max All Cards</button>
+            <button id="adm-reset-daily-btn" class="btn btn-sm">Reset MSK Timers</button>
+            <button id="adm-test-walkout-btn" class="btn btn-sm">Test Walkout</button>
+            <button id="adm-clear-col-btn" class="btn btn-danger btn-sm">Reset Collection</button>
           </div>
           <div style="font-size:0.78rem;color:var(--muted);margin-bottom:6px;font-weight:600">Free Pack Rip:</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
-            <button class="btn btn-sm" data-adm-free-pack="free">⚪ Free</button>
-            <button class="btn btn-sm" data-adm-free-pack="rare">🟢 Rare</button>
-            <button class="btn btn-sm" data-adm-free-pack="super_rare">🔵 Super Rare</button>
-            <button class="btn btn-sm" data-adm-free-pack="epic">🟣 Epic</button>
-            <button class="btn btn-sm" data-adm-free-pack="mythic">🔴 Mythic</button>
-            <button class="btn btn-gold btn-sm" data-adm-free-pack="legendary">🟡 Legendary</button>
+            <button class="btn btn-sm" data-adm-free-pack="free">Free</button>
+            <button class="btn btn-sm" data-adm-free-pack="rare">Rare</button>
+            <button class="btn btn-sm" data-adm-free-pack="super_rare">Super Rare</button>
+            <button class="btn btn-sm" data-adm-free-pack="epic">Epic</button>
+            <button class="btn btn-sm" data-adm-free-pack="mythic">Mythic</button>
+            <button class="btn btn-gold btn-sm" data-adm-free-pack="legendary">Legendary</button>
           </div>
           <div style="font-size:0.78rem;color:var(--muted);margin-bottom:6px;font-weight:600">Grant Specific Card:</div>
           <div class="admin-row">
@@ -240,14 +261,14 @@
             <input id="adm-give-card-qty" class="input" type="number" min="1" max="50" value="5" />
           </div>
           <div class="admin-row">
-            <button id="adm-give-card-btn" class="btn btn-primary">🃏 Grant Card</button>
+            <button id="adm-give-card-btn" class="btn btn-primary">Grant Card</button>
             <button id="adm-add-wins-btn" class="btn">+10 Wins</button>
-            <button id="adm-yt-batch-btn" class="btn">📺 YouTube Sync (25)</button>
+            <button id="adm-yt-batch-btn" class="btn">YouTube Sync (25)</button>
           </div>
         </div>
 
         <div class="admin-panel-card">
-          <h3>✏️ Card Editor</h3>
+          <h3>Card Editor</h3>
           <div class="admin-row">
             <input id="adm-id" class="input" placeholder="ID (e.g. s3-lt)" />
             <input id="adm-season" class="input" type="number" min="1" max="8" placeholder="Season (1-8)" />
@@ -258,18 +279,18 @@
             <input id="adm-song" class="input" placeholder="Song" />
           </div>
           <div class="admin-row">
-            <input id="adm-mel" class="input" type="number" placeholder="MEL" value="85" />
-            <input id="adm-lyr" class="input" type="number" placeholder="LYR" value="85" />
-            <input id="adm-ins" class="input" type="number" placeholder="INS" value="85" />
+            <input id="adm-mel" class="input" type="number" placeholder="Melody" value="85" />
+            <input id="adm-lyr" class="input" type="number" placeholder="Lyrics" value="85" />
+            <input id="adm-ins" class="input" type="number" placeholder="Staging" value="85" />
           </div>
           <div class="admin-row">
             <select id="adm-rarity" class="select">
-              <option value="common">⚪ Common (NQ)</option>
-              <option value="rare">🟢 Rare</option>
-              <option value="super_rare">🔵 Super Rare</option>
-              <option value="epic">🟣 Epic</option>
-              <option value="mythic">🔴 Mythic</option>
-              <option value="legendary">🟡 Legendary</option>
+              <option value="common">Common (NQ)</option>
+              <option value="rare">Rare</option>
+              <option value="super_rare">Super Rare</option>
+              <option value="epic">Epic</option>
+              <option value="mythic">Mythic</option>
+              <option value="legendary">Legendary</option>
             </select>
             <input id="adm-yt" class="input" placeholder="YouTube ID (optional)" />
           </div>
@@ -279,12 +300,12 @@
         <div class="admin-panel-card" style="grid-column:1/-1">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
             <div>
-              <h3 style="margin-bottom:2px">👥 Registered Users &amp; Roles</h3>
+              <h3 style="margin-bottom:2px">Registered Users &amp; Roles</h3>
               <p id="adm-users-summary" style="font-size:0.82rem;color:var(--muted)">Loading users...</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <input id="adm-users-search" class="input" type="search" placeholder="Search username..." style="padding:7px 11px" />
-              <button id="adm-users-refresh-btn" class="btn btn-sm btn-primary">🔄 Refresh</button>
+              <button id="adm-users-refresh-btn" class="btn btn-sm btn-primary">Refresh</button>
             </div>
           </div>
           <div class="users-table-wrap">
@@ -310,17 +331,15 @@
   <!-- DAILY REWARDS MODAL -->
   <div id="daily-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:740px">
-      <button class="modal-close" data-close-modal>✕</button>
-      <h2 style="margin-bottom:6px">🎁 Daily Rewards (MSK)</h2>
-      <p style="color:var(--muted);font-size:0.88rem;margin-bottom:14px">
-        Claim once every day after <strong>00:00 MSK</strong> — stack UC and packs up to an Epic Pack on Day 7.
-      </p>
+      <button class="modal-close" data-close-modal>X</button>
+      <h2 id="daily-modal-title" style="margin-bottom:6px">Daily Rewards (MSK)</h2>
+      <p id="daily-modal-sub" style="color:var(--muted);font-size:0.88rem;margin-bottom:14px">Claim once per day after 00:00 MSK.</p>
       <div class="daily-clock-bar">
-        <span id="msk-clock-now">🕒 MSK: --:--:--</span>
+        <span id="msk-clock-now">MSK: --:--:--</span>
         <span id="msk-countdown" style="color:#fde68a;font-weight:800">Next reset: --:--:--</span>
       </div>
       <div id="daily-grid" class="daily-grid"></div>
-      <button id="claim-daily-btn" class="btn btn-gold" style="width:100%;padding:12px;font-size:0.98rem">🎁 Claim Daily Reward</button>
+      <button id="claim-daily-btn" class="btn btn-gold" style="width:100%;padding:12px;font-size:0.98rem">Claim Daily Reward</button>
     </div>
   </div>
 
@@ -332,7 +351,7 @@
     </div>
     <div id="pack-flip-row" class="pack-flip-row"></div>
     <div class="pack-stage-actions">
-      <button id="pack-reveal-all-btn" class="btn">⚡ Reveal All</button>
+      <button id="pack-reveal-all-btn" class="btn">Reveal All</button>
       <button id="pack-again-btn" class="btn btn-gold" style="display:none">Open Another</button>
       <button id="pack-done-btn" class="btn btn-primary" disabled>Claim to Collection</button>
     </div>
@@ -341,7 +360,7 @@
   <!-- WALKOUT OVERLAY -->
   <div id="walkout-overlay" class="walkout-overlay">
     <div class="walkout-rays"></div>
-    <div id="walkout-title" class="walkout-title">★ LEGENDARY PULL ★</div>
+    <div id="walkout-title" class="walkout-title">LEGENDARY PULL</div>
     <div id="walkout-card-slot" class="walkout-card-slot"></div>
     <p id="walkout-sub" style="position:relative;z-index:2;margin:18px 0;color:#fde68a;font-weight:600;text-align:center"></p>
     <button id="walkout-continue" class="btn btn-gold" style="position:relative;z-index:2;padding:11px 28px">Continue</button>
@@ -350,7 +369,7 @@
   <!-- CARD DETAIL MODAL -->
   <div id="detail-modal" class="modal-backdrop">
     <div class="modal-box">
-      <button class="modal-close" data-close-modal>✕</button>
+      <button class="modal-close" data-close-modal>X</button>
       <h2 id="detail-title">Artist — Song</h2>
       <p id="detail-sub" style="color:var(--muted);font-size:0.9rem;margin-top:4px"></p>
       <div id="detail-yt-wrap" class="yt-iframe-wrap"></div>
@@ -361,13 +380,13 @@
             <strong id="detail-evo-title">5-Duplicate Evolution</strong>
             <p id="detail-evo-desc" style="font-size:0.8rem;color:var(--muted);margin-top:2px"></p>
           </div>
-          <button id="detail-upgrade-btn" class="btn btn-success">⬆️ Evolve Rarity</button>
+          <button id="detail-upgrade-btn" class="btn btn-success">Evolve Rarity</button>
         </div>
         <div class="quest-bar-track"><div id="detail-evo-bar" class="quest-bar-fill" style="width:0%"></div></div>
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:14px">
-        <button id="detail-admin-edit-btn" class="btn" style="display:none">👑 Edit (Admin)</button>
+        <button id="detail-admin-edit-btn" class="btn" style="display:none">Edit (Admin)</button>
         <button id="detail-sell-btn" class="btn btn-danger" style="display:none">Sell Duplicate</button>
       </div>
     </div>
@@ -376,7 +395,7 @@
   <!-- SQUAD PICKER MODAL -->
   <div id="picker-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:840px">
-      <button class="modal-close" data-close-modal>✕</button>
+      <button class="modal-close" data-close-modal>X</button>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-right:36px">
         <h2>Select Card for Slot</h2>
         <button id="picker-clear-btn" class="btn btn-danger">Clear Slot</button>
@@ -388,23 +407,21 @@
   <!-- AUTH MODAL -->
   <div id="auth-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:420px">
-      <button class="modal-close" data-close-modal>✕</button>
-      <h2 style="margin-bottom:10px">Account</h2>
+      <button class="modal-close" data-close-modal>X</button>
+      <h2 id="auth-title" style="margin-bottom:10px">Account</h2>
       <div id="auth-logged-in" style="display:none">
         <p id="auth-user-info" style="color:var(--muted);margin-bottom:16px"></p>
         <button id="auth-logout-btn" class="btn btn-danger" style="width:100%">Sign Out</button>
       </div>
       <div id="auth-form-box">
-        <p style="color:var(--muted);font-size:0.84rem;margin-bottom:14px">
-          Enter a username and password to sign in or register.
-        </p>
+        <p id="auth-sub" style="color:var(--muted);font-size:0.84rem;margin-bottom:14px">Sign in or register with username and password.</p>
         <div class="form-group">
-          <label>Username</label>
-          <input id="auth-username" class="input" type="text" autocomplete="username" placeholder="Enter username" />
+          <label id="lbl-username">Username</label>
+          <input id="auth-username" class="input" type="text" autocomplete="username" />
         </div>
         <div class="form-group">
-          <label>Password</label>
-          <input id="auth-pass" class="input" type="password" autocomplete="current-password" placeholder="At least 6 characters" />
+          <label id="lbl-password">Password</label>
+          <input id="auth-pass" class="input" type="password" autocomplete="current-password" />
         </div>
         <div style="display:flex;gap:10px;margin-top:16px">
           <button id="auth-login-btn" class="btn btn-primary" style="flex:1">Sign In</button>
@@ -417,18 +434,18 @@
   <!-- SETTINGS MODAL -->
   <div id="settings-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:500px">
-      <button class="modal-close" data-close-modal>✕</button>
-      <h2 style="margin-bottom:12px">⚙️ API Settings (Admin)</h2>
+      <button class="modal-close" data-close-modal>X</button>
+      <h2 id="settings-title" style="margin-bottom:12px">API Settings (Admin)</h2>
       <div class="form-group">
-        <label>YouTube API Key</label>
+        <label id="lbl-yt-key">YouTube API Key</label>
         <input id="cfg-yt-key" class="input" type="text" placeholder="AIzaSy..." />
       </div>
       <div class="form-group">
-        <label>Database Server URL</label>
+        <label id="lbl-db-url">Database Server URL</label>
         <input id="cfg-sb-url" class="input" type="text" placeholder="https://..." />
       </div>
       <div class="form-group">
-        <label>Database Publishable Key</label>
+        <label id="lbl-db-key">Database Publishable Key</label>
         <input id="cfg-sb-key" class="input" type="text" placeholder="Publishable key..." />
       </div>
       <button id="save-settings-btn" class="btn btn-primary" style="width:100%">Save</button>
