@@ -47,7 +47,17 @@
         </div>
       </div>
 
-      <div class="coin-pill"><span id="coin-amount">600 UC</span></div>
+      <div class="currency-bar">
+        <div class="currency-pill uc-pill" title="United Coins">
+          <img src="./assets/coin-uc.svg" alt="UC" class="cur-icon-uc" />
+          <span id="coin-amount">600 UC</span>
+        </div>
+        <div class="currency-pill ud-pill" title="United Dollars (1 UD = 100 UC)">
+          <img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" />
+          <span id="ud-amount">0 UD</span>
+        </div>
+        <button class="btn btn-sm" id="exchange-btn" type="button" title="Exchange UC / UD">Swap</button>
+      </div>
       <button class="btn" id="daily-btn" type="button">
         <span data-i18n="dailyBtn">Daily</span>
         <span id="daily-notif" class="notif-dot"></span>
@@ -155,60 +165,110 @@
       <div id="squad-slots" class="squad-slots"></div>
     </section>
 
-    <!-- MAIN MINI-GAME -->
+    <!-- MAIN MINI-GAMES: 12 POINTS DROP & ROCKET MULTIPLIER -->
     <section id="sec-battle" class="section">
       <div class="section-header">
         <div>
-          <h1 data-i18n="gameTitle">Main Mini-Game: 5-Round Battle</h1>
-          <p data-i18n="gameSub">Tactical 5-round lineup battle using the Eurovision 12-point system.</p>
+          <h1 data-i18n="gameTitle">Stage Games</h1>
+          <p data-i18n="gameSub">Play 12 Points Drop in rhythm with the song or risk your UC in Rocket Multiplier.</p>
         </div>
       </div>
 
       <div class="battle-mode-tabs">
-        <button class="btn btn-primary" data-battle-mode="arena" data-i18n="tabBattle">Stage Battle (5 Rounds)</button>
+        <button class="btn btn-primary" data-battle-mode="drop">12 Points Drop</button>
+        <button class="btn" data-battle-mode="rocket">Rocket Multiplier</button>
         <button class="btn" data-battle-mode="leaderboard" data-i18n="tabLeaderboard">Leaderboard</button>
       </div>
 
-      <div id="mode-arena">
-        <div id="battle-idle" class="battle-stage" style="text-align:center">
-          <h2 style="font-size:1.5rem" data-i18n="chooseTier">Choose Tournament Tier</h2>
-          <p style="color:var(--muted);margin-top:4px" data-i18n="chooseTierSub">Each round draws a full category — select the matching card from your hand.</p>
-          <div id="battle-diff-grid" class="battle-diff-grid"></div>
-          <button id="start-battle-btn" class="btn btn-gold" style="padding:13px 32px;font-size:1rem" data-i18n="enterStage">Enter the Stage</button>
+      <!-- GAME 1: 12 POINTS DROP (RHYTHM JURY) -->
+      <div id="mode-drop" class="battle-stage">
+        <div class="drop-top-row">
+          <div>
+            <h2 id="drop-track-title">Select a card from your squad or random track</h2>
+            <p id="drop-track-sub" style="color:var(--muted);font-size:0.88rem">Hit Melody (1), Lyrics (2), or Staging (3) as the beat crosses the target zone.</p>
+          </div>
+          <div class="drop-stats-pills">
+            <span class="summary-pill-inline">Score: <strong id="drop-score">0</strong></span>
+            <span class="summary-pill-inline">Combo: <strong id="drop-combo">x1</strong></span>
+            <span class="summary-pill-inline">Time: <strong id="drop-time">20.0s</strong></span>
+          </div>
         </div>
 
-        <div id="battle-active" class="battle-stage" style="display:none">
-          <div class="battle-scoreboard">
-            <span id="battle-round-label">Round 1 / 5</span>
-            <span id="battle-score">You 0 pts : 0 pts Rival</span>
-            <button id="restart-battle-btn" class="btn" data-i18n="newMatch">New Match</button>
-          </div>
-
-          <div class="esc-scorebar">
-            <div class="esc-bar-track">
-              <div id="esc-bar-player" class="esc-bar-player" style="width:50%"></div>
-              <div id="esc-bar-ai" class="esc-bar-ai" style="width:50%"></div>
+        <div class="drop-stage-grid">
+          <div class="drop-player-box">
+            <div id="drop-yt-wrap" class="yt-iframe-wrap drop-yt-wrap">
+              <div class="drop-yt-placeholder">Click "Start Performance" to begin</div>
             </div>
+            <div class="drop-controls">
+              <button id="drop-start-btn" class="btn btn-gold">Start Performance</button>
+              <button id="drop-mm-btn" class="btn btn-primary">Find Match (20s)</button>
+              <button id="drop-mm-cancel-btn" class="btn btn-danger" style="display:none">Cancel</button>
+              <button id="drop-new-track-btn" class="btn">Random Track</button>
+            </div>
+            <div id="drop-mm-status" class="mm-status-bar" style="display:none"></div>
           </div>
 
-          <div id="battle-cat-banner" class="battle-category-banner">Round Category</div>
+          <div class="drop-rhythm-box">
+            <div class="drop-hype-wrap">
+              <span>Hype Meter</span>
+              <div class="quest-bar-track"><div id="drop-hype-bar" class="quest-bar-fill" style="width:50%"></div></div>
+            </div>
 
-          <div class="battle-duel">
-            <div id="battle-player-card"></div>
-            <div class="vs-badge">VS</div>
-            <div id="battle-ai-card"></div>
-          </div>
+            <div class="drop-lane-wrap">
+              <div class="drop-target-line"></div>
+              <div id="drop-notes-layer" class="drop-notes-layer"></div>
+            </div>
 
-          <div id="battle-log" class="battle-log"></div>
-          <div id="battle-history" class="round-history"></div>
-
-          <div class="battle-hand-wrap">
-            <div class="battle-hand-title" data-i18n="yourHand">Your Hand (click a card to perform it this round)</div>
-            <div id="battle-hand" class="battle-hand"></div>
+            <div class="drop-hit-buttons">
+              <button class="btn drop-hit-btn hit-mel" data-hit-cat="mel">1 • Melody</button>
+              <button class="btn drop-hit-btn hit-lyr" data-hit-cat="lyr">2 • Lyrics</button>
+              <button class="btn drop-hit-btn hit-ins" data-hit-cat="ins">3 • Staging</button>
+            </div>
+            <div id="drop-feedback" class="battle-log">Ready for the drop.</div>
           </div>
         </div>
       </div>
 
+      <!-- GAME 2: ROCKET MULTIPLIER (1WIN-STYLE CRASH) -->
+      <div id="mode-rocket" class="battle-stage" style="display:none">
+        <div class="rocket-grid">
+          <div class="rocket-screen" id="rocket-screen">
+            <div class="rocket-stars"></div>
+            <div id="rocket-mult" class="rocket-mult">1.00x</div>
+            <div id="rocket-status" class="rocket-status">Place a bet and launch</div>
+            <div id="rocket-craft" class="rocket-craft">▲</div>
+            <div id="rocket-history" class="rocket-history"></div>
+          </div>
+
+          <div class="rocket-controls">
+            <h3>Rocket Multiplier</h3>
+            <p style="color:var(--muted);font-size:0.86rem;margin-bottom:12px">
+              Multiplier rises randomly until crash. Cash out before it explodes to multiply your UC or UD.
+            </p>
+            <div class="form-group">
+              <label>Currency</label>
+              <select id="rocket-currency" class="select" style="width:100%">
+                <option value="uc">United Coins (UC)</option>
+                <option value="ud">United Dollars (UD) • 1 UD = 100 UC</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Bet Amount</label>
+              <input id="rocket-bet" class="input" type="number" min="1" value="50" />
+              <div class="rocket-quick-bets">
+                <button class="btn btn-sm" type="button" data-quick-bet="10">10</button>
+                <button class="btn btn-sm" type="button" data-quick-bet="50">50</button>
+                <button class="btn btn-sm" type="button" data-quick-bet="100">100</button>
+                <button class="btn btn-sm" type="button" data-quick-bet="500">500</button>
+              </div>
+            </div>
+            <button id="rocket-action-btn" class="btn btn-gold" style="width:100%;padding:13px;font-size:1rem">Launch Rocket</button>
+            <div id="rocket-log" class="battle-log" style="margin-top:12px"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LEADERBOARD -->
       <div id="mode-leaderboard" class="battle-stage" style="display:none">
         <h3 data-i18n="tabLeaderboard">Leaderboard</h3>
         <table class="lb-table">
@@ -264,6 +324,7 @@
             <button id="adm-give-card-btn" class="btn btn-primary">Grant Card</button>
             <button id="adm-add-wins-btn" class="btn">+10 Wins</button>
             <button id="adm-yt-batch-btn" class="btn">YouTube Sync (25)</button>
+            <button id="adm-yt-all-btn" class="btn btn-gold">Prefetch All Videos</button>
           </div>
         </div>
 
@@ -449,6 +510,29 @@
         <input id="cfg-sb-key" class="input" type="text" placeholder="Publishable key..." />
       </div>
       <button id="save-settings-btn" class="btn btn-primary" style="width:100%">Save</button>
+    </div>
+  </div>
+
+  <!-- CURRENCY EXCHANGE MODAL (1 UD = 100 UC) -->
+  <div id="exchange-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:420px">
+      <button class="modal-close" data-close-modal>X</button>
+      <h2 style="margin-bottom:8px">Currency Exchange</h2>
+      <p style="color:var(--muted);font-size:0.86rem;margin-bottom:14px">
+        Fixed rate: <strong>1 United Dollar (UD) = 100 United Coins (UC)</strong>
+      </p>
+      <div class="exchange-balances">
+        <div class="currency-pill uc-pill"><img src="./assets/coin-uc.svg" alt="UC" class="cur-icon-uc" /><span id="ex-uc-bal">0 UC</span></div>
+        <div class="currency-pill ud-pill"><img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" /><span id="ex-ud-bal">0 UD</span></div>
+      </div>
+      <div class="form-group" style="margin-top:14px">
+        <label>Amount of UD to swap</label>
+        <input id="ex-ud-input" class="input" type="number" min="1" value="1" />
+      </div>
+      <div style="display:flex;gap:10px;margin-top:14px">
+        <button id="ex-buy-ud-btn" class="btn btn-success" style="flex:1">Buy UD (-100 UC)</button>
+        <button id="ex-sell-ud-btn" class="btn btn-gold" style="flex:1">Sell UD (+100 UC)</button>
+      </div>
     </div>
   </div>
 

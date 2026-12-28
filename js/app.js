@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "./config.js";
+import { findMatchOrBot, joinMatchRoom } from "./multiplayer.js";
 import { I18N, LANG_META } from "./i18n.js";
 import {
   getCachedVideoId,
@@ -33,7 +34,7 @@ import {
   playCoin
 } from "./sfx.js";
 
-const LOCAL_STATE_KEY = "ub_local_state_v17";
+const LOCAL_STATE_KEY = "ub_local_state_v19";
 const LANG_KEY = "ub_lang_v16";
 let CURRENT_LANG = localStorage.getItem(LANG_KEY) || "en";
 function t(key) { return (I18N[CURRENT_LANG] && I18N[CURRENT_LANG][key]) || I18N.en[key] || key; }
@@ -286,6 +287,7 @@ let state = {
   isLoggedIn: false,
   isAdmin: false,
   coins: APP_CONFIG.STARTING_COINS,
+  ud: 0,
   collection: [],
   cardUpgrades: {},
   squad: [null, null, null, null, null],
@@ -762,7 +764,13 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
 
 // ---------------- UI Updates ----------------
 function updateTopbar() {
-  document.getElementById("coin-amount").textContent = `${state.coins} ${APP_CONFIG.CURRENCY_SYMBOL}`;
+  document.getElementById("coin-amount").textContent = `${state.coins} UC`;
+  const udEl = document.getElementById("ud-amount");
+  if (udEl) udEl.textContent = `${state.ud || 0} UD`;
+  const exUc = document.getElementById("ex-uc-bal");
+  const exUd = document.getElementById("ex-ud-bal");
+  if (exUc) exUc.textContent = `${state.coins} UC`;
+  if (exUd) exUd.textContent = `${state.ud || 0} UD`;
   document.getElementById("mute-btn").textContent = isMuted() ? "SFX OFF" : "SFX ON";
 
   const adminTab = document.getElementById("nav-admin-btn");
@@ -1430,6 +1438,7 @@ function autoFillSquad() {
 // ============================================================
 function renderDifficultySelector() {
   const grid = document.getElementById("battle-diff-grid");
+  if (!grid) return;
   const frag = document.createDocumentFragment();
   Object.values(DIFFICULTIES).forEach(diff => {
     const el = document.createElement("div");
@@ -2278,6 +2287,7 @@ function bindModals() {
       passHash: simplePassHash(pass),
       is_admin: isSuperAdminName(username),
       coins: APP_CONFIG.STARTING_COINS,
+  ud: 0,
       collection: [],
       card_upgrades: {},
       squad: [null, null, null, null, null],
@@ -2428,8 +2438,12 @@ function bindNavigation() {
       document.querySelectorAll("[data-battle-mode]").forEach(b => b.classList.remove("btn-primary"));
       btn.classList.add("btn-primary");
       const mode = btn.dataset.battleMode;
-      document.getElementById("mode-arena").style.display = mode === "arena" ? "block" : "none";
-      document.getElementById("mode-leaderboard").style.display = mode === "leaderboard" ? "block" : "none";
+      const dropEl = document.getElementById("mode-drop");
+      const rocketEl = document.getElementById("mode-rocket");
+      const lbEl = document.getElementById("mode-leaderboard");
+      if (dropEl) dropEl.style.display = mode === "drop" ? "block" : "none";
+      if (rocketEl) rocketEl.style.display = mode === "rocket" ? "block" : "none";
+      if (lbEl) lbEl.style.display = mode === "leaderboard" ? "block" : "none";
       if (mode === "leaderboard") renderLeaderboard();
     });
   });
@@ -2441,8 +2455,8 @@ function bindNavigation() {
 
   document.getElementById("upgrade-all-btn").addEventListener("click", upgradeAllAvailableCards);
   document.getElementById("autofill-squad-btn").addEventListener("click", autoFillSquad);
-  document.getElementById("start-battle-btn").addEventListener("click", startBattle);
-  document.getElementById("restart-battle-btn").addEventListener("click", startBattle);
+  document.getElementById("start-battle-btn")?.addEventListener("click", startBattle);
+  document.getElementById("restart-battle-btn")?.addEventListener("click", startBattle);
 }
 
 async function init() {
@@ -2574,4 +2588,384 @@ function bindLanguagePicker() {
   if (user) await handleCloudUserSignedIn(user);
 }
 
+
+// ============================================================
+// CURRENCY EXCHANGE (1 UD = 100 UC)
+// ============================================================
+function bindCurrencyExchange() {
+  const btn = document.getElementById("exchange-btn");
+  const modal = document.getElementById("exchange-modal");
+  if (!btn || !modal) return;
+  btn.addEventListener("click", () => {
+    updateTopbar();
+    modal.classList.add("open");
+  });
+  document.getElementById("ex-buy-ud-btn")?.addEventListener("click", () => {
+    const qty = Math.max(1, parseInt(document.getElementById("ex-ud-input").value, 10) || 1);
+    const cost = qty * 100;
+    if (state.coins < cost) return toast(`Need ${cost} UC to buy ${qty} UD.`);
+    state.coins -= cost;
+    state.ud = (state.ud || 0) + qty;
+    saveState();
+    playCoin();
+    toast(`Swapped ${cost} UC -> ${qty} UD`);
+  });
+  document.getElementById("ex-sell-ud-btn")?.addEventListener("click", () => {
+    const qty = Math.max(1, parseInt(document.getElementById("ex-ud-input").value, 10) || 1);
+    if ((state.ud || 0) < qty) return toast(`Need ${qty} UD to sell.`);
+    state.ud -= qty;
+    state.coins += qty * 100;
+    saveState();
+    playCoin();
+    toast(`Swapped ${qty} UD -> ${qty * 100} UC`);
+  });
+}
+
+// ============================================================
+// GAME 1: 12 POINTS DROP (RHYTHM JURY DURING TRACK)
+// ============================================================
+let dropGame = { running: false, score: 0, combo: 0, hype: 50, timeLeft: 20, notes: [], timer: null, spawnTimer: null, track: null };
+
+function pickDropTrack() {
+  const owned = [...new Set(state.collection)].map(id => CARD_MAP.get(id)).filter(Boolean);
+  const pool = owned.length ? owned : ALL_CARDS;
+  dropGame.track = pool[Math.floor(Math.random() * pool.length)];
+  const titleEl = document.getElementById("drop-track-title");
+  if (titleEl && dropGame.track) titleEl.textContent = `${dropGame.track.artist} — ${dropGame.track.song}`;
+}
+
+async function startDropGame() {
+  if (dropGame.running) return;
+  if (!dropGame.track) pickDropTrack();
+  dropGame.running = true;
+  dropGame.score = 0;
+  dropGame.combo = 0;
+  dropGame.hype = 50;
+  dropGame.timeLeft = 20;
+  dropGame.notes = [];
+  const layer = document.getElementById("drop-notes-layer");
+  if (layer) layer.innerHTML = "";
+  document.getElementById("drop-feedback").textContent = "Hit 1 / 2 / 3 when notes enter the gold line.";
+
+  const ytWrap = document.getElementById("drop-yt-wrap");
+  if (dropGame.track && ytWrap) {
+    const vid = await resolveCardYouTubeId(dropGame.track);
+    if (vid) {
+      ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&start=35" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+    } else {
+      ytWrap.innerHTML = `<div class="drop-yt-placeholder">${dropGame.track.artist} — ${dropGame.track.song} (beat mode)</div>`;
+    }
+  }
+
+  const cats = ["mel", "lyr", "ins"];
+  const labels = { mel: "Melody", lyr: "Lyrics", ins: "Staging" };
+
+  dropGame.spawnTimer = setInterval(() => {
+    if (!dropGame.running) return;
+    const cat = cats[Math.floor(Math.random() * cats.length)];
+    const el = document.createElement("div");
+    el.className = `drop-note cat-${cat}`;
+    el.textContent = labels[cat];
+    layer.appendChild(el);
+    dropGame.notes.push({ cat, y: -26, el, hit: false });
+  }, 680);
+
+  let last = performance.now();
+  const tick = (now) => {
+    if (!dropGame.running) return;
+    const dt = (now - last) / 1000;
+    last = now;
+    dropGame.timeLeft = Math.max(0, dropGame.timeLeft - dt);
+
+    for (let i = dropGame.notes.length - 1; i >= 0; i--) {
+      const n = dropGame.notes[i];
+      n.y += dt * 118;
+      n.el.style.transform = `translateY(${n.y}px)`;
+      if (n.y > 225) {
+        if (!n.hit) {
+          dropGame.combo = 0;
+          dropGame.hype = Math.max(0, dropGame.hype - 8);
+        }
+        n.el.remove();
+        dropGame.notes.splice(i, 1);
+      }
+    }
+
+    document.getElementById("drop-score").textContent = dropGame.score;
+    document.getElementById("drop-combo").textContent = `x${1 + Math.floor(dropGame.combo / 4)}`;
+    document.getElementById("drop-time").textContent = `${dropGame.timeLeft.toFixed(1)}s`;
+    document.getElementById("drop-hype-bar").style.width = `${dropGame.hype}%`;
+
+    if (dropGame.timeLeft <= 0) {
+      finishDropGame();
+    } else {
+      dropGame.timer = requestAnimationFrame(tick);
+    }
+  };
+  dropGame.timer = requestAnimationFrame(tick);
+}
+
+function handleDropHit(cat) {
+  if (!dropGame.running) return;
+  const idx = dropGame.notes.findIndex(n => !n.hit && n.cat === cat && n.y >= 132 && n.y <= 198);
+  const fb = document.getElementById("drop-feedback");
+  if (idx !== -1) {
+    const n = dropGame.notes[idx];
+    n.hit = true;
+    n.el.remove();
+    dropGame.notes.splice(idx, 1);
+    dropGame.combo++;
+    const mult = 1 + Math.floor(dropGame.combo / 4);
+    const pts = 12 * mult;
+    dropGame.score += pts;
+    dropGame.hype = Math.min(100, dropGame.hype + 7);
+    playCoin();
+    activeRoom?.sendHit?.({ pts, cat, combo: mult });
+    fb.textContent = `12 POINTS! +${pts} (Combo x${mult})`;
+  } else {
+    dropGame.combo = 0;
+    dropGame.hype = Math.max(0, dropGame.hype - 5);
+    playLose();
+    fb.textContent = "Missed timing!";
+  }
+}
+
+function finishDropGame() {
+  dropGame.running = false;
+  clearInterval(dropGame.spawnTimer);
+  cancelAnimationFrame(dropGame.timer);
+  const rewardUc = Math.max(20, Math.round(dropGame.score * 0.45));
+  state.coins += rewardUc;
+  saveState();
+  playWin();
+  document.getElementById("drop-feedback").textContent = `Performance done! Score ${dropGame.score} -> +${rewardUc} UC`;
+}
+
+let mmSession = null;
+let activeRoom = null;
+let botTimer = null;
+let rivalScore = 0;
+let isBotMatch = false;
+
+async function prefetchAllVideos() {
+  const key = getEffectiveYouTubeKey();
+  if (!key) return toast("Set YouTube API key first.");
+  const targets = ALL_CARDS.filter(c => !c.needsSync && !getCachedVideoId(c));
+  if (!targets.length) return toast("All videos are already cached.");
+  toast(`Loading videos for ${targets.length} cards...`);
+  let loaded = 0;
+  const CONCURRENCY = 4;
+  for (let i = 0; i < targets.length; i += CONCURRENCY) {
+    const chunk = targets.slice(i, i + CONCURRENCY);
+    const res = await Promise.all(chunk.map(c => resolveCardYouTubeId(c)));
+    loaded += res.filter(Boolean).length;
+  }
+  saveAdminCardsLocal();
+  renderCollection();
+  toast(`Cached ${loaded} / ${targets.length} videos.`);
+}
+
+function startBotRival() {
+  clearInterval(botTimer);
+  rivalScore = 0;
+  isBotMatch = true;
+  botTimer = setInterval(() => {
+    if (!dropGame.running) {
+      clearInterval(botTimer);
+      return;
+    }
+    if (Math.random() < 0.72) {
+      rivalScore += 12;
+      const fb = document.getElementById("drop-feedback");
+      if (fb) fb.textContent = `You: ${dropGame.score} | Bot: ${rivalScore}`;
+    }
+  }, 1350);
+}
+
+function bindDropGame() {
+  document.getElementById("adm-yt-all-btn")?.addEventListener("click", prefetchAllVideos);
+  document.getElementById("drop-mm-btn")?.addEventListener("click", async () => {
+    if (mmSession) return;
+    const mmBtn = document.getElementById("drop-mm-btn");
+    const cancelBtn = document.getElementById("drop-mm-cancel-btn");
+    const statusEl = document.getElementById("drop-mm-status");
+    const userId = CURRENT_USER?.id || `guest_${state.username}_${navigator.userAgent.length}`;
+
+    mmBtn.disabled = true;
+    cancelBtn.style.display = "inline-block";
+    statusEl.style.display = "block";
+    statusEl.textContent = "Searching for opponent... 20s";
+
+    mmSession = findMatchOrBot({
+      userId,
+      username: state.username,
+      mode: "drop",
+      timeoutMs: 20000,
+      onTick: (sec) => {
+        statusEl.textContent = `Searching for opponent... ${sec}s (bot fallback if empty)`;
+      },
+      onMatched: async ({ roomId, opponentName }) => {
+        mmSession = null;
+        mmBtn.disabled = false;
+        cancelBtn.style.display = "none";
+        statusEl.textContent = `Matched vs ${opponentName}!`;
+        isBotMatch = false;
+        rivalScore = 0;
+        activeRoom = await joinMatchRoom(roomId, {
+          onHit: (p) => {
+            rivalScore += p?.pts || 12;
+            const fb = document.getElementById("drop-feedback");
+            if (fb) fb.textContent = `You: ${dropGame.score} | ${opponentName}: ${rivalScore}`;
+          }
+        });
+        startDropGame();
+      },
+      onBotFallback: () => {
+        mmSession = null;
+        mmBtn.disabled = false;
+        cancelBtn.style.display = "none";
+        statusEl.textContent = "No player found in 20s — playing against Bot.";
+        startBotRival();
+        startDropGame();
+      }
+    });
+  });
+
+  document.getElementById("drop-mm-cancel-btn")?.addEventListener("click", async () => {
+    await mmSession?.cancel();
+    mmSession = null;
+    document.getElementById("drop-mm-btn").disabled = false;
+    document.getElementById("drop-mm-cancel-btn").style.display = "none";
+    document.getElementById("drop-mm-status").textContent = "Matchmaking cancelled.";
+  });
+
+  document.getElementById("drop-start-btn")?.addEventListener("click", () => {
+    clearInterval(botTimer);
+    rivalScore = 0;
+    isBotMatch = false;
+    startDropGame();
+  });
+  document.getElementById("drop-new-track-btn")?.addEventListener("click", () => {
+    if (dropGame.running) finishDropGame();
+    pickDropTrack();
+  });
+  document.querySelectorAll("[data-hit-cat]").forEach(btn => {
+    btn.addEventListener("click", () => handleDropHit(btn.dataset.hitCat));
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!dropGame.running) return;
+    if (e.key === "1") handleDropHit("mel");
+    if (e.key === "2") handleDropHit("lyr");
+    if (e.key === "3") handleDropHit("ins");
+  });
+}
+
+// ============================================================
+// GAME 2: ROCKET MULTIPLIER (1WIN-STYLE CRASH)
+// ============================================================
+let rocket = { flying: false, mult: 1, crashAt: 2, bet: 0, cur: "uc", raf: null, history: [] };
+
+function rollCrashPoint() {
+  const r = Math.random();
+  if (r < 0.06) return 1.05;
+  return Math.max(1.1, Math.min(25, Number((0.96 / (1 - r)).toFixed(2))));
+}
+
+function bindRocketGame() {
+  const actionBtn = document.getElementById("rocket-action-btn");
+  if (!actionBtn) return;
+
+  document.querySelectorAll("[data-quick-bet]").forEach(b => {
+    b.addEventListener("click", () => {
+      document.getElementById("rocket-bet").value = b.dataset.quickBet;
+    });
+  });
+
+  actionBtn.addEventListener("click", () => {
+    const screen = document.getElementById("rocket-screen");
+    const multEl = document.getElementById("rocket-mult");
+    const statusEl = document.getElementById("rocket-status");
+    const craft = document.getElementById("rocket-craft");
+    const log = document.getElementById("rocket-log");
+
+    if (rocket.flying) {
+      // Cash out
+      rocket.flying = false;
+      cancelAnimationFrame(rocket.raf);
+      const payout = Math.floor(rocket.bet * rocket.mult);
+      if (rocket.cur === "ud") state.ud = (state.ud || 0) + payout;
+      else state.coins += payout;
+      saveState();
+      playWin();
+      screen.classList.remove("flying");
+      screen.classList.add("cashed");
+      statusEl.textContent = `Cashed out at ${rocket.mult.toFixed(2)}x`;
+      log.textContent = `Won +${payout} ${rocket.cur.toUpperCase()}!`;
+      actionBtn.textContent = "Launch Rocket";
+      rocket.history.unshift(rocket.mult);
+      renderRocketHistory();
+      return;
+    }
+
+    const cur = document.getElementById("rocket-currency").value;
+    const bet = Math.max(1, parseInt(document.getElementById("rocket-bet").value, 10) || 1);
+    const bal = cur === "ud" ? (state.ud || 0) : state.coins;
+    if (bal < bet) return toast(`Not enough ${cur.toUpperCase()}.`);
+
+    if (cur === "ud") state.ud -= bet;
+    else state.coins -= bet;
+    saveState();
+
+    rocket.flying = true;
+    rocket.mult = 1.0;
+    rocket.bet = bet;
+    rocket.cur = cur;
+    rocket.crashAt = rollCrashPoint();
+    screen.classList.remove("crashed", "cashed");
+    screen.classList.add("flying");
+    statusEl.textContent = "Flying... Cash out before crash!";
+    log.textContent = "";
+    actionBtn.textContent = "Cash Out";
+    playFlip();
+
+    let last = performance.now();
+    const step = (now) => {
+      if (!rocket.flying) return;
+      const dt = (now - last) / 1000;
+      last = now;
+      rocket.mult += dt * (0.42 + rocket.mult * 0.22);
+      multEl.textContent = `${rocket.mult.toFixed(2)}x`;
+      const prog = Math.min(1, (rocket.mult - 1) / 5);
+      craft.style.transform = `translate3d(${prog * 260}px, -${prog * 180}px, 0) rotate(28deg)`;
+
+      if (rocket.mult >= rocket.crashAt) {
+        rocket.flying = false;
+        screen.classList.remove("flying");
+        screen.classList.add("crashed");
+        multEl.textContent = `${rocket.crashAt.toFixed(2)}x`;
+        statusEl.textContent = "CRASHED!";
+        log.textContent = `Lost ${rocket.bet} ${rocket.cur.toUpperCase()}.`;
+        actionBtn.textContent = "Launch Rocket";
+        playLose();
+        rocket.history.unshift(rocket.crashAt);
+        renderRocketHistory();
+        return;
+      }
+      rocket.raf = requestAnimationFrame(step);
+    };
+    rocket.raf = requestAnimationFrame(step);
+  });
+}
+
+function renderRocketHistory() {
+  const el = document.getElementById("rocket-history");
+  if (!el) return;
+  el.innerHTML = rocket.history.slice(0, 8).map(v =>
+    `<span class="rocket-chip ${v >= 2 ? "high" : "low"}">${v.toFixed(2)}x</span>`
+  ).join("");
+}
+
+bindCurrencyExchange();
+bindDropGame();
+bindRocketGame();
 init();
