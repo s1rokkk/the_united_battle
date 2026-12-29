@@ -9,7 +9,57 @@
   <link rel="preload" href="./fonts/Inerta-ExtraBold.otf" as="font" type="font/otf" crossorigin />
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
-<body>
+<body class="auth-locked">
+  <!-- MANDATORY AUTH GATE (PLAYING WITHOUT REGISTRATION IS DISABLED) -->
+  <div id="auth-gate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="auth-gate-card">
+      <div class="auth-gate-top">
+        <div class="auth-gate-brand">
+          <img src="./assets/logo.png" alt="the united" class="auth-gate-logo" />
+          <span class="brand-battle">BATTLE</span>
+        </div>
+        <div class="auth-gate-langs" aria-label="Language">
+          <button class="auth-gate-lang-btn" type="button" data-gate-lang="en" title="English">
+            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/GB.svg" alt="EN" />
+            <span>EN</span>
+          </button>
+          <button class="auth-gate-lang-btn" type="button" data-gate-lang="ru" title="Русский">
+            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/RU.svg" alt="RU" />
+            <span>RU</span>
+          </button>
+          <button class="auth-gate-lang-btn" type="button" data-gate-lang="uk" title="Українська">
+            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/UA.svg" alt="UA" />
+            <span>UK</span>
+          </button>
+        </div>
+      </div>
+
+      <h1 id="auth-gate-title" data-i18n="authGateTitle">Registration Required</h1>
+      <p id="auth-gate-sub" class="auth-gate-sub" data-i18n="authGateSub">Sign in or create an account to play the united BATTLE.</p>
+
+      <div id="auth-gate-loading" class="auth-gate-loading">
+        <div class="auth-gate-spinner"></div>
+        <span data-i18n="authGateLoading">Checking session...</span>
+      </div>
+
+      <div id="auth-gate-form-box" style="display:none">
+        <div id="auth-gate-error" class="auth-gate-error" style="display:none"></div>
+        <div class="form-group">
+          <label for="gate-username" data-i18n="username">Username</label>
+          <input id="gate-username" class="input" type="text" autocomplete="username" placeholder="Your nickname..." />
+        </div>
+        <div class="form-group">
+          <label for="gate-pass" data-i18n="password">Password</label>
+          <input id="gate-pass" class="input" type="password" autocomplete="current-password" placeholder="At least 6 characters" />
+        </div>
+        <div class="auth-gate-actions">
+          <button id="gate-login-btn" class="btn btn-primary" type="button" data-i18n="signIn">Sign In</button>
+          <button id="gate-register-btn" class="btn btn-gold" type="button" data-i18n="register">Register</button>
+        </div>
+        <p class="auth-gate-notice" data-i18n="authGateNotice">Guest play is disabled. One account per device/IP.</p>
+      </div>
+    </div>
+  </div>
   <header class="topbar">
     <div class="topbar-main">
       <div class="brand">
