@@ -62,13 +62,14 @@
   </div>
   <header class="topbar">
     <div class="topbar-main">
-      <div class="brand">
+      <div class="brand" id="brand-home-btn" role="button" tabindex="0" title="Home">
         <img src="./assets/logo.png" alt="the united" class="brand-logo" />
         <span class="brand-battle">BATTLE</span>
       </div>
 
       <nav class="nav-tabs">
-        <button class="nav-btn active" data-tab="mypacks">
+        <button class="nav-btn active" data-tab="home" data-i18n="navHome">Главная</button>
+        <button class="nav-btn" data-tab="mypacks">
           <span data-i18n="navMyPacks">Мои паки</span>
           <span id="mypacks-count-badge" class="nav-count-badge" style="display:none">0</span>
         </button>
@@ -139,9 +140,211 @@
   </header>
 
   <main class="container">
-    <!-- PACK SHOP -->
+    <!-- HOME DASHBOARD -->
+    <section id="sec-home" class="section active">
+      <div class="home-hero">
+        <div class="home-hero-user">
+          <div class="home-avatar-circle">
+            <img id="home-avatar-img" src="" alt="Avatar" style="display:none" />
+            <span id="home-avatar-fallback">👤</span>
+          </div>
+          <div class="home-hero-text">
+            <span class="cb-kicker" data-i18n="homeKicker">MAIN HUB • S1–S8</span>
+            <h1 id="home-welcome-title">Welcome back!</h1>
+            <p id="home-welcome-sub" data-i18n="homeSub">Your daily rewards, squad, collection, mini-games, leaderboard &amp; shop at a glance.</p>
+          </div>
+        </div>
+        <div class="home-hero-actions">
+          <button class="btn btn-primary" type="button" data-jump-tab="mypacks">
+            <span data-i18n="navMyPacks">Мои паки</span>: <strong id="home-packs-pill">0</strong>
+          </button>
+          <button class="btn btn-gold" type="button" data-jump-tab="packs" data-i18n="navShop">Магазин</button>
+          <button class="btn" type="button" data-jump-tab="quests" data-i18n="navQuests">Задания</button>
+        </div>
+      </div>
+
+      <div class="home-grid">
+        <!-- 1. DAILY GIFTS -->
+        <article class="home-card home-card-daily" id="home-widget-daily">
+          <div class="home-card-head">
+            <div class="home-card-title-row">
+              <span class="home-card-icon">🎁</span>
+              <div>
+                <h2 data-i18n="homeDailyTitle">Ежедневные подарки</h2>
+                <span class="home-card-sub" id="home-daily-sub" data-i18n="mskReset">Сброс в 00:00 МСК</span>
+              </div>
+            </div>
+            <span id="home-daily-status" class="home-pill is-ready">Доступно</span>
+          </div>
+          <div class="home-card-body">
+            <div class="home-daily-highlight">
+              <div class="home-daily-day" id="home-daily-day">День 1 / 7</div>
+              <div class="home-daily-reward" id="home-daily-reward">+15 UC</div>
+            </div>
+            <div id="home-daily-dots" class="home-daily-dots"></div>
+            <div class="home-daily-timer" id="home-msk-countdown">До обновления: --:--:--</div>
+          </div>
+          <div class="home-card-foot">
+            <button id="home-daily-action-btn" class="btn btn-gold btn-sm" type="button" style="width:100%" data-i18n="homeOpenDailyBtn">Открыть подарки</button>
+          </div>
+        </article>
+
+        <!-- 2. SQUAD -->
+        <article class="home-card home-card-squad" id="home-widget-squad">
+          <div class="home-card-head">
+            <div class="home-card-title-row">
+              <span class="home-card-icon">🎤</span>
+              <div>
+                <h2 data-i18n="navSquad">Состав</h2>
+                <span class="home-card-sub" id="home-squad-sub">0 / 5 слотов</span>
+              </div>
+            </div>
+            <div class="home-ovr-badge">
+              <span data-i18n="homeOvrShort">OVR</span>
+              <strong id="home-squad-ovr">0</strong>
+            </div>
+          </div>
+          <div class="home-card-body">
+            <div id="home-squad-strip" class="home-squad-strip"></div>
+          </div>
+          <div class="home-card-foot">
+            <button class="btn btn-sm" type="button" data-jump-tab="squad" style="width:100%" data-i18n="homeManageSquadBtn">Управлять составом →</button>
+          </div>
+        </article>
+
+        <!-- 3. COLLECTION -->
+        <article class="home-card home-card-collection" id="home-widget-collection">
+          <div class="home-card-head">
+            <div class="home-card-title-row">
+              <span class="home-card-icon">📚</span>
+              <div>
+                <h2 data-i18n="navCollection">Коллекция</h2>
+                <span class="home-card-sub" id="home-col-pct-sub">0% собрано</span>
+              </div>
+            </div>
+            <span id="home-col-ready-pill" class="home-pill is-ready" style="display:none">0</span>
+          </div>
+          <div class="home-card-body">
+            <div class="home-col-stats">
+              <div class="home-mini-stat">
+                <strong id="home-col-songs">0/213</strong>
+                <span data-i18n="homeSongsLbl">Песен</span>
+              </div>
+              <div class="home-mini-stat">
+                <strong id="home-col-countries">0/51</strong>
+                <span data-i18n="cbTabCountries">Страны</span>
+              </div>
+              <div class="home-mini-stat">
+                <strong id="home-col-seasons">0/8</strong>
+                <span data-i18n="cbTabSeasons">Сезоны</span>
+              </div>
+            </div>
+            <div class="cb-bar-track" style="height:7px;margin-top:10px">
+              <div id="home-col-bar" class="cb-bar-fill" style="width:0%"></div>
+            </div>
+          </div>
+          <div class="home-card-foot home-foot-split">
+            <button class="btn btn-primary btn-sm" type="button" data-jump-tab="collection" data-i18n="homeOpenAlbumBtn">Альбом →</button>
+            <button class="btn btn-sm" type="button" data-jump-tab="inventory" data-i18n="navInventory">Инвентарь</button>
+          </div>
+        </article>
+
+        <!-- 4. MINI-GAMES -->
+        <article class="home-card home-card-games" id="home-widget-games">
+          <div class="home-card-head">
+            <div class="home-card-title-row">
+              <span class="home-card-icon">🎮</span>
+              <div>
+                <h2 data-i18n="navMiniGame">Мини-игры</h2>
+                <span class="home-card-sub" id="home-games-wl">Побед: 0 • Поражений: 0</span>
+              </div>
+            </div>
+          </div>
+          <div class="home-card-body">
+            <div class="home-games-list">
+              <button class="home-game-tile is-drop" type="button" data-home-game="drop">
+                <span class="home-game-emoji">🎵</span>
+                <div class="home-game-info">
+                  <strong>12 Points Drop</strong>
+                  <span data-i18n="homeDropDesc">3 раунда • ритм под клипы</span>
+                </div>
+                <span class="home-game-go">▶</span>
+              </button>
+              <button class="home-game-tile is-rocket" type="button" data-home-game="rocket">
+                <span class="home-game-emoji">🚀</span>
+                <div class="home-game-info">
+                  <strong data-i18n="rocketTitle">Rocket Multiplier</strong>
+                  <span data-i18n="homeRocketDesc">Множитель UC / UD до краша</span>
+                </div>
+                <span class="home-game-go">▶</span>
+              </button>
+            </div>
+          </div>
+          <div class="home-card-foot">
+            <button class="btn btn-sm" type="button" data-jump-tab="battle" style="width:100%" data-i18n="homeAllGamesBtn">Открыть мини-игры →</button>
+          </div>
+        </article>
+
+        <!-- 5. LEADERBOARD -->
+        <article class="home-card home-card-leaders" id="home-widget-leaders">
+          <div class="home-card-head">
+            <div class="home-card-title-row">
+              <span class="home-card-icon">🏆</span>
+              <div>
+                <h2 data-i18n="homeLeadersTitle">Лидеры</h2>
+                <span class="home-card-sub" data-i18n="homeLeadersSub">Топ-5 игроков</span>
+              </div>
+            </div>
+            <button id="home-lb-refresh" class="btn btn-sm" type="button" title="Refresh">↻</button>
+          </div>
+          <div class="home-card-body">
+            <div id="home-lb-list" class="home-lb-list">
+              <div class="home-lb-empty" data-i18n="lbLoading">Загрузка...</div>
+            </div>
+          </div>
+          <div class="home-card-foot">
+            <button class="btn btn-sm" type="button" data-home-game="leaderboard" style="width:100%" data-i18n="homeFullLbBtn">Вся таблица лидеров →</button>
+          </div>
+        </article>
+
+        <!-- 6. SHOP -->
+        <article class="home-card home-card-shop" id="home-widget-shop">
+          <div class="home-card-head">
+            <div class="home-card-title-row">
+              <span class="home-card-icon">🛒</span>
+              <div>
+                <h2 data-i18n="navShop">Магазин</h2>
+                <span class="home-card-sub" id="home-shop-free-sub">Бесплатно: 50/50</span>
+              </div>
+            </div>
+            <span id="home-shop-bal-pill" class="home-pill is-gold">600 UC</span>
+          </div>
+          <div class="home-card-body">
+            <div class="home-shop-packs">
+              <div class="home-pack-chip is-free">
+                <strong data-i18n="packFree">Free Pack</strong>
+                <span id="home-shop-free-cnt">50/50</span>
+              </div>
+              <div class="home-pack-chip is-epic">
+                <strong data-i18n="packEpic">Epic Pack</strong>
+                <span>1200 UC</span>
+              </div>
+              <div class="home-pack-chip is-elite">
+                <strong data-i18n="packElite">Elite Pack</strong>
+                <span>100 UD</span>
+              </div>
+            </div>
+          </div>
+          <div class="home-card-foot home-foot-split">
+            <button id="home-claim-free-btn" class="btn btn-success btn-sm" type="button" data-i18n="homeClaimFreeBtn">Бесплатный пак</button>
+            <button class="btn btn-gold btn-sm" type="button" data-jump-tab="packs" data-i18n="goToShop">В магазин →</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <!-- MY PACKS (INVENTORY) -->
-    <section id="sec-mypacks" class="section active">
+    <section id="sec-mypacks" class="section">
       <div class="section-header">
         <div>
           <h1 data-i18n="myPacksTitle">Мои паки</h1>

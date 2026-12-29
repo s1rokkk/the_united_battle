@@ -826,9 +826,13 @@ function saveState() {
   updateQuestsNotificationDot();
   updateMskClockUI();
   if (document.getElementById("daily-modal")?.classList.contains("open")) renderDailyGiftsModal();
+  renderHomeDashboard({ refreshLeaderboard: false });
   renderMyPacks();
   renderProfileSection();
   updateCollectionNotifDot();
+  if (document.getElementById("sec-home")?.classList.contains("active")) {
+    renderHomeDashboard({ refreshLeaderboard: false });
+  }
 }
 
 function loadLocalState() {
@@ -1676,8 +1680,10 @@ function updateMskClockUI() {
 
   const nowEl = document.getElementById("msk-clock-now");
   const cdEl = document.getElementById("msk-countdown");
+  const homeCdEl = document.getElementById("home-msk-countdown");
   if (nowEl) nowEl.textContent = `🕒 ${t("mskNow")(timeStr)}`;
   if (cdEl) cdEl.textContent = t("mskCountdown")(`${rh}:${rm}:${rs}`);
+  if (homeCdEl) homeCdEl.textContent = t("mskCountdown")(`${rh}:${rm}:${rs}`);
 }
 
 function renderDailyGiftsModal() {
@@ -3155,6 +3161,7 @@ async function handleCloudUserSignedIn(user) {
 // CLEAN URL ROUTING (/MyPacksPage, /ShopPage, /CollectionPage, /InventoryPage, /MyProfilePage...)
 // ============================================================
 const TAB_TO_ROUTE = {
+  home:       "/HomePage",
   mypacks:    "/MyPacksPage",
   packs:      "/ShopPage",
   collection: "/CollectionPage",
@@ -3171,6 +3178,7 @@ const ROUTE_TO_TAB = Object.fromEntries(
 );
 
 const TAB_PAGE_TITLES = {
+  home:       "Home",
   mypacks:    "My Packs",
   packs:      "Shop",
   collection: "Collection Book",
@@ -3190,18 +3198,19 @@ function resolveTabFromLocation() {
   rawPath = (rawPath.split("?")[0] || "/").replace(/\/+$/, "") || "/";
   const lower = rawPath.toLowerCase();
   if (ROUTE_TO_TAB[lower]) return ROUTE_TO_TAB[lower];
+  if (lower === "/home") return "home";
   if (lower === "/shop") return "packs";
   if (lower === "/profile") return "profile";
   if (lower === "/collection") return "collection";
   if (lower === "/inventory") return "inventory";
   if (lower === "/mypacks") return "mypacks";
   if (lower === "/games" || lower === "/minigames") return "battle";
-  return "mypacks";
+  return "home";
 }
 
 function navigateToTab(tab, { push = true, query = "" } = {}) {
-  if (!TAB_TO_ROUTE[tab]) tab = "mypacks";
-  if (tab === "admin" && !isAdminUser()) tab = "mypacks";
+  if (!TAB_TO_ROUTE[tab]) tab = "home";
+  if (tab === "admin" && !isAdminUser()) tab = "home";
 
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
   document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
@@ -3231,6 +3240,7 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
     } catch {}
   }
 
+  if (tab === "home") renderHomeDashboard({ refreshLeaderboard: true });
   if (tab === "mypacks") renderMyPacks();
   if (tab === "profile") renderProfileSection();
   if (tab === "packs") renderPacks();
@@ -3512,6 +3522,7 @@ function bindLanguagePicker() {
   }
 
   syncAuthGateUI({ checking: false });
+  renderHomeDashboard({ refreshLeaderboard: true });
 }
 
 
@@ -4733,6 +4744,240 @@ function bindCollectionBook() {
   });
 }
 
+
+// ============================================================
+// HOME DASHBOARD (DAILY, SQUAD, COLLECTION, GAMES, LEADERS, SHOP)
+// ============================================================
+let homeLbCache = null;
+let homeLbLastFetch = 0;
+
+function renderHomeLeaderboardRows(rows) {
+  const listEl = document.getElementById("home-lb-list");
+  if (!listEl) return;
+  if (!rows || !rows.length) {
+    listEl.innerHTML = `<div class="home-lb-empty">${escapeHtml(t("lbEmpty"))}</div>`;
+    return;
+  }
+  const top5 = rows.slice(0, 5);
+  const myName = (state.username || "").toLowerCase();
+  listEl.innerHTML = top5.map((r, i) => {
+    const isMe = state.isLoggedIn && (r.username || "").toLowerCase() === myName;
+    const rankCls = i === 0 ? "r-1" : i === 1 ? "r-2" : i === 2 ? "r-3" : "";
+    return `
+      <div class="home-lb-row ${isMe ? "is-me" : ""}">
+        <div class="home-lb-left">
+          <span class="home-lb-rank ${rankCls}">${i + 1}</span>
+          <span class="home-lb-name">${escapeHtml(r.username || "Player")}</span>
+        </div>
+        <span class="home-lb-meta">${r.wins || 0}W • ${r.coins || 0} UC</span>
+      </div>
+    `;
+  }).join("");
+}
+
+async function loadHomeLeaderboard(force = false) {
+  const now = Date.now();
+  if (!force && homeLbCache && (now - homeLbLastFetch) < 25000) {
+    renderHomeLeaderboardRows(homeLbCache);
+    return;
+  }
+  let rows = [];
+  try {
+    rows = await fetchLeaderboard();
+  } catch {}
+  if (!rows.length) {
+    const db = loadLocalUsersDB();
+    rows = Object.values(db).sort((a, b) => (b.wins || 0) - (a.wins || 0) || (b.coins || 0) - (a.coins || 0));
+  }
+  homeLbCache = rows;
+  homeLbLastFetch = Date.now();
+  renderHomeLeaderboardRows(rows);
+}
+
+function renderHomeDashboard({ refreshLeaderboard = false } = {}) {
+  if (!document.getElementById("sec-home")) return;
+
+  // Welcome hero
+  const welcomeEl = document.getElementById("home-welcome-title");
+  if (welcomeEl) welcomeEl.textContent = t("homeWelcome")(state.username || t("profileGuest"));
+  const avImg = document.getElementById("home-avatar-img");
+  const avFb = document.getElementById("home-avatar-fallback");
+  if (avImg && avFb) {
+    if (state.avatarDataUrl) {
+      avImg.src = state.avatarDataUrl;
+      avImg.style.display = "block";
+      avFb.style.display = "none";
+    } else {
+      avImg.style.display = "none";
+      avFb.style.display = "block";
+    }
+  }
+  const packsPill = document.getElementById("home-packs-pill");
+  if (packsPill) packsPill.textContent = String(Array.isArray(state.packInventory) ? state.packInventory.length : 0);
+
+  // 1. Daily Gifts
+  const { alreadyClaimed, currentDay } = getNextDailyGiftInfo();
+  const gift = DAILY_GIFTS[currentDay - 1] || DAILY_GIFTS[0];
+  const dTitle = gift.day === 7
+    ? t("dailyDay7Title")
+    : gift.coins
+      ? t("dailyCoinsTitle")(gift.coins)
+      : t(PACKS.find(p => p.id === gift.packId)?.i18nKey || "packRare");
+  const statusEl = document.getElementById("home-daily-status");
+  if (statusEl) {
+    statusEl.textContent = alreadyClaimed ? t("claimedLabel") : t("availableNow");
+    statusEl.className = `home-pill ${alreadyClaimed ? "" : "is-ready"}`;
+  }
+  const dayEl = document.getElementById("home-daily-day");
+  const rewEl = document.getElementById("home-daily-reward");
+  if (dayEl) dayEl.textContent = t("homeDayOf7")(currentDay);
+  if (rewEl) rewEl.textContent = dTitle;
+
+  const dotsEl = document.getElementById("home-daily-dots");
+  if (dotsEl) {
+    dotsEl.innerHTML = DAILY_GIFTS.map(g => {
+      const done = alreadyClaimed ? g.day <= currentDay : g.day < currentDay;
+      const isToday = !alreadyClaimed && g.day === currentDay;
+      return `<div class="home-day-dot ${done ? "is-done" : ""} ${isToday ? "is-today" : ""}">${done ? "✓" : g.day}</div>`;
+    }).join("");
+  }
+  const dailyBtn = document.getElementById("home-daily-action-btn");
+  if (dailyBtn) {
+    dailyBtn.textContent = alreadyClaimed ? t("homeOpenDailyBtn") : t("homeClaimNowBtn");
+    dailyBtn.className = `btn btn-sm ${alreadyClaimed ? "" : "btn-gold"}`;
+  }
+  updateMskClockUI();
+
+  // 2. Squad
+  const squadStrip = document.getElementById("home-squad-strip");
+  const seasonsUsed = new Set();
+  let totalOvr = 0;
+  let filled = 0;
+  if (squadStrip) {
+    const frag = document.createDocumentFragment();
+    state.squad.forEach((cardId) => {
+      const base = cardId ? CARD_MAP.get(cardId) : null;
+      const cell = document.createElement("div");
+      if (base) {
+        const eff = getEffectiveCard(base);
+        filled++;
+        totalOvr += eff.ovr;
+        seasonsUsed.add(eff.season);
+        cell.className = `home-squad-mini rarity-${eff.rarity}`;
+        cell.title = `${eff.artist} — ${eff.song} (${eff.ovr} OVR)`;
+        cell.innerHTML = `
+          <div class="home-squad-mini-ovr">${eff.ovr}</div>
+          <img class="home-squad-mini-flag" src="${getFlagUrl(eff.code)}" onerror="window.__ubFlagFallback(this,'${eff.code}')" alt="${eff.country}" loading="lazy" />
+          <div class="home-squad-mini-name">${escapeHtml(eff.artist)}</div>
+        `;
+      } else {
+        cell.className = "home-squad-mini is-empty";
+        cell.textContent = "+";
+      }
+      cell.addEventListener("click", () => navigateToTab("squad", { push: true }));
+      frag.appendChild(cell);
+    });
+    squadStrip.innerHTML = "";
+    squadStrip.appendChild(frag);
+  }
+  const avgOvr = filled ? Math.round(totalOvr / filled) : 0;
+  const chem = filled === 5 ? (seasonsUsed.size <= 2 ? 100 : 80) : filled * 15;
+  const squadOvrEl = document.getElementById("home-squad-ovr");
+  const squadSubEl = document.getElementById("home-squad-sub");
+  if (squadOvrEl) squadOvrEl.textContent = String(avgOvr);
+  if (squadSubEl) squadSubEl.textContent = t("homeSlotsFmt")(filled, chem);
+
+  // 3. Collection
+  if (ALL_CARDS.length) {
+    const ownedUnique = new Set(state.collection).size;
+    const totalCards = ALL_CARDS.length;
+    const pct = totalCards ? Math.round((ownedUnique / totalCards) * 100) : 0;
+    const cSets = getCollectionSets("countries");
+    const sSets = getCollectionSets("seasons");
+    const cDone = cSets.filter(s => s.complete).length;
+    const sDone = sSets.filter(s => s.complete).length;
+    const readyTotal = cSets.filter(s => s.ready).length + sSets.filter(s => s.ready).length;
+
+    const elSongs = document.getElementById("home-col-songs");
+    const elCountries = document.getElementById("home-col-countries");
+    const elSeasons = document.getElementById("home-col-seasons");
+    const elPctSub = document.getElementById("home-col-pct-sub");
+    const elBar = document.getElementById("home-col-bar");
+    const elReady = document.getElementById("home-col-ready-pill");
+    if (elSongs) elSongs.textContent = `${ownedUnique}/${totalCards}`;
+    if (elCountries) elCountries.textContent = `${cDone}/${cSets.length}`;
+    if (elSeasons) elSeasons.textContent = `${sDone}/${sSets.length}`;
+    if (elPctSub) elPctSub.textContent = t("homeColPctFmt")(pct);
+    if (elBar) elBar.style.width = `${pct}%`;
+    if (elReady) {
+      elReady.style.display = readyTotal > 0 ? "inline-block" : "none";
+      elReady.textContent = t("homeReadySetsFmt")(readyTotal);
+    }
+  }
+
+  // 4. Mini-games W/L
+  const wlEl = document.getElementById("home-games-wl");
+  if (wlEl) wlEl.textContent = t("homeGamesWlFmt")(state.wins || 0, state.losses || 0);
+
+  // 5. Leaderboard
+  if (refreshLeaderboard || !homeLbCache) {
+    loadHomeLeaderboard(refreshLeaderboard).catch(() => {});
+  } else {
+    renderHomeLeaderboardRows(homeLbCache);
+  }
+
+  // 6. Shop
+  const freeLeft = getFreeDropsRemaining();
+  const freeSub = document.getElementById("home-shop-free-sub");
+  const freeCnt = document.getElementById("home-shop-free-cnt");
+  const balPill = document.getElementById("home-shop-bal-pill");
+  const claimFreeBtn = document.getElementById("home-claim-free-btn");
+  if (freeSub) freeSub.textContent = t("homeShopFreeFmt")(freeLeft, FREE_DROP_DAILY_LIMIT);
+  if (freeCnt) freeCnt.textContent = `${freeLeft}/${FREE_DROP_DAILY_LIMIT}`;
+  if (balPill) balPill.textContent = `${state.coins} UC`;
+  if (claimFreeBtn) claimFreeBtn.disabled = freeLeft <= 0;
+}
+
+function bindHomeDashboard() {
+  const brandBtn = document.getElementById("brand-home-btn");
+  brandBtn?.addEventListener("click", () => navigateToTab("home", { push: true }));
+  brandBtn?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") navigateToTab("home", { push: true });
+  });
+
+  document.getElementById("home-daily-action-btn")?.addEventListener("click", () => {
+    renderDailyGiftsModal();
+    document.getElementById("daily-modal")?.classList.add("open");
+    startMskClock();
+  });
+
+  document.querySelectorAll("[data-home-game]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const targetMode = btn.dataset.homeGame;
+      navigateToTab("battle", { push: true });
+      const modeBtn = document.querySelector(`[data-battle-mode="${targetMode}"]`);
+      modeBtn?.click();
+    });
+  });
+
+  document.getElementById("home-lb-refresh")?.addEventListener("click", () => {
+    loadHomeLeaderboard(true);
+  });
+
+  document.getElementById("home-claim-free-btn")?.addEventListener("click", () => {
+    const freePack = PACKS.find(p => p.isFree);
+    if (freePack) buyPackToInventory(freePack);
+  });
+
+  // Keep MSK countdown on Home live every second when Home is open
+  setInterval(() => {
+    if (document.getElementById("sec-home")?.classList.contains("active")) {
+      updateMskClockUI();
+    }
+  }, 1000);
+}
+
+bindHomeDashboard();
 bindCollectionBook();
 bindAvatarUpload();
 bindCurrencyExchange();
