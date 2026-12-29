@@ -32,6 +32,10 @@
           <img src="./assets/coin-uc.svg" alt="UC" class="cur-icon-uc" />
           <span id="coin-amount">600 UC</span>
         </div>
+        <div class="currency-pill ud-pill" title="United Dollars (1 UD = 100 UC)">
+          <img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" />
+          <span id="ud-amount">0 UD</span>
+        </div>
         <button class="drawer-chevron-btn" id="drawer-toggle-btn" type="button" aria-expanded="false" title="Меню и настройки">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
           <span id="drawer-notif-dot" class="notif-dot"></span>
@@ -48,10 +52,6 @@
         <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none" data-i18n="navAdmin">Админ</button>
       </div>
       <div class="drawer-row">
-        <div class="currency-pill ud-pill" title="United Dollars (1 UD = 100 UC)">
-          <img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" />
-          <span id="ud-amount">0 UD</span>
-        </div>
         <button class="btn btn-sm" id="exchange-btn" type="button" title="Exchange UC / UD" data-i18n="exchangeBtn">Swap UC/UD</button>
         <button class="btn btn-sm" id="daily-btn" type="button">
           <span data-i18n="dailyBtn">Подарки</span>
@@ -101,7 +101,17 @@
     <!-- MY PROFILE -->
     <section id="sec-profile" class="section">
       <div class="hero-panel">
-        <img src="./assets/logo.png" alt="the united" class="hero-logo" />
+        <div class="profile-avatar-wrap">
+          <div class="profile-avatar-circle" id="profile-avatar-box">
+            <img id="profile-avatar-img" class="profile-avatar-img" src="" alt="Avatar" style="display:none" />
+            <span id="profile-avatar-fallback" class="profile-avatar-fallback">👤</span>
+          </div>
+          <div class="profile-avatar-actions">
+            <label class="btn btn-sm btn-primary" for="profile-avatar-input" data-i18n="uploadAvatarBtn">Upload Avatar (max 4 MB)</label>
+            <input id="profile-avatar-input" type="file" accept="image/*" style="display:none" />
+            <button id="profile-avatar-remove" class="btn btn-sm btn-danger" type="button" style="display:none" data-i18n="removeAvatarBtn">Remove</button>
+          </div>
+        </div>
         <h1 id="profile-username">Гость</h1>
         <p id="profile-role-sub" style="margin-bottom:14px">Войдите в аккаунт для сохранения прогресса в облаке.</p>
         <div class="hero-stats" style="margin-bottom:18px">
@@ -301,22 +311,52 @@
         </div>
       </div>
 
-      <!-- GAME 2: ROCKET MULTIPLIER (1WIN-STYLE CRASH) -->
-      <div id="mode-rocket" class="battle-stage" style="display:none">
+      <!-- GAME 2: ROCKET MULTIPLIER (REDESIGNED NEON CRASH) -->
+      <div id="mode-rocket" class="battle-stage rocket-stage" style="display:none">
+        <div class="rocket-history-bar">
+          <span class="rocket-hist-label">HISTORY</span>
+          <div id="rocket-history" class="rocket-history"></div>
+        </div>
+
         <div class="rocket-grid">
           <div class="rocket-screen" id="rocket-screen">
-            <div class="rocket-stars"></div>
-            <div id="rocket-mult" class="rocket-mult">1.00x</div>
-            <div id="rocket-status" class="rocket-status">Place a bet and launch</div>
-            <div id="rocket-craft" class="rocket-craft">▲</div>
-            <div id="rocket-history" class="rocket-history"></div>
+            <canvas id="rocket-canvas" class="rocket-canvas"></canvas>
+            <div class="rocket-hud">
+              <div id="rocket-mult" class="rocket-mult">1.00x</div>
+              <div id="rocket-status" class="rocket-status" data-i18n="rocketStatusIdle">Place a bet and launch</div>
+              <div id="rocket-payout-pill" class="rocket-payout-pill" style="display:none">+0 UC</div>
+            </div>
+            <div id="rocket-craft" class="rocket-craft" aria-hidden="true">
+              <svg class="rocket-svg" viewBox="0 0 64 64" fill="none">
+                <path class="rocket-flame" d="M24 44 C14 48 10 56 8 60 C16 58 22 54 26 48 Z" fill="url(#flameGrad)"/>
+                <path d="M48 14 C36 14 24 22 18 34 L30 46 C42 40 50 28 50 16 C50 14.8 49.2 14 48 14 Z" fill="url(#bodyGrad)" stroke="#fff" stroke-width="2"/>
+                <circle cx="38" cy="26" r="5" fill="#38bdf8" stroke="#fff" stroke-width="2"/>
+                <path d="M21 31 L12 33 L18 41 Z" fill="#ec4899"/>
+                <path d="M33 43 L31 52 L23 46 Z" fill="#ec4899"/>
+                <defs>
+                  <linearGradient id="bodyGrad" x1="18" y1="46" x2="50" y2="14" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#a855f7"/>
+                    <stop offset="1" stop-color="#ffffff"/>
+                  </linearGradient>
+                  <linearGradient id="flameGrad" x1="25" y1="44" x2="8" y2="60" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#fde047"/>
+                    <stop offset="0.55" stop-color="#f97316"/>
+                    <stop offset="1" stop-color="#ef4444"/>
+                  </linearGradient>
+                </defs>
+              </svg>
+            </div>
           </div>
 
           <div class="rocket-controls">
-            <h3 data-i18n="rocketTitle">Rocket Multiplier</h3>
-            <p style="color:var(--muted);font-size:0.86rem;margin-bottom:12px">
+            <div class="rocket-controls-head">
+              <h3 data-i18n="rocketTitle">Rocket Multiplier</h3>
+              <span class="rocket-live-badge">LIVE</span>
+            </div>
+            <p class="rocket-desc" data-i18n="rocketSub">
               Multiplier rises randomly until crash. Cash out before it explodes to multiply your UC or UD.
             </p>
+
             <div class="form-group">
               <label data-i18n="rocketCurrencyLbl">Currency</label>
               <select id="rocket-currency" class="select" style="width:100%">
@@ -324,9 +364,14 @@
                 <option value="ud">United Dollars (UD) • 1 UD = 100 UC</option>
               </select>
             </div>
+
             <div class="form-group">
               <label data-i18n="rocketBetLbl">Bet Amount</label>
-              <input id="rocket-bet" class="input" type="number" min="1" value="50" />
+              <div class="rocket-bet-row">
+                <input id="rocket-bet" class="input" type="number" min="1" value="50" />
+                <button class="btn btn-sm" type="button" id="rocket-half-btn">½</button>
+                <button class="btn btn-sm" type="button" id="rocket-double-btn">2×</button>
+              </div>
               <div class="rocket-quick-bets">
                 <button class="btn btn-sm" type="button" data-quick-bet="10">10</button>
                 <button class="btn btn-sm" type="button" data-quick-bet="50">50</button>
@@ -334,7 +379,13 @@
                 <button class="btn btn-sm" type="button" data-quick-bet="500">500</button>
               </div>
             </div>
-            <button id="rocket-action-btn" class="btn btn-gold" style="width:100%;padding:13px;font-size:1rem" data-i18n="rocketLaunchBtn">Launch Rocket</button>
+
+            <div class="form-group">
+              <label>Auto Cash-Out (x, optional)</label>
+              <input id="rocket-autocash" class="input" type="number" min="1.1" step="0.1" placeholder="e.g. 2.00" />
+            </div>
+
+            <button id="rocket-action-btn" class="btn btn-gold rocket-main-btn" data-i18n="rocketLaunchBtn">Launch Rocket</button>
             <div id="rocket-log" class="battle-log" style="margin-top:12px"></div>
           </div>
         </div>

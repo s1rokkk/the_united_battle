@@ -300,6 +300,7 @@ let state = {
   isAdmin: false,
   coins: APP_CONFIG.STARTING_COINS,
   ud: 0,
+  avatarDataUrl: "",
   collection: [],
   packInventory: [],
   cardUpgrades: {},
@@ -849,9 +850,10 @@ function updateTopbar() {
 
   const userBtn = document.getElementById("user-btn");
   if (state.isLoggedIn) {
+    const avHtml = state.avatarDataUrl ? `<img src="${state.avatarDataUrl}" alt="" class="user-btn-avatar" />` : (isAdm ? "👑 " : "👤 ");
     userBtn.innerHTML = isAdm
-      ? `👑 ${state.username} <span class="admin-badge ${isSuper ? "super-badge" : ""}" style="margin-left:4px">${isSuper ? "OWNER" : "ADMIN"}</span>`
-      : `👤 ${state.username}`;
+      ? `${avHtml}${state.username} <span class="admin-badge ${isSuper ? "super-badge" : ""}" style="margin-left:4px">${isSuper ? "OWNER" : "ADMIN"}</span>`
+      : `${avHtml}${state.username}`;
   } else {
     userBtn.textContent = t("signIn");
   }
@@ -991,6 +993,79 @@ function renderProfileSection() {
   setTxt("prof-packs", String(invLen));
   setTxt("prof-squad-ovr", String(avgOvr));
   setTxt("prof-wins", String(state.wins || 0));
+
+  const avImg = document.getElementById("profile-avatar-img");
+  const avFallback = document.getElementById("profile-avatar-fallback");
+  const avRemove = document.getElementById("profile-avatar-remove");
+  if (avImg && avFallback) {
+    if (state.avatarDataUrl) {
+      avImg.src = state.avatarDataUrl;
+      avImg.style.display = "block";
+      avFallback.style.display = "none";
+      if (avRemove) avRemove.style.display = "inline-block";
+    } else {
+      avImg.src = "";
+      avImg.style.display = "none";
+      avFallback.style.display = "block";
+      if (avRemove) avRemove.style.display = "none";
+    }
+  }
+}
+
+function bindAvatarUpload() {
+  const input = document.getElementById("profile-avatar-input");
+  const removeBtn = document.getElementById("profile-avatar-remove");
+  const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
+
+  input?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast(t("avatarNotImage"));
+      input.value = "";
+      return;
+    }
+    if (file.size > MAX_BYTES) {
+      toast(t("avatarTooBig"));
+      input.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        // Resize to max 256x256 JPEG/WebP so it fits cleanly in localStorage while accepting up to 4 MB source files
+        const MAX_DIM = 256;
+        let w = img.width;
+        let h = img.height;
+        if (w > MAX_DIM || h > MAX_DIM) {
+          const ratio = Math.min(MAX_DIM / w, MAX_DIM / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        state.avatarDataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        saveState();
+        renderProfileSection();
+        toast(t("avatarUpdated"));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+    input.value = "";
+  });
+
+  removeBtn?.addEventListener("click", () => {
+    state.avatarDataUrl = "";
+    saveState();
+    renderProfileSection();
+    toast(t("avatarRemoved"));
+  });
 }
 
 function renderDropSquadPicker() {
@@ -3382,9 +3457,9 @@ function bindDropGame() {
 }
 
 // ============================================================
-// GAME 2: ROCKET MULTIPLIER (1WIN-STYLE CRASH)
+// GAME 2: ROCKET MULTIPLIER (NEON CANVAS CRASH REDESIGN)
 // ============================================================
-let rocket = { flying: false, mult: 1, crashAt: 2, bet: 0, cur: "uc", raf: null, history: [] };
+let rocket = { flying: false, mult: 1, crashAt: 2, bet: 0, cur: "uc", raf: null, history: [1.42, 2.85, 1.12, 5.40, 1.88], stars: [] };
 
 function rollCrashPoint() {
   const r = Math.random();
@@ -3392,9 +3467,92 @@ function rollCrashPoint() {
   return Math.max(1.1, Math.min(25, Number((0.96 / (1 - r)).toFixed(2))));
 }
 
+function drawRocketCanvas(progress, mode = "idle") {
+  const canvas = document.getElementById("rocket-canvas");
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  if (canvas.width !== Math.round(rect.width) || canvas.height !== Math.round(rect.height)) {
+    canvas.width = Math.round(rect.width);
+    canvas.height = Math.round(rect.height);
+  }
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle radar grid
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+  ctx.lineWidth = 1;
+  for (let gx = 40; gx < w; gx += 52) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+  }
+  for (let gy = 36; gy < h; gy += 46) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+  }
+
+  // Starfield
+  if (!rocket.stars.length) {
+    for (let i = 0; i < 36; i++) {
+      rocket.stars.push({ x: Math.random(), y: Math.random(), r: 0.8 + Math.random() * 1.6, a: 0.25 + Math.random() * 0.65 });
+    }
+  }
+  rocket.stars.forEach(st => {
+    if (mode === "flying") {
+      st.x -= 0.0025;
+      st.y += 0.0012;
+      if (st.x < 0) st.x = 1;
+      if (st.y > 1) st.y = 0;
+    }
+    ctx.fillStyle = `rgba(255, 255, 255, ${st.a})`;
+    ctx.beginPath();
+    ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  if (progress <= 0) return { x: 24, y: h - 24 };
+
+  const padX = 28;
+  const padY = 28;
+  const endX = padX + progress * (w - padX * 2.5);
+  const endY = (h - padY) - Math.pow(progress, 1.35) * (h - padY * 2.4);
+
+  const strokeColor = mode === "crashed" ? "#ef4444" : mode === "cashed" ? "#22c55e" : "#38bdf8";
+  const fillTop = mode === "crashed" ? "rgba(239, 68, 68, 0.28)" : mode === "cashed" ? "rgba(34, 197, 94, 0.26)" : "rgba(124, 58, 237, 0.34)";
+
+  // Area under curve
+  const grad = ctx.createLinearGradient(0, endY, 0, h - padY);
+  grad.addColorStop(0, fillTop);
+  grad.addColorStop(1, "rgba(15, 8, 26, 0)");
+
+  ctx.beginPath();
+  ctx.moveTo(padX, h - padY);
+  ctx.quadraticCurveTo(padX + (endX - padX) * 0.55, h - padY, endX, endY);
+  ctx.lineTo(endX, h - padY);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Glowing curve line
+  ctx.beginPath();
+  ctx.moveTo(padX, h - padY);
+  ctx.quadraticCurveTo(padX + (endX - padX) * 0.55, h - padY, endX, endY);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 3.5;
+  ctx.shadowColor = strokeColor;
+  ctx.shadowBlur = 14;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  return { x: endX, y: endY };
+}
+
 function bindRocketGame() {
   const actionBtn = document.getElementById("rocket-action-btn");
   if (!actionBtn) return;
+
+  renderRocketHistory();
+  setTimeout(() => drawRocketCanvas(0, "idle"), 80);
 
   document.querySelectorAll("[data-quick-bet]").forEach(b => {
     b.addEventListener("click", () => {
@@ -3402,38 +3560,65 @@ function bindRocketGame() {
     });
   });
 
+  document.getElementById("rocket-half-btn")?.addEventListener("click", () => {
+    const inp = document.getElementById("rocket-bet");
+    inp.value = Math.max(1, Math.floor((parseInt(inp.value, 10) || 10) / 2));
+  });
+  document.getElementById("rocket-double-btn")?.addEventListener("click", () => {
+    const inp = document.getElementById("rocket-bet");
+    inp.value = Math.max(1, (parseInt(inp.value, 10) || 10) * 2);
+  });
+
+  const performCashOut = () => {
+    const screen = document.getElementById("rocket-screen");
+    const statusEl = document.getElementById("rocket-status");
+    const log = document.getElementById("rocket-log");
+    const payoutPill = document.getElementById("rocket-payout-pill");
+
+    rocket.flying = false;
+    cancelAnimationFrame(rocket.raf);
+    const payout = rocket.cur === "ud" ? Number((rocket.bet * rocket.mult).toFixed(2)) : Math.floor(rocket.bet * rocket.mult);
+    if (rocket.cur === "ud") state.ud = Number(((state.ud || 0) + payout).toFixed(2));
+    else state.coins += payout;
+    saveState();
+    playWin();
+
+    const prog = Math.min(1, (rocket.mult - 1) / 4.5);
+    drawRocketCanvas(prog, "cashed");
+    screen.classList.remove("flying");
+    screen.classList.add("cashed");
+    statusEl.textContent = `Cashed out at ${rocket.mult.toFixed(2)}x`;
+    if (payoutPill) {
+      payoutPill.style.display = "inline-block";
+      payoutPill.textContent = `+${payout} ${rocket.cur.toUpperCase()}`;
+    }
+    log.textContent = `Won +${payout} ${rocket.cur.toUpperCase()}!`;
+    actionBtn.classList.remove("is-cashout");
+    actionBtn.textContent = t("rocketLaunchBtn");
+    rocket.history.unshift(rocket.mult);
+    renderRocketHistory();
+  };
+
   actionBtn.addEventListener("click", () => {
     const screen = document.getElementById("rocket-screen");
     const multEl = document.getElementById("rocket-mult");
     const statusEl = document.getElementById("rocket-status");
     const craft = document.getElementById("rocket-craft");
     const log = document.getElementById("rocket-log");
+    const payoutPill = document.getElementById("rocket-payout-pill");
 
     if (rocket.flying) {
-      // Cash out
-      rocket.flying = false;
-      cancelAnimationFrame(rocket.raf);
-      const payout = rocket.cur === "ud" ? Number((rocket.bet * rocket.mult).toFixed(2)) : Math.floor(rocket.bet * rocket.mult);
-      if (rocket.cur === "ud") state.ud = Number(((state.ud || 0) + payout).toFixed(2));
-      else state.coins += payout;
-      saveState();
-      playWin();
-      screen.classList.remove("flying");
-      screen.classList.add("cashed");
-      statusEl.textContent = `Cashed out at ${rocket.mult.toFixed(2)}x`;
-      log.textContent = `Won +${payout} ${rocket.cur.toUpperCase()}!`;
-      actionBtn.textContent = "Launch Rocket";
-      rocket.history.unshift(rocket.mult);
-      renderRocketHistory();
+      performCashOut();
       return;
     }
 
     const cur = document.getElementById("rocket-currency").value;
     const bet = Math.max(1, parseInt(document.getElementById("rocket-bet").value, 10) || 1);
+    const autoCash = parseFloat(document.getElementById("rocket-autocash")?.value || "0") || 0;
     const bal = cur === "ud" ? (state.ud || 0) : state.coins;
     if (bal < bet) return toast(`Not enough ${cur.toUpperCase()}.`);
 
-    if (cur === "ud") state.ud -= bet;
+    if (cur === "ud") state.ud = Number((state.ud - bet).toFixed(2));
     else state.coins -= bet;
     saveState();
 
@@ -3444,9 +3629,10 @@ function bindRocketGame() {
     rocket.crashAt = rollCrashPoint();
     screen.classList.remove("crashed", "cashed");
     screen.classList.add("flying");
-    statusEl.textContent = "Flying... Cash out before crash!";
+    statusEl.textContent = autoCash >= 1.1 ? `Flying... Auto cash-out at ${autoCash.toFixed(2)}x` : "Flying... Cash out before crash!";
+    if (payoutPill) payoutPill.style.display = "inline-block";
     log.textContent = "";
-    actionBtn.textContent = "Cash Out";
+    actionBtn.classList.add("is-cashout");
     playFlip();
 
     let last = performance.now();
@@ -3455,18 +3641,38 @@ function bindRocketGame() {
       const dt = (now - last) / 1000;
       last = now;
       rocket.mult += dt * (0.42 + rocket.mult * 0.22);
+
+      if (autoCash >= 1.1 && rocket.mult >= autoCash && rocket.mult < rocket.crashAt) {
+        rocket.mult = autoCash;
+        multEl.textContent = `${rocket.mult.toFixed(2)}x`;
+        performCashOut();
+        return;
+      }
+
       multEl.textContent = `${rocket.mult.toFixed(2)}x`;
-      const prog = Math.min(1, (rocket.mult - 1) / 5);
-      craft.style.transform = `translate3d(${prog * 260}px, -${prog * 180}px, 0) rotate(28deg)`;
+      const liveWin = rocket.cur === "ud" ? (rocket.bet * rocket.mult).toFixed(2) : Math.floor(rocket.bet * rocket.mult);
+      if (payoutPill) payoutPill.textContent = `+${liveWin} ${rocket.cur.toUpperCase()}`;
+      actionBtn.textContent = `Cash Out (+${liveWin} ${rocket.cur.toUpperCase()})`;
+
+      const prog = Math.min(1, (rocket.mult - 1) / 4.5);
+      const pt = drawRocketCanvas(prog, "flying");
+      if (pt && craft) {
+        craft.style.left = `${pt.x - 28}px`;
+        craft.style.bottom = `${(screen.clientHeight || 330) - pt.y - 28}px`;
+        craft.style.transform = `rotate(${Math.min(18, prog * 14)}deg)`;
+      }
 
       if (rocket.mult >= rocket.crashAt) {
         rocket.flying = false;
+        drawRocketCanvas(prog, "crashed");
         screen.classList.remove("flying");
         screen.classList.add("crashed");
         multEl.textContent = `${rocket.crashAt.toFixed(2)}x`;
         statusEl.textContent = "CRASHED!";
+        if (payoutPill) payoutPill.style.display = "none";
         log.textContent = `Lost ${rocket.bet} ${rocket.cur.toUpperCase()}.`;
-        actionBtn.textContent = "Launch Rocket";
+        actionBtn.classList.remove("is-cashout");
+        actionBtn.textContent = t("rocketLaunchBtn");
         playLose();
         rocket.history.unshift(rocket.crashAt);
         renderRocketHistory();
@@ -3481,11 +3687,13 @@ function bindRocketGame() {
 function renderRocketHistory() {
   const el = document.getElementById("rocket-history");
   if (!el) return;
-  el.innerHTML = rocket.history.slice(0, 8).map(v =>
-    `<span class="rocket-chip ${v >= 2 ? "high" : "low"}">${v.toFixed(2)}x</span>`
-  ).join("");
+  el.innerHTML = rocket.history.slice(0, 10).map(v => {
+    const tier = v >= 5 ? "tier-mega" : v >= 2 ? "tier-high" : v >= 1.5 ? "tier-mid" : "tier-low";
+    return `<span class="rocket-chip ${tier}">${v.toFixed(2)}x</span>`;
+  }).join("");
 }
 
+bindAvatarUpload();
 bindCurrencyExchange();
 bindDropGame();
 bindRocketGame();

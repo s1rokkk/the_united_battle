@@ -2,18 +2,36 @@ import { APP_CONFIG } from "./config.js";
 
 let supabase = null;
 
+function sanitizeSupabaseUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s.startsWith("http") ? s : `https://${s}`);
+    return u.origin; // Always strip any accidental path like /rest/v1 or /auth/v1
+  } catch {
+    return "";
+  }
+}
+
 export function getSupabaseConfig() {
   const savedKey = localStorage.getItem("ub_custom_sb_key");
   if (savedKey === "sb_publishable_4-xq3022Ec6hfw1IXFIv0g_C4tBQ4pQ") {
     localStorage.removeItem("ub_custom_sb_key");
   }
-  const url = localStorage.getItem("ub_custom_sb_url") || APP_CONFIG.SUPABASE_URL || "";
-  const key = localStorage.getItem("ub_custom_sb_key") || APP_CONFIG.SUPABASE_ANON_KEY || "";
-  return { url: url.trim(), key: key.trim() };
+  const rawSavedUrl = localStorage.getItem("ub_custom_sb_url");
+  const cleanSavedUrl = sanitizeSupabaseUrl(rawSavedUrl);
+  if (rawSavedUrl && rawSavedUrl !== cleanSavedUrl) {
+    if (cleanSavedUrl) localStorage.setItem("ub_custom_sb_url", cleanSavedUrl);
+    else localStorage.removeItem("ub_custom_sb_url");
+  }
+  const url = cleanSavedUrl || sanitizeSupabaseUrl(APP_CONFIG.SUPABASE_URL) || "";
+  const key = (localStorage.getItem("ub_custom_sb_key") || APP_CONFIG.SUPABASE_ANON_KEY || "").trim();
+  return { url, key };
 }
 
 export function setCustomSupabaseConfig(url, key) {
-  if (url?.trim()) localStorage.setItem("ub_custom_sb_url", url.trim());
+  const cleanUrl = sanitizeSupabaseUrl(url);
+  if (cleanUrl) localStorage.setItem("ub_custom_sb_url", cleanUrl);
   else localStorage.removeItem("ub_custom_sb_url");
   if (key?.trim()) localStorage.setItem("ub_custom_sb_key", key.trim());
   else localStorage.removeItem("ub_custom_sb_key");
