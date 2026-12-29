@@ -2,7 +2,13 @@ import { APP_CONFIG } from "./config.js";
 
 const CACHE_KEY = "ub_yt_cache_v7";
 let serverProxyAvailable = null;
+let ytQuotaExhausted = false;
 const inFlight = new Map();
+
+const PIPED_MIRRORS = [
+  "https://pipedapi.kavin.rocks",
+  "https://pipedapi.adminforge.de"
+];
 
 function loadCache() {
   try {
@@ -26,6 +32,7 @@ export function setCustomYouTubeKey(key) {
   const clean = (key || "").trim();
   if (clean) localStorage.setItem("ub_custom_yt_key", clean);
   else localStorage.removeItem("ub_custom_yt_key");
+  ytQuotaExhausted = false;
 }
 
 export function getThumbnailUrl(videoId) {
@@ -58,6 +65,25 @@ async function checkServerProxy() {
   return serverProxyAvailable;
 }
 
+async function searchViaPiped(qText) {
+  for (const base of PIPED_MIRRORS) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4500);
+      const res = await fetch(`${base}/search?q=${encodeURIComponent(qText)}&filter=videos`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const first = (data?.items || []).find(it => it?.url && /v=([a-zA-Z0-9_-]{11})/.test(it.url));
+      if (first) {
+        const m = first.url.match(/v=([a-zA-Z0-9_-]{11})/);
+        if (m?.[1]) return m[1];
+      }
+    } catch {}
+  }
+  return null;
+}
+
 export async function resolveCardYouTubeId(card, { force = false } = {}) {
   const existing = getCachedVideoId(card);
   if (existing && !force) return existing;
@@ -84,24 +110,35 @@ export async function resolveCardYouTubeId(card, { force = false } = {}) {
       } catch {}
     }
 
-    // 2) Direct YouTube Data API v3 call (GitHub Pages / static hosts)
+    // 2) Direct YouTube Data API v3 call (primary for static hosts like Vercel)
     const apiKey = getEffectiveYouTubeKey();
-    if (!apiKey) return null;
-
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10&maxResults=1&q=${encodeURIComponent(qText)}&key=${apiKey}`;
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const data = await res.json();
-      const videoId = data?.items?.[0]?.id?.videoId || null;
-      if (videoId) {
-        setCachedVideoId(card.id, videoId);
-        card.youtubeId = videoId;
-      }
-      return videoId;
-    } catch {
-      return null;
+    if (apiKey && !ytQuotaExhausted) {
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10&maxResults=1&q=${encodeURIComponent(qText)}&key=${apiKey}`;
+      try {
+        const res = await fetch(url);
+        if (res.status === 403 || res.status === 429) {
+          ytQuotaExhausted = true;
+        } else if (res.ok) {
+          const data = await res.json();
+          const videoId = data?.items?.[0]?.id?.videoId || null;
+          if (videoId) {
+            setCachedVideoId(card.id, videoId);
+            card.youtubeId = videoId;
+            return videoId;
+          }
+        }
+      } catch {}
     }
+
+    // 3) Fallback to public Piped mirrors (no API key / no quota)
+    const pipedId = await searchViaPiped(qText);
+    if (pipedId) {
+      setCachedVideoId(card.id, pipedId);
+      card.youtubeId = pipedId;
+      return pipedId;
+    }
+
+    return null;
   })();
 
   inFlight.set(card.id, task);

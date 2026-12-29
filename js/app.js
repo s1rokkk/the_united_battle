@@ -301,6 +301,7 @@ let state = {
   coins: APP_CONFIG.STARTING_COINS,
   ud: 0,
   collection: [],
+  packInventory: [],
   cardUpgrades: {},
   squad: [null, null, null, null, null],
   wins: 0,
@@ -649,6 +650,8 @@ function saveState() {
   updateHeroStats();
   updateDailyNotificationDot();
   updateQuestsNotificationDot();
+  renderMyPacks();
+  renderProfileSection();
 }
 
 function loadLocalState() {
@@ -659,6 +662,7 @@ function loadLocalState() {
       state = {
         ...state,
         ...parsed,
+        packInventory: Array.isArray(parsed.packInventory) ? parsed.packInventory : [],
         cardUpgrades: parsed.cardUpgrades || {},
         quests: parsed.quests || state.quests
       };
@@ -698,6 +702,50 @@ window.__ubFlagFallback = function(img, code) {
 
 function getRarityLabel(r) {
   return RARITY_META[r]?.label || r;
+}
+
+// ---------------- Stat Number Roll-Up Animation (v21) ----------------
+function animateNumberEl(el, targetVal, { duration = 640, delay = 0 } = {}) {
+  if (!el) return;
+  const finalNum = Number(targetVal);
+  if (!Number.isFinite(finalNum)) {
+    el.textContent = targetVal;
+    return;
+  }
+  el.textContent = "0";
+  el.classList.remove("stat-locked");
+  el.classList.add("stat-counting");
+
+  const startFn = () => {
+    const start = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const val = Math.round(eased * finalNum);
+      el.textContent = String(val);
+      if (p < 1) {
+        requestAnimationFrame(step);
+      } else {
+        el.textContent = String(finalNum);
+        el.classList.remove("stat-counting");
+        el.classList.add("stat-locked");
+      }
+    };
+    requestAnimationFrame(step);
+  };
+
+  if (delay > 0) setTimeout(startFn, delay);
+  else startFn();
+}
+
+function animateCardNumbers(cardEl, card, { duration = 680 } = {}) {
+  if (!cardEl || !card) return;
+  const ovrEl = cardEl.querySelector(".card-ovr");
+  const statEls = cardEl.querySelectorAll(".card-stats .stat-val");
+  animateNumberEl(ovrEl, card.ovr, { duration: duration + 140, delay: 40 });
+  if (statEls[0]) animateNumberEl(statEls[0], card.mel, { duration, delay: 110 });
+  if (statEls[1]) animateNumberEl(statEls[1], card.lyr, { duration, delay: 180 });
+  if (statEls[2]) animateNumberEl(statEls[2], card.ins, { duration, delay: 250 });
 }
 
 // ---------------- Card Renderer ----------------
@@ -820,6 +868,173 @@ function updateHeroStats() {
   document.getElementById("hero-wins").textContent = state.wins;
 }
 
+
+// ---------------- MY PACKS (INVENTORY) & SHOP BUYING (v22) ----------------
+function buyPackToInventory(pack) {
+  ensureMskDailyFreshness();
+  if (pack.isFree) {
+    if (getFreeDropsRemaining() <= 0) {
+      toast("Лимит 50 бесплатных паков на сегодня исчерпан! Сброс в 00:00 МСК.");
+      renderPacks();
+      return;
+    }
+    state.freeDropsUsed = (state.freeDropsUsed || 0) + 1;
+    addDailyQuestProgress("freeDrops", 1);
+  } else {
+    if (pack.currency === "ud") {
+      if ((state.ud || 0) < pack.price) {
+        toast(`Нужно ${pack.price} UD! Обменяйте UC на UD в шторке меню.`);
+        return;
+      }
+      state.ud = Number(((state.ud || 0) - pack.price).toFixed(2));
+    } else {
+      if (state.coins < pack.price) {
+        toast(`Недостаточно ${APP_CONFIG.CURRENCY_NAME}!`);
+        return;
+      }
+      state.coins -= pack.price;
+    }
+    addDailyQuestProgress("paidDrops", 1);
+  }
+
+  if (!Array.isArray(state.packInventory)) state.packInventory = [];
+  state.packInventory.push(pack.id);
+  saveState();
+  playCoin();
+  renderPacks();
+  renderMyPacks();
+  toast(`Пак «${t(pack.i18nKey) || pack.name}» добавлен в «Мои паки»! (Всего: ${state.packInventory.length})`);
+}
+
+function openPackFromInventory(packId) {
+  if (!Array.isArray(state.packInventory)) state.packInventory = [];
+  const idx = state.packInventory.indexOf(packId);
+  if (idx === -1) return;
+  const pack = PACKS.find(p => p.id === packId);
+  if (!pack) return;
+  state.packInventory.splice(idx, 1);
+  saveState();
+  renderMyPacks();
+  openPack(pack, { free: true, labelOverride: t(pack.i18nKey) || pack.name });
+}
+
+function renderMyPacks() {
+  const grid = document.getElementById("mypacks-grid");
+  const badge = document.getElementById("mypacks-count-badge");
+  const inv = Array.isArray(state.packInventory) ? state.packInventory : [];
+
+  if (badge) {
+    badge.textContent = String(inv.length);
+    badge.style.display = inv.length > 0 ? "inline-flex" : "none";
+  }
+  if (!grid) return;
+
+  if (!inv.length) {
+    grid.innerHTML = `
+      <div class="mypacks-empty">
+        <h3 style="margin-bottom:8px;color:#fff">У вас пока нет паков</h3>
+        <p style="margin-bottom:14px">Купите или заберите бесплатный пак в разделе «Магазин» — он появится здесь.</p>
+        <button class="btn btn-gold" id="mypacks-go-shop-btn">Открыть Магазин</button>
+      </div>
+    `;
+    grid.querySelector("#mypacks-go-shop-btn")?.addEventListener("click", () => {
+      document.querySelector('[data-tab="packs"]')?.click();
+    });
+    return;
+  }
+
+  const counts = {};
+  inv.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+
+  const frag = document.createDocumentFragment();
+  Object.entries(counts).forEach(([packId, qty]) => {
+    const pack = PACKS.find(p => p.id === packId);
+    if (!pack) return;
+    const box = document.createElement("div");
+    box.className = `pack-box pack-${pack.id}`;
+    box.style.cursor = "pointer";
+    const btnClass = pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : "btn-primary";
+    box.innerHTML = `
+      <div class="pack-foil">
+        <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
+        <div class="pack-foil-tier">${t(pack.i18nKey)}</div>
+        <div class="pack-foil-bar">В наличии: ×${qty}</div>
+      </div>
+      <h3 class="pack-title">${pack.name} (×${qty})</h3>
+      <div class="pack-odds">${pack.oddsLabel}</div>
+      <button class="btn ${btnClass} pack-buy-btn">Открыть пак</button>
+    `;
+    box.addEventListener("click", () => openPackFromInventory(pack.id));
+    frag.appendChild(box);
+  });
+
+  grid.innerHTML = "";
+  grid.appendChild(frag);
+}
+
+function renderProfileSection() {
+  const uniqueIds = [...new Set(state.collection)];
+  const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
+  const avgOvr = squadCards.length ? Math.round(squadCards.reduce((s, c) => s + c.ovr, 0) / squadCards.length) : 0;
+  const invLen = Array.isArray(state.packInventory) ? state.packInventory.length : 0;
+
+  const uEl = document.getElementById("profile-username");
+  const rEl = document.getElementById("profile-role-sub");
+  if (uEl) uEl.textContent = state.username || "Гость";
+  if (rEl) {
+    rEl.textContent = state.isLoggedIn
+      ? (isSuperAdminName(state.username) ? "Супер-администратор • Облачное сохранение активно" : isAdminUser() ? "Администратор • Облачное сохранение активно" : "Игрок • Прогресс синхронизирован")
+      : "Войдите в аккаунт для сохранения прогресса и мультиплеера.";
+  }
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt("prof-owned", `${uniqueIds.length}/${ALL_CARDS.length}`);
+  setTxt("prof-packs", String(invLen));
+  setTxt("prof-squad-ovr", String(avgOvr));
+  setTxt("prof-wins", String(state.wins || 0));
+}
+
+function renderDropSquadPicker() {
+  const listEl = document.getElementById("drop-squad-list");
+  if (!listEl) return;
+
+  const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
+  if (!squadCards.length) {
+    listEl.innerHTML = `<div style="grid-column:1/-1;font-size:0.82rem;color:var(--muted)">Состав пуст — откройте паки и соберите «Состав», чтобы выбирать песни оттуда (сейчас играют случайные треки).</div>`;
+    return;
+  }
+
+  const maxOvr = Math.max(...squadCards.map(c => c.ovr));
+  const frag = document.createDocumentFragment();
+  squadCards.forEach(card => {
+    const isTop = card.ovr === maxOvr;
+    const isSel = dropGame.track && dropGame.track.id === card.id;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `drop-squad-chip ${isTop ? "is-top-ovr" : ""} ${isSel ? "selected" : ""}`;
+    btn.innerHTML = `
+      ${isTop ? `<span class="drop-squad-top-badge">★ TOP OVR</span>` : ""}
+      <div class="drop-squad-ovr">${card.ovr}</div>
+      <div class="drop-squad-meta">
+        <div class="drop-squad-artist">${card.artist}</div>
+        <div class="drop-squad-song">${card.song}</div>
+      </div>
+    `;
+    btn.addEventListener("click", () => {
+      if (dropGame.running) stopDropGame(false);
+      dropGame.track = card;
+      const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
+      const titleEl = document.getElementById("drop-track-title");
+      if (titleEl) titleEl.textContent = `R${rInfo.num} (${rInfo.name}): ${card.artist} — ${card.song}`;
+      renderDropSquadPicker();
+      toast(`Выбран трек из состава: ${card.artist} — ${card.song} (${card.ovr} OVR)`);
+    });
+    frag.appendChild(btn);
+  });
+
+  listEl.innerHTML = "";
+  listEl.appendChild(frag);
+}
+
 // ---------------- UNITED PACKS STORE ----------------
 function renderPacks() {
   const grid = document.getElementById("packs-grid");
@@ -845,10 +1060,10 @@ function renderPacks() {
       ${pack.isFree ? `<span class="free-limit-pill">MSK Free: ${freeLeft} / ${FREE_DROP_DAILY_LIMIT}</span>` : `<span class="pack-meta-pill">${pack.count} sealed cards</span>`}
       <div class="pack-odds">${pack.oddsLabel}</div>
       <button class="btn ${btnClass} pack-buy-btn" ${pack.isFree && freeLeft <= 0 ? "disabled" : ""}>
-        ${pack.isFree ? (freeLeft > 0 ? `Rip Free (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Daily Limit Reached (00:00 MSK)") : `Open for ${pack.price} ${priceSym}`}
+        ${pack.isFree ? (freeLeft > 0 ? `Забрать в Мои паки (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Daily Limit Reached (00:00 MSK)") : `Купить за ${pack.price} ${priceSym}`}
       </button>
     `;
-    box.querySelector("button").addEventListener("click", () => openPack(pack));
+    box.querySelector("button").addEventListener("click", () => buyPackToInventory(pack));
     frag.appendChild(box);
   });
 
@@ -930,45 +1145,56 @@ function playPackRipSequence(pack, onComplete) {
   const againBtn = document.getElementById("pack-again-btn");
 
   title.textContent = t(pack.i18nKey) || pack.name;
-  subtitle.textContent = t("flipHint");
+  subtitle.textContent = "Нажмите на пак или кнопку ниже, чтобы открыть его";
   revealAllBtn.style.display = "none";
   againBtn.style.display = "none";
+  doneBtn.style.display = "none";
   doneBtn.disabled = true;
 
   row.innerHTML = `
-    <div class="rip-stage pack-${pack.id}">
-      <div class="rip-flash"></div>
-      <div class="rip-pack" role="button" tabindex="0" aria-label="Rip pack">
-        <div class="rip-half rip-top">
-          <div class="rip-crimp-top"></div>
-          <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
-        </div>
-        <div class="rip-seam"></div>
-        <div class="rip-half rip-bottom">
-          <div class="pack-foil-tier">${t(pack.i18nKey)}</div>
-          <div class="pack-foil-bar">${t("cardsInside")(pack.count)}</div>
-          <div class="rip-crimp-bottom"></div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:14px">
+      <div class="rip-stage pack-${pack.id}">
+        <div class="rip-flash"></div>
+        <div class="rip-pack" role="button" tabindex="0" aria-label="Открыть пак">
+          <div class="rip-half rip-top">
+            <div class="rip-crimp-top"></div>
+            <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
+          </div>
+          <div class="rip-seam"></div>
+          <div class="rip-half rip-bottom">
+            <div class="pack-foil-tier">${t(pack.i18nKey)}</div>
+            <div class="pack-foil-bar">${t("cardsInside")(pack.count)}</div>
+            <div class="rip-crimp-bottom"></div>
+          </div>
         </div>
       </div>
+      <div class="rip-tap-hint">Нажмите на пак, чтобы открыть</div>
+      <button type="button" class="btn btn-gold" id="rip-open-now-btn" style="padding:11px 28px;font-size:0.95rem">Открыть пак</button>
     </div>
   `;
 
   stage.classList.add("open");
   const ripEl = row.querySelector(".rip-pack");
   const flashEl = row.querySelector(".rip-flash");
+  const openNowBtn = row.querySelector("#rip-open-now-btn");
   let ripped = false;
 
   const doRip = () => {
     if (ripped) return;
     ripped = true;
+    if (openNowBtn) openNowBtn.disabled = true;
     playFlip();
     ripEl.classList.add("ripping");
     flashEl.classList.add("active");
-    setTimeout(() => onComplete(), 650);
+    setTimeout(() => {
+      doneBtn.style.display = "inline-block";
+      onComplete();
+    }, 650);
   };
 
   ripEl.addEventListener("click", doRip);
-  setTimeout(doRip, 950);
+  openNowBtn?.addEventListener("click", doRip);
+  ripEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") doRip(); });
 }
 
 function openFlipStage(pack, pulledItems, { free = false, labelOverride = null } = {}) {
@@ -1014,7 +1240,7 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
           }
         } else {
           againBtn.style.display = "inline-block";
-          againBtn.textContent = `Открыть ещё (${pack.price} ${APP_CONFIG.CURRENCY_SYMBOL})`;
+          againBtn.textContent = `Открыть ещё (${pack.price} ${pack.currency === "ud" ? "UD" : APP_CONFIG.CURRENCY_SYMBOL})`;
         }
       }
     }
@@ -1056,6 +1282,10 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
       wrap.classList.add("flipped");
       playFlip();
       flippedCount++;
+      const frontCardEl = front.querySelector(".tusc-card");
+      if (frontCardEl) {
+        setTimeout(() => animateCardNumbers(frontCardEl, effCard, { duration: 720 }), 170);
+      }
       if ((card.rarity === "legendary" || effCard.rarity === "ultra_legendary") && !skipWalkout) {
         setTimeout(() => triggerWalkout(effCard, {
           title: effCard.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ! 🌈" : "🌟 ЛЕГЕНДАРНЫЙ ПАК! 🌟",
@@ -1106,7 +1336,9 @@ function triggerWalkout(card, { title = "🌟 ЛЕГЕНДАРНАЯ КАРТА 
   overlay.classList.toggle("ultra-mode", Boolean(ultra));
   titleEl.textContent = title;
   slot.innerHTML = "";
-  slot.appendChild(createCardElement(card, { applyUpgrade: false, onClick: () => {} }));
+  const walkCardEl = createCardElement(card, { applyUpgrade: false, onClick: () => {} });
+  slot.appendChild(walkCardEl);
+  animateCardNumbers(walkCardEl, card, { duration: 920 });
   sub.textContent = `${card.country} • TUSC #${card.season} • ${card.artist} — ${card.song} (${card.ovr} OVR)`;
   overlay.classList.add("active");
 
@@ -1789,6 +2021,10 @@ async function openCardDetailModal(baseCard) {
   const card = getEffectiveCard(baseCard);
 
   document.getElementById("detail-title").textContent = `${card.artist} — ${card.song}`;
+  animateNumberEl(document.getElementById("detail-stat-ovr"), card.ovr, { duration: 760, delay: 40 });
+  animateNumberEl(document.getElementById("detail-stat-mel"), card.mel, { duration: 640, delay: 110 });
+  animateNumberEl(document.getElementById("detail-stat-lyr"), card.lyr, { duration: 640, delay: 180 });
+  animateNumberEl(document.getElementById("detail-stat-ins"), card.ins, { duration: 640, delay: 250 });
   document.getElementById("detail-sub").textContent =
     `${card.country} • TUSC #${card.season} • ${card.status} • ${RARITY_META[card.rarity].icon} ${getRarityLabel(card.rarity)} (${card.ovr} OVR • М:${card.mel} Т:${card.lyr} И:${card.ins})`;
 
@@ -2432,6 +2668,29 @@ async function handleCloudUserSignedIn(user) {
 
 // ---------------- Navigation & Boot ----------------
 function bindNavigation() {
+  const drawerBtn = document.getElementById("drawer-toggle-btn");
+  const drawerEl = document.getElementById("topbar-drawer");
+  if (drawerBtn && drawerEl) {
+    drawerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = drawerEl.classList.toggle("open");
+      drawerBtn.classList.toggle("open", isOpen);
+      drawerBtn.setAttribute("aria-expanded", String(isOpen));
+    });
+  }
+
+  document.querySelectorAll("[data-jump-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.jumpTab;
+      document.querySelector(`.nav-btn[data-tab="${target}"]`)?.click();
+    });
+  });
+
+  document.getElementById("prof-auth-btn")?.addEventListener("click", () => {
+    document.getElementById("auth-modal")?.classList.add("open");
+    renderAuthModalState();
+  });
+
   document.querySelectorAll(".nav-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       if (btn.dataset.tab === "admin" && !isAdminUser()) return;
@@ -2440,7 +2699,12 @@ function bindNavigation() {
       btn.classList.add("active");
       document.getElementById(`sec-${btn.dataset.tab}`).classList.add("active");
       if (btn.dataset.tab !== "battle" && dropGame.running) stopDropGame(false);
+      document.getElementById("topbar-drawer")?.classList.remove("open");
+      document.getElementById("drawer-toggle-btn")?.classList.remove("open");
+      if (btn.dataset.tab === "mypacks") renderMyPacks();
+      if (btn.dataset.tab === "profile") renderProfileSection();
       if (btn.dataset.tab === "packs") renderPacks();
+      if (btn.dataset.tab === "battle") renderDropSquadPicker();
       if (btn.dataset.tab === "quests") renderQuests();
       if (btn.dataset.tab === "collection") renderCollection();
       if (btn.dataset.tab === "squad") renderSquad();
@@ -2597,6 +2861,8 @@ function bindLanguagePicker() {
   updateHeroStats();
   updateDailyNotificationDot();
   updateQuestsNotificationDot();
+  renderMyPacks();
+  renderProfileSection();
 
   const user = await getCurrentUser();
   if (user) await handleCloudUserSignedIn(user);
@@ -2658,19 +2924,29 @@ function bindCurrencyExchange() {
 }
 
 // ============================================================
-// GAME 1: 12 POINTS DROP (RHYTHM JURY WITH AUTO-PLAY / AUTO-STOP VIDEO)
+// GAME 1: 12 POINTS DROP (3-ROUND RHYTHM SHOW WITH AUTO-PLAY / AUTO-STOP)
 // ============================================================
+const DROP_ROUNDS = [
+  { num: 1, name: "Semi-Final",  duration: 15, speed: 112, spawnMs: 700, mult: 1.0  },
+  { num: 2, name: "Jury Show",   duration: 15, speed: 132, spawnMs: 610, mult: 1.25 },
+  { num: 3, name: "Grand Final", duration: 15, speed: 154, spawnMs: 520, mult: 1.5  }
+];
+
 let dropGame = {
   running: false,
-  score: 0,
-  hits: 0,
-  misses: 0,
+  roundIndex: 0,
+  totalScore: 0,
+  roundScore: 0,
+  totalHits: 0,
+  totalMisses: 0,
   combo: 0,
   hype: 50,
-  timeLeft: 20,
+  timeLeft: 15,
   notes: [],
+  history: [],
   timer: null,
   spawnTimer: null,
+  intermissionTimer: null,
   track: null
 };
 
@@ -2678,35 +2954,46 @@ let mmSession = null;
 let activeRoom = null;
 let botTimer = null;
 let rivalScore = 0;
+let rivalRoundScore = 0;
 let rivalName = "";
 let isMatchMode = false;
 
 function pickDropTrack() {
+  const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
   const owned = [...new Set(state.collection)].map(id => CARD_MAP.get(id)).filter(Boolean);
-  const pool = owned.length ? owned : ALL_CARDS;
+  const pool = squadCards.length ? squadCards : (owned.length ? owned : ALL_CARDS);
   dropGame.track = pool[Math.floor(Math.random() * pool.length)];
   const titleEl = document.getElementById("drop-track-title");
   if (titleEl && dropGame.track) {
-    titleEl.textContent = `${dropGame.track.artist} — ${dropGame.track.song}`;
+    const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
+    titleEl.textContent = `R${rInfo.num} (${rInfo.name}): ${dropGame.track.artist} — ${dropGame.track.song}`;
   }
 }
 
 function stopDropVideo() {
   const ytWrap = document.getElementById("drop-yt-wrap");
   if (ytWrap) {
-    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Click "Start Performance" or "Find Match (20s)" to play</div>`;
+    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Click "Start Performance" or "Find Match (20s)" to play 3 rounds</div>`;
   }
 }
 
-function stopDropGame(showResults = true) {
+function renderDropRoundHistory(targetId = "drop-round-history") {
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  el.innerHTML = dropGame.history.map(h => {
+    const vsTxt = isMatchMode ? ` vs ${h.rivalPts}` : "";
+    return `<span class="round-chip">R${h.round} (${h.name}): ${h.pts}${vsTxt}</span>`;
+  }).join("");
+}
+
+function finishDropMatch() {
   dropGame.running = false;
   clearInterval(dropGame.spawnTimer);
   clearInterval(botTimer);
+  clearTimeout(dropGame.intermissionTimer);
   cancelAnimationFrame(dropGame.timer);
   dropGame.notes.forEach(n => n.el?.remove());
   dropGame.notes = [];
-
-  // Auto-stop clip when round finishes
   stopDropVideo();
 
   if (activeRoom) {
@@ -2714,25 +3001,23 @@ function stopDropGame(showResults = true) {
     activeRoom = null;
   }
 
-  if (!showResults) return;
-
-  let rewardUc = Math.max(20, Math.round(dropGame.score * 0.45));
-  let badge = "PERFORMANCE COMPLETE";
-  let title = dropGame.track ? `${dropGame.track.artist} — ${dropGame.track.song}` : "Stage Results";
+  let rewardUc = Math.max(30, Math.round(dropGame.totalScore * 0.35));
+  let badge = "ALL 3 ROUNDS COMPLETE";
+  let title = "Grand Final Results";
 
   if (isMatchMode) {
-    if (dropGame.score > rivalScore) {
-      rewardUc += 80;
+    if (dropGame.totalScore > rivalScore) {
+      rewardUc += 100;
       state.wins++;
-      badge = "VICTORY (+80 UC BONUS)";
+      badge = "VICTORY (+100 UC BONUS)";
       playWin();
-    } else if (dropGame.score < rivalScore) {
+    } else if (dropGame.totalScore < rivalScore) {
       state.losses++;
       badge = "DEFEAT";
       playLose();
     } else {
-      rewardUc += 30;
-      badge = "DRAW (+30 UC)";
+      rewardUc += 40;
+      badge = "DRAW (+40 UC)";
       playCoin();
     }
   } else {
@@ -2746,9 +3031,10 @@ function stopDropGame(showResults = true) {
   if (card) {
     document.getElementById("drop-res-badge").textContent = badge;
     document.getElementById("drop-res-title").textContent = title;
-    document.getElementById("drop-res-score").textContent = dropGame.score;
-    document.getElementById("drop-res-hits").textContent = `${dropGame.hits} / ${dropGame.misses}`;
+    document.getElementById("drop-res-score").textContent = dropGame.totalScore;
+    document.getElementById("drop-res-hits").textContent = `${dropGame.totalHits} / ${dropGame.totalMisses}`;
     document.getElementById("drop-res-reward").textContent = `+${rewardUc} UC`;
+    renderDropRoundHistory("drop-res-rounds");
     const rivalBox = document.getElementById("drop-res-rival-box");
     if (isMatchMode && rivalBox) {
       rivalBox.style.display = "block";
@@ -2760,30 +3046,83 @@ function stopDropGame(showResults = true) {
     card.style.display = "block";
   }
 
-  document.getElementById("drop-feedback").textContent = `Finished! Score ${dropGame.score} -> +${rewardUc} UC`;
+  document.getElementById("drop-feedback").textContent = `Match over! Total: ${dropGame.totalScore} pts -> +${rewardUc} UC`;
 }
 
-async function startDropGame() {
-  if (dropGame.running) stopDropGame(false);
+function stopDropGame(showResults = true) {
+  dropGame.running = false;
+  clearInterval(dropGame.spawnTimer);
+  clearInterval(botTimer);
+  clearTimeout(dropGame.intermissionTimer);
+  cancelAnimationFrame(dropGame.timer);
+  dropGame.notes.forEach(n => n.el?.remove());
+  dropGame.notes = [];
+  stopDropVideo();
+
+  if (activeRoom) {
+    activeRoom.leave?.().catch(() => {});
+    activeRoom = null;
+  }
+
+  if (showResults) finishDropMatch();
+}
+
+function finishDropRound() {
+  dropGame.running = false;
+  clearInterval(dropGame.spawnTimer);
+  cancelAnimationFrame(dropGame.timer);
+  dropGame.notes.forEach(n => n.el?.remove());
+  dropGame.notes = [];
+
+  const rInfo = DROP_ROUNDS[dropGame.roundIndex];
+  dropGame.history.push({
+    round: rInfo.num,
+    name: rInfo.name,
+    pts: dropGame.roundScore,
+    rivalPts: rivalRoundScore
+  });
+  renderDropRoundHistory("drop-round-history");
+
+  // Stop current clip at the end of the round
+  const ytWrap = document.getElementById("drop-yt-wrap");
+
+  if (dropGame.roundIndex + 1 >= DROP_ROUNDS.length) {
+    finishDropMatch();
+    return;
+  }
+
+  // Intermission before next round
+  const nextInfo = DROP_ROUNDS[dropGame.roundIndex + 1];
+  playCoin();
+  if (ytWrap) {
+    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Round ${rInfo.num} done (+${dropGame.roundScore} pts)!<br>Next: Round ${nextInfo.num} — ${nextInfo.name} (x${nextInfo.mult} pts)...</div>`;
+  }
+  document.getElementById("drop-feedback").textContent = `Round ${rInfo.num} finished! Starting Round ${nextInfo.num} (${nextInfo.name}) in 3s...`;
+
+  dropGame.intermissionTimer = setTimeout(() => {
+    dropGame.roundIndex++;
+    pickDropTrack();
+    startDropRound();
+  }, 3000);
+}
+
+async function startDropRound() {
+  const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
   if (!dropGame.track) pickDropTrack();
 
-  const resCard = document.getElementById("drop-results-card");
-  if (resCard) resCard.style.display = "none";
-
   dropGame.running = true;
-  dropGame.score = 0;
-  dropGame.hits = 0;
-  dropGame.misses = 0;
-  dropGame.combo = 0;
-  dropGame.hype = 50;
-  dropGame.timeLeft = 20;
+  dropGame.roundScore = 0;
+  rivalRoundScore = 0;
+  dropGame.timeLeft = rInfo.duration;
   dropGame.notes = [];
 
   const layer = document.getElementById("drop-notes-layer");
   if (layer) layer.innerHTML = "";
-  document.getElementById("drop-feedback").textContent = "Tap 1 / 2 / 3 when notes enter the gold line!";
+  const roundEl = document.getElementById("drop-round");
+  if (roundEl) roundEl.textContent = `${rInfo.num} / ${DROP_ROUNDS.length}`;
+  document.getElementById("drop-feedback").textContent = `Round ${rInfo.num}: ${rInfo.name} (x${rInfo.mult} pts) — tap 1 / 2 / 3!`;
 
-  // Auto-start clip for the performance
+  // Auto-start clip for this round
   const ytWrap = document.getElementById("drop-yt-wrap");
   if (dropGame.track && ytWrap) {
     ytWrap.innerHTML = `<div class="drop-yt-placeholder">Loading clip: ${dropGame.track.artist} — ${dropGame.track.song}...</div>`;
@@ -2808,7 +3147,7 @@ async function startDropGame() {
     el.textContent = labels[cat];
     layer.appendChild(el);
     dropGame.notes.push({ cat, y: -26, el, hit: false });
-  }, 680);
+  }, rInfo.spawnMs);
 
   let last = performance.now();
   const tick = (now) => {
@@ -2819,11 +3158,11 @@ async function startDropGame() {
 
     for (let i = dropGame.notes.length - 1; i >= 0; i--) {
       const n = dropGame.notes[i];
-      n.y += dt * 118;
+      n.y += dt * rInfo.speed;
       n.el.style.transform = `translateY(${n.y}px)`;
       if (n.y > 215) {
         if (!n.hit) {
-          dropGame.misses++;
+          dropGame.totalMisses++;
           dropGame.combo = 0;
           dropGame.hype = Math.max(0, dropGame.hype - 8);
         }
@@ -2832,13 +3171,13 @@ async function startDropGame() {
       }
     }
 
-    document.getElementById("drop-score").textContent = dropGame.score;
+    document.getElementById("drop-score").textContent = dropGame.totalScore;
     document.getElementById("drop-combo").textContent = `x${1 + Math.floor(dropGame.combo / 4)}`;
     document.getElementById("drop-time").textContent = `${dropGame.timeLeft.toFixed(1)}s`;
     document.getElementById("drop-hype-bar").style.width = `${dropGame.hype}%`;
 
     if (dropGame.timeLeft <= 0) {
-      stopDropGame(true);
+      finishDropRound();
     } else {
       dropGame.timer = requestAnimationFrame(tick);
     }
@@ -2846,28 +3185,51 @@ async function startDropGame() {
   dropGame.timer = requestAnimationFrame(tick);
 }
 
+function startDropGame() {
+  if (dropGame.running || dropGame.intermissionTimer) stopDropGame(false);
+  const resCard = document.getElementById("drop-results-card");
+  if (resCard) resCard.style.display = "none";
+
+  dropGame.roundIndex = 0;
+  dropGame.totalScore = 0;
+  dropGame.roundScore = 0;
+  dropGame.totalHits = 0;
+  dropGame.totalMisses = 0;
+  dropGame.combo = 0;
+  dropGame.hype = 50;
+  dropGame.history = [];
+  renderDropRoundHistory("drop-round-history");
+
+  if (!dropGame.track) pickDropTrack();
+  renderDropSquadPicker();
+  startDropRound();
+}
+
 function handleDropHit(cat) {
   if (!dropGame.running) return;
   const idx = dropGame.notes.findIndex(n => !n.hit && n.cat === cat && n.y >= 122 && n.y <= 198);
   const fb = document.getElementById("drop-feedback");
+  const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
+
   if (idx !== -1) {
     const n = dropGame.notes[idx];
     n.hit = true;
     n.el.remove();
     dropGame.notes.splice(idx, 1);
-    dropGame.hits++;
+    dropGame.totalHits++;
     dropGame.combo++;
-    const mult = 1 + Math.floor(dropGame.combo / 4);
-    const pts = 12 * mult;
-    dropGame.score += pts;
+    const comboMult = 1 + Math.floor(dropGame.combo / 4);
+    const pts = Math.round(12 * comboMult * rInfo.mult);
+    dropGame.roundScore += pts;
+    dropGame.totalScore += pts;
     dropGame.hype = Math.min(100, dropGame.hype + 7);
     playCoin();
-    activeRoom?.sendHit?.({ pts, cat, combo: mult });
+    activeRoom?.sendHit?.({ pts, cat, combo: comboMult });
     fb.textContent = isMatchMode
-      ? `12 POINTS! You: ${dropGame.score} | ${rivalName}: ${rivalScore}`
-      : `12 POINTS! +${pts} (Combo x${mult})`;
+      ? `12 POINTS! You: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`
+      : `12 POINTS! +${pts} (R${rInfo.num} • Combo x${comboMult})`;
   } else {
-    dropGame.misses++;
+    dropGame.totalMisses++;
     dropGame.combo = 0;
     dropGame.hype = Math.max(0, dropGame.hype - 5);
     playLose();
@@ -2876,37 +3238,49 @@ function handleDropHit(cat) {
 }
 
 async function prefetchAllVideos() {
-  const key = getEffectiveYouTubeKey();
-  if (!key) return toast("Set YouTube API key first.");
   const targets = ALL_CARDS.filter(c => !c.needsSync && !getCachedVideoId(c));
-  if (!targets.length) return toast("All videos are already cached.");
-  toast(`Loading videos for ${targets.length} cards...`);
+  if (!targets.length) return toast("All videos are already cached!");
+  const btn = document.getElementById("adm-yt-all-btn");
+  const wrap = document.getElementById("adm-yt-progress-wrap");
+  const txt = document.getElementById("adm-yt-progress-text");
+  const bar = document.getElementById("adm-yt-progress-bar");
+  if (btn) btn.disabled = true;
+  if (wrap) wrap.style.display = "block";
+
   let loaded = 0;
+  let processed = 0;
   const CONCURRENCY = 4;
   for (let i = 0; i < targets.length; i += CONCURRENCY) {
     const chunk = targets.slice(i, i + CONCURRENCY);
     const res = await Promise.all(chunk.map(c => resolveCardYouTubeId(c)));
     loaded += res.filter(Boolean).length;
+    processed += chunk.length;
+    const pct = Math.round((processed / targets.length) * 100);
+    if (txt) txt.textContent = `Loading clips: ${processed} / ${targets.length} (found: ${loaded})`;
+    if (bar) bar.style.width = `${pct}%`;
   }
+
+  if (btn) btn.disabled = false;
   saveAdminCardsLocal();
   renderCollection();
-  toast(`Cached ${loaded} / ${targets.length} videos.`);
+  toast(`Cached ${loaded} / ${targets.length} videos! Click "Export cards.json" to save for all players.`);
 }
 
 function startBotRival() {
   clearInterval(botTimer);
   rivalScore = 0;
+  rivalRoundScore = 0;
   rivalName = "Stage Bot";
   isMatchMode = true;
   botTimer = setInterval(() => {
-    if (!dropGame.running) {
-      clearInterval(botTimer);
-      return;
-    }
+    if (!dropGame.running) return;
     if (Math.random() < 0.72) {
-      rivalScore += 12;
+      const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
+      const pts = Math.round(12 * rInfo.mult);
+      rivalScore += pts;
+      rivalRoundScore += pts;
       const fb = document.getElementById("drop-feedback");
-      if (fb) fb.textContent = `You: ${dropGame.score} | ${rivalName}: ${rivalScore}`;
+      if (fb) fb.textContent = `You: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`;
     }
   }, 1350);
 }
@@ -2938,15 +3312,18 @@ function bindDropGame() {
         mmSession = null;
         mmBtn.disabled = false;
         cancelBtn.style.display = "none";
-        statusEl.textContent = `Matched vs ${opponentName}!`;
+        statusEl.textContent = `Matched vs ${opponentName}! (3 Rounds)`;
         isMatchMode = true;
         rivalName = opponentName;
         rivalScore = 0;
+        rivalRoundScore = 0;
         activeRoom = await joinMatchRoom(roomId, {
           onHit: (p) => {
-            rivalScore += p?.pts || 12;
+            const pts = p?.pts || 12;
+            rivalScore += pts;
+            rivalRoundScore += pts;
             const fb = document.getElementById("drop-feedback");
-            if (fb) fb.textContent = `You: ${dropGame.score} | ${opponentName}: ${rivalScore}`;
+            if (fb) fb.textContent = `You: ${dropGame.totalScore} | ${opponentName}: ${rivalScore}`;
           }
         });
         startDropGame();
@@ -2955,7 +3332,7 @@ function bindDropGame() {
         mmSession = null;
         mmBtn.disabled = false;
         cancelBtn.style.display = "none";
-        statusEl.textContent = "No player found in 20s — playing against Stage Bot.";
+        statusEl.textContent = "No player found in 20s — playing 3 rounds vs Stage Bot.";
         startBotRival();
         startDropGame();
       }
@@ -2973,13 +3350,14 @@ function bindDropGame() {
   document.getElementById("drop-start-btn")?.addEventListener("click", () => {
     clearInterval(botTimer);
     rivalScore = 0;
+    rivalRoundScore = 0;
     rivalName = "";
     isMatchMode = false;
     startDropGame();
   });
 
   document.getElementById("drop-play-again-btn")?.addEventListener("click", () => {
-    pickDropTrack();
+    if (isMatchMode && rivalName === "Stage Bot") startBotRival();
     startDropGame();
   });
 

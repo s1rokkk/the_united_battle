@@ -1,5 +1,5 @@
 // ============================================================
-// UNITED BATTLE v20.11 — CONFIGURATION
+// UNITED BATTLE v21 — RELEASE — CONFIGURATION
 // ============================================================
 
 const EXTERNAL_OVERRIDE = (typeof window !== "undefined" && window.UNITEDBATTLE_CONFIG) || {};

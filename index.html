@@ -11,66 +11,116 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <img src="./assets/logo.png" alt="the united" class="brand-logo" />
-      <span class="brand-battle">BATTLE</span>
-    </div>
-
-    <nav class="nav-tabs">
-      <button class="nav-btn active" data-tab="packs" data-i18n="navPacks">Packs</button>
-      <button class="nav-btn" data-tab="quests"><span data-i18n="navQuests">Quests</span><span id="quests-notif" class="notif-dot"></span></button>
-      <button class="nav-btn" data-tab="collection" data-i18n="navCollection">Collection</button>
-      <button class="nav-btn" data-tab="squad" data-i18n="navSquad">Squad</button>
-      <button class="nav-btn" data-tab="battle" data-i18n="navMiniGame">Mini-Game</button>
-      <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none" data-i18n="navAdmin">Admin</button>
-    </nav>
-
-    <div class="topbar-right">
-      <div class="lang-picker" id="lang-picker">
-        <button class="lang-btn" id="lang-toggle" type="button" aria-expanded="false">
-          <img id="lang-current-flag" class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/GB.svg" alt="EN" />
-          <span id="lang-current-label">English</span>
-        </button>
-        <div class="lang-menu" id="lang-menu">
-          <button class="lang-option" data-lang="en">
-            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/GB.svg" alt="EN" />
-            <span>English</span>
-          </button>
-          <button class="lang-option" data-lang="ru">
-            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/RU.svg" alt="RU" />
-            <span>Русский</span>
-          </button>
-          <button class="lang-option" data-lang="uk">
-            <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/UA.svg" alt="UA" />
-            <span>Українська</span>
-          </button>
-        </div>
+    <div class="topbar-main">
+      <div class="brand">
+        <img src="./assets/logo.png" alt="the united" class="brand-logo" />
+        <span class="brand-battle">BATTLE</span>
       </div>
 
-      <div class="currency-bar">
+      <nav class="nav-tabs">
+        <button class="nav-btn active" data-tab="mypacks">
+          <span data-i18n="navMyPacks">Мои паки</span>
+          <span id="mypacks-count-badge" class="nav-count-badge" style="display:none">0</span>
+        </button>
+        <button class="nav-btn" data-tab="packs" data-i18n="navShop">Магазин</button>
+        <button class="nav-btn" data-tab="battle" data-i18n="navMiniGame">Мини-игры</button>
+        <button class="nav-btn" data-tab="profile" data-i18n="navProfile">Мой профиль</button>
+      </nav>
+
+      <div class="topbar-quick">
         <div class="currency-pill uc-pill" title="United Coins">
           <img src="./assets/coin-uc.svg" alt="UC" class="cur-icon-uc" />
           <span id="coin-amount">600 UC</span>
         </div>
+        <button class="drawer-chevron-btn" id="drawer-toggle-btn" type="button" aria-expanded="false" title="Меню и настройки">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          <span id="drawer-notif-dot" class="notif-dot"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Collapsible Chevron Drawer -->
+    <div class="topbar-drawer" id="topbar-drawer">
+      <div class="drawer-row">
+        <button class="nav-btn" data-tab="collection" data-i18n="navCollection">Коллекция</button>
+        <button class="nav-btn" data-tab="squad" data-i18n="navSquad">Состав</button>
+        <button class="nav-btn" data-tab="quests"><span data-i18n="navQuests">Задания</span><span id="quests-notif" class="notif-dot"></span></button>
+        <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none" data-i18n="navAdmin">Админ</button>
+      </div>
+      <div class="drawer-row">
         <div class="currency-pill ud-pill" title="United Dollars (1 UD = 100 UC)">
           <img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" />
           <span id="ud-amount">0 UD</span>
         </div>
-        <button class="btn btn-sm" id="exchange-btn" type="button" title="Exchange UC / UD">Swap</button>
+        <button class="btn btn-sm" id="exchange-btn" type="button" title="Exchange UC / UD">Обмен UC/UD</button>
+        <button class="btn btn-sm" id="daily-btn" type="button">
+          <span data-i18n="dailyBtn">Подарки</span>
+          <span id="daily-notif" class="notif-dot"></span>
+        </button>
+        <button class="btn btn-sm" id="mute-btn" type="button">SFX ON</button>
+        <button class="btn btn-sm" id="settings-btn" type="button" style="display:none">API</button>
+        <div class="lang-picker" id="lang-picker">
+          <button class="lang-btn" id="lang-toggle" type="button" aria-expanded="false">
+            <img id="lang-current-flag" class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/GB.svg" alt="EN" />
+            <span id="lang-current-label">English</span>
+          </button>
+          <div class="lang-menu" id="lang-menu">
+            <button class="lang-option" data-lang="en">
+              <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/GB.svg" alt="EN" />
+              <span>English</span>
+            </button>
+            <button class="lang-option" data-lang="ru">
+              <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/RU.svg" alt="RU" />
+              <span>Русский</span>
+            </button>
+            <button class="lang-option" data-lang="uk">
+              <img class="lang-flag" src="https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/UA.svg" alt="UA" />
+              <span>Українська</span>
+            </button>
+          </div>
+        </div>
+        <button class="btn btn-sm btn-primary" id="user-btn" type="button" data-i18n="signIn">Войти</button>
       </div>
-      <button class="btn" id="daily-btn" type="button">
-        <span data-i18n="dailyBtn">Daily</span>
-        <span id="daily-notif" class="notif-dot"></span>
-      </button>
-      <button class="btn" id="mute-btn" type="button">SFX ON</button>
-      <button class="btn" id="settings-btn" type="button" style="display:none">API</button>
-      <button class="btn btn-primary" id="user-btn" type="button" data-i18n="signIn">Sign In</button>
     </div>
   </header>
 
   <main class="container">
     <!-- PACK SHOP -->
-    <section id="sec-packs" class="section active">
+    <!-- MY PACKS (INVENTORY) -->
+    <section id="sec-mypacks" class="section active">
+      <div class="section-header">
+        <div>
+          <h1 data-i18n="myPacksTitle">Мои паки</h1>
+          <p data-i18n="myPacksSub">Купленные паки хранятся здесь. Нажмите на любой пак, чтобы открыть его.</p>
+        </div>
+        <button class="btn btn-gold" data-jump-tab="packs">Перейти в Магазин</button>
+      </div>
+      <div id="mypacks-grid" class="packs-grid"></div>
+    </section>
+
+    <!-- MY PROFILE -->
+    <section id="sec-profile" class="section">
+      <div class="hero-panel">
+        <img src="./assets/logo.png" alt="the united" class="hero-logo" />
+        <h1 id="profile-username">Гость</h1>
+        <p id="profile-role-sub" style="margin-bottom:14px">Войдите в аккаунт для сохранения прогресса в облаке.</p>
+        <div class="hero-stats" style="margin-bottom:18px">
+          <div class="hero-stat"><span>Коллекция</span><strong id="prof-owned">0/213</strong></div>
+          <div class="hero-stat"><span>Мои паки</span><strong id="prof-packs">0</strong></div>
+          <div class="hero-stat"><span>Рейтинг состава</span><strong id="prof-squad-ovr">0</strong></div>
+          <div class="hero-stat"><span>Победы</span><strong id="prof-wins">0</strong></div>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+          <button class="btn btn-primary" id="prof-auth-btn">Аккаунт / Вход</button>
+          <button class="btn" data-jump-tab="squad">Мой состав</button>
+          <button class="btn" data-jump-tab="collection">Коллекция</button>
+          <button class="btn" data-jump-tab="quests">Задания</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PACK SHOP -->
+    <section id="sec-packs" class="section">
       <div class="hero-panel">
         <img src="./assets/logo.png" alt="the united" class="hero-logo" />
         <div class="hero-edition">BATTLE EDITION • S1–S8</div>
@@ -188,10 +238,18 @@
             <p id="drop-track-sub" style="color:var(--muted);font-size:0.88rem">Hit Melody (1), Lyrics (2), or Staging (3) as the beat crosses the target zone.</p>
           </div>
           <div class="drop-stats-pills">
+            <span class="summary-pill-inline">Round: <strong id="drop-round">1 / 3</strong></span>
             <span class="summary-pill-inline">Score: <strong id="drop-score">0</strong></span>
             <span class="summary-pill-inline">Combo: <strong id="drop-combo">x1</strong></span>
-            <span class="summary-pill-inline">Time: <strong id="drop-time">20.0s</strong></span>
+            <span class="summary-pill-inline">Time: <strong id="drop-time">15.0s</strong></span>
           </div>
+        </div>
+
+        <div id="drop-squad-picker" class="drop-squad-picker">
+          <div class="drop-squad-picker-head">
+            <span>Выбор песни из вашего состава (подсвечен наивысший OVR):</span>
+          </div>
+          <div id="drop-squad-list" class="drop-squad-list"></div>
         </div>
 
         <div class="drop-stage-grid">
@@ -224,13 +282,15 @@
               <button class="btn drop-hit-btn hit-lyr" data-hit-cat="lyr">2 • Lyrics</button>
               <button class="btn drop-hit-btn hit-ins" data-hit-cat="ins">3 • Staging</button>
             </div>
-            <div id="drop-feedback" class="battle-log">Ready for the drop.</div>
+            <div id="drop-feedback" class="battle-log">Ready for Round 1 (3 rounds total).</div>
+            <div id="drop-round-history" class="round-history"></div>
           </div>
         </div>
 
         <div id="drop-results-card" class="drop-results-card" style="display:none">
           <div class="drop-results-badge" id="drop-res-badge">PERFORMANCE COMPLETE</div>
           <h3 id="drop-res-title">Stage Results</h3>
+          <div id="drop-res-rounds" class="round-history" style="margin-top:10px"></div>
           <div class="drop-results-grid">
             <div class="drop-res-item"><span>Your Score</span><strong id="drop-res-score">0</strong></div>
             <div class="drop-res-item"><span>Hits / Misses</span><strong id="drop-res-hits">0 / 0</strong></div>
@@ -326,6 +386,7 @@
             <button class="btn btn-sm" data-adm-free-pack="epic">Epic</button>
             <button class="btn btn-sm" data-adm-free-pack="mythic">Mythic</button>
             <button class="btn btn-gold btn-sm" data-adm-free-pack="legendary">Legendary</button>
+            <button class="btn btn-ultra btn-sm" data-adm-free-pack="elite">Elite</button>
           </div>
           <div style="font-size:0.78rem;color:var(--muted);margin-bottom:6px;font-weight:600">Grant Specific Card:</div>
           <div class="admin-row">
@@ -337,6 +398,10 @@
             <button id="adm-add-wins-btn" class="btn">+10 Wins</button>
             <button id="adm-yt-batch-btn" class="btn">YouTube Sync (25)</button>
             <button id="adm-yt-all-btn" class="btn btn-gold">Prefetch All Videos</button>
+          </div>
+          <div id="adm-yt-progress-wrap" class="yt-progress-wrap" style="display:none">
+            <div id="adm-yt-progress-text" class="yt-progress-text">0 / 213</div>
+            <div class="quest-bar-track"><div id="adm-yt-progress-bar" class="quest-bar-fill" style="width:0%"></div></div>
           </div>
         </div>
 
@@ -445,6 +510,12 @@
       <button class="modal-close" data-close-modal>X</button>
       <h2 id="detail-title">Artist — Song</h2>
       <p id="detail-sub" style="color:var(--muted);font-size:0.9rem;margin-top:4px"></p>
+      <div id="detail-stats-strip" class="detail-stats-strip">
+        <div class="detail-stat-box is-ovr"><span>OVR</span><strong id="detail-stat-ovr">0</strong></div>
+        <div class="detail-stat-box"><span>MEL</span><strong id="detail-stat-mel">0</strong></div>
+        <div class="detail-stat-box"><span>LYR</span><strong id="detail-stat-lyr">0</strong></div>
+        <div class="detail-stat-box"><span>STG</span><strong id="detail-stat-ins">0</strong></div>
+      </div>
       <div id="detail-yt-wrap" class="yt-iframe-wrap"></div>
 
       <div id="detail-upgrade-panel" class="upgrade-panel">
@@ -560,5 +631,6 @@
 
   <div id="toast" class="toast"></div>
   <script type="module" src="./js/app.js"></script>
+  <div class="beta-watermark">The United Battle beta v2.1</div>
 </body>
 </html>
