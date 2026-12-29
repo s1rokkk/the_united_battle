@@ -249,7 +249,7 @@ export async function fetchAllProfilesAdmin() {
   if (!client) return null;
   const { data, error } = await client
     .from("profiles")
-    .select("id, username, is_admin, is_banned, coins, ud, collection, card_upgrades, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at")
+    .select("id, username, is_admin, is_banned, coins, ud, collection, card_upgrades, quests_data, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at")
     .order("is_admin", { ascending: false })
     .order("created_at", { ascending: false });
   if (error) throw error;

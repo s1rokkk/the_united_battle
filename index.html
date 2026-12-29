@@ -634,24 +634,29 @@
         <button class="btn" data-battle-mode="leaderboard" data-i18n="tabLeaderboard">Leaderboard</button>
       </div>
 
-      <!-- GAME 1: 12 POINTS DROP (RHYTHM JURY) -->
+      <!-- GAME 1: 12 POINTS DROP (ONLINE 3-ROUND RHYTHM SHOW) -->
       <div id="mode-drop" class="battle-stage">
         <div class="drop-top-row">
           <div>
-            <h2 id="drop-track-title">Select a card from your squad or random track</h2>
-            <p id="drop-track-sub" style="color:var(--muted);font-size:0.88rem">Hit Melody (1), Lyrics (2), or Staging (3) as the beat crosses the target zone.</p>
+            <h2 id="drop-track-title" data-i18n="dropOnlineTitle">Online 12 Points Drop • 3 Rounds (30s)</h2>
+            <p id="drop-track-sub" style="color:var(--muted);font-size:0.88rem" data-i18n="dropOnlineSub">Find an online opponent (bot after 30s). 10s break before each round to pick a card from your squad.</p>
           </div>
           <div class="drop-stats-pills">
             <span class="summary-pill-inline">Round: <strong id="drop-round">1 / 3</strong></span>
             <span class="summary-pill-inline">Score: <strong id="drop-score">0</strong></span>
             <span class="summary-pill-inline">Combo: <strong id="drop-combo">x1</strong></span>
-            <span class="summary-pill-inline">Time: <strong id="drop-time">15.0s</strong></span>
+            <span class="summary-pill-inline">Time: <strong id="drop-time">30.0s</strong></span>
           </div>
+        </div>
+
+        <div id="drop-phase-banner" class="drop-phase-banner" style="display:none">
+          <div id="drop-phase-main" class="drop-phase-main">⏱ Break: 10s</div>
+          <div id="drop-phase-sub" class="drop-phase-sub">Choose a card below</div>
         </div>
 
         <div id="drop-squad-picker" class="drop-squad-picker">
           <div class="drop-squad-picker-head">
-            <span data-i18n="dropSquadPickerHead">Pick a song from your squad (highest OVR is highlighted):</span>
+            <span id="drop-squad-picker-title" data-i18n="dropSquadPickerHead">Pick a card from your squad during the 10s break before each round:</span>
           </div>
           <div id="drop-squad-list" class="drop-squad-list"></div>
         </div>
@@ -659,13 +664,12 @@
         <div class="drop-stage-grid">
           <div class="drop-player-box">
             <div id="drop-yt-wrap" class="yt-iframe-wrap drop-yt-wrap">
-              <div class="drop-yt-placeholder">Click "Start Performance" to begin</div>
+              <div class="drop-yt-placeholder" data-i18n="dropIdlePlaceholder">Click "Find Online Match (30s)" to find an opponent</div>
             </div>
             <div class="drop-controls">
-              <button id="drop-start-btn" class="btn btn-gold" data-i18n="dropStartBtn">Start Performance</button>
-              <button id="drop-mm-btn" class="btn btn-primary" data-i18n="dropFindMatchBtn">Find Match (20s)</button>
+              <button id="drop-mm-btn" class="btn btn-gold" data-i18n="dropFindMatchBtn">Find Online Match (30s)</button>
               <button id="drop-mm-cancel-btn" class="btn btn-danger" style="display:none" data-i18n="dropCancelBtn">Cancel</button>
-              <button id="drop-new-track-btn" class="btn" data-i18n="dropRandomTrackBtn">Random Track</button>
+              <button id="drop-leave-btn" class="btn btn-danger" style="display:none" data-i18n="dropLeaveBtn">Leave Match</button>
             </div>
             <div id="drop-mm-status" class="mm-status-bar" style="display:none"></div>
           </div>
@@ -686,7 +690,7 @@
               <button class="btn drop-hit-btn hit-lyr" data-hit-cat="lyr">2 • Lyrics</button>
               <button class="btn drop-hit-btn hit-ins" data-hit-cat="ins">3 • Staging</button>
             </div>
-            <div id="drop-feedback" class="battle-log">Ready for Round 1 (3 rounds total).</div>
+            <div id="drop-feedback" class="battle-log" data-i18n="dropFeedbackIdle">Online mode only: 30s search, 10s card pick break, 30s per round.</div>
             <div id="drop-round-history" class="round-history"></div>
           </div>
         </div>

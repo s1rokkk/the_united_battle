@@ -725,7 +725,7 @@ function syncAuthGateUI({ checking = false } = {}) {
     document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open"));
     document.getElementById("pack-stage")?.classList.remove("open");
     document.getElementById("walkout-overlay")?.classList.remove("active");
-    if (typeof dropGame !== "undefined" && dropGame.running) stopDropGame(false);
+    if (typeof dropGame !== "undefined" && (dropGame.running || dropGame.phase !== "idle" || mmSession)) stopDropGame(false);
     if (typeof rocket !== "undefined" && rocket.flying) {
       rocket.flying = false;
       cancelAnimationFrame(rocket.raf);
@@ -826,7 +826,11 @@ function saveState() {
   if (!state.claimedCollectionSets || typeof state.claimedCollectionSets !== "object") {
     state.claimedCollectionSets = {};
   }
+  if (!Array.isArray(state.packInventory)) {
+    state.packInventory = [];
+  }
   state.quests.claimedCollectionSets = state.claimedCollectionSets;
+  state.quests.packInventory = state.packInventory;
   localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
   syncCurrentToLocalDB();
   if (CURRENT_USER) {
@@ -855,7 +859,7 @@ function loadLocalState() {
       state = {
         ...state,
         ...parsed,
-        packInventory: Array.isArray(parsed.packInventory) ? parsed.packInventory : [],
+        packInventory: Array.isArray(parsed.packInventory) ? parsed.packInventory : (Array.isArray(parsed.quests?.packInventory) ? parsed.quests.packInventory : []),
         claimedCollectionSets: parsed.claimedCollectionSets || parsed.quests?.claimedCollectionSets || {},
         cardUpgrades: parsed.cardUpgrades || {},
         quests: parsed.quests || state.quests
@@ -1263,40 +1267,73 @@ function bindAvatarUpload() {
   });
 }
 
+function getDropSelectableCards() {
+  const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
+  if (squadCards.length) return squadCards;
+  const uniqueOwned = [...new Set(state.collection)]
+    .map(id => getEffectiveCard(CARD_MAP.get(id)))
+    .filter(Boolean)
+    .sort((a, b) => b.ovr - a.ovr)
+    .slice(0, 5);
+  return uniqueOwned;
+}
+
 function renderDropSquadPicker() {
   const listEl = document.getElementById("drop-squad-list");
+  const wrapEl = document.getElementById("drop-squad-picker");
   if (!listEl) return;
 
-  const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
-  if (!squadCards.length) {
+  if (wrapEl) {
+    wrapEl.classList.toggle("is-picking", dropGame.phase === "break");
+    wrapEl.classList.toggle("is-locked", dropGame.phase === "playing");
+  }
+
+  const pickCards = getDropSelectableCards();
+  if (!pickCards.length) {
     listEl.innerHTML = `<div style="grid-column:1/-1;font-size:0.82rem;color:var(--muted)">${t("dropEmptySquad")}</div>`;
     return;
   }
 
-  const maxOvr = Math.max(...squadCards.map(c => c.ovr));
+  const maxOvr = Math.max(...pickCards.map(c => c.ovr));
+  const usedList = Array.isArray(dropGame.usedCardIds) ? dropGame.usedCardIds : [];
   const frag = document.createDocumentFragment();
-  squadCards.forEach(card => {
+  pickCards.forEach(card => {
     const isTop = card.ovr === maxOvr;
     const isSel = dropGame.track && dropGame.track.id === card.id;
+    const usedIdx = usedList.indexOf(card.id);
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `drop-squad-chip ${isTop ? "is-top-ovr" : ""} ${isSel ? "selected" : ""}`;
+    btn.className = `drop-squad-chip ${isTop ? "is-top-ovr" : ""} ${isSel ? "selected" : ""} ${usedIdx !== -1 ? "is-used" : ""}`;
     btn.innerHTML = `
       ${isTop ? `<span class="drop-squad-top-badge">★ TOP OVR</span>` : ""}
+      ${usedIdx !== -1 ? `<span class="drop-squad-used-badge">R${usedIdx + 1}</span>` : ""}
       <div class="drop-squad-ovr">${card.ovr}</div>
       <div class="drop-squad-meta">
-        <div class="drop-squad-artist">${card.artist}</div>
-        <div class="drop-squad-song">${card.song}</div>
+        <div class="drop-squad-artist">${escapeHtml(card.artist)}</div>
+        <div class="drop-squad-song">${escapeHtml(card.song)}</div>
       </div>
     `;
     btn.addEventListener("click", () => {
-      if (dropGame.running) stopDropGame(false);
+      if (dropGame.phase === "playing") {
+        toast("Дождитесь 10-секундного перерыва, чтобы выбрать карту на следующий раунд.");
+        return;
+      }
       dropGame.track = card;
       const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
       const titleEl = document.getElementById("drop-track-title");
-      if (titleEl) titleEl.textContent = `R${rInfo.num} (${rInfo.name}): ${card.artist} — ${card.song}`;
+      if (titleEl) titleEl.textContent = `R${rInfo.num} (${rInfo.name}): ${card.artist} — ${card.song} (${card.ovr} OVR)`;
+      if (dropGame.phase === "break") {
+        activeRoom?.sendPick?.({
+          round: rInfo.num,
+          artist: card.artist,
+          song: card.song,
+          ovr: card.ovr,
+          country: card.country
+        });
+        updateDropPhaseBanner();
+      }
       renderDropSquadPicker();
-      toast(`Выбран трек из состава: ${card.artist} — ${card.song} (${card.ovr} OVR)`);
+      toast(`Карта выбрана на раунд ${rInfo.num}: ${card.artist} — ${card.song}`);
     });
     frag.appendChild(btn);
   });
@@ -2486,6 +2523,8 @@ function renderAdminUsersTable() {
     const isAdm = Boolean(isSuper || u.is_admin);
     const isBanned = Boolean(u.is_banned) && !isSuper;
     const colLen = Array.isArray(u.collection) ? u.collection.length : 0;
+    const userPacksArr = Array.isArray(u.quests_data?.packInventory) ? u.quests_data.packInventory : [];
+    const packOptionsHtml = PACKS.map(p => `<option value="${p.id}">${escapeHtml(t(p.i18nKey) || p.name)}</option>`).join("");
     const altInfo = matchesByUser.get(uname) || { isAlt: false, ipPeers: [], devPeers: [] };
 
     const allIps = [...new Set([u.last_ip, ...(Array.isArray(u.known_ips) ? u.known_ips : [])].filter(Boolean))];
@@ -2528,7 +2567,7 @@ function renderAdminUsersTable() {
       </td>
       <td>
         <div><strong>${u.coins ?? 0} UC</strong></div>
-        <div style="font-size:0.74rem;color:var(--muted)">🃏 ${colLen} карт</div>
+        <div style="font-size:0.74rem;color:var(--muted)">🃏 ${colLen} карт • 🎁 ${userPacksArr.length} паков</div>
       </td>
       <td>${u.wins ?? 0}W / 🔥${u.daily_streak ?? 0}д</td>
       <td>
@@ -2538,6 +2577,11 @@ function renderAdminUsersTable() {
           <button class="btn btn-sm" data-act="grant-coins">+5000 UC</button>
           <button class="btn btn-sm btn-gold" data-act="grant-all-cards">🃏 Все карты</button>
         </div>
+        <div class="user-pack-grant">
+          <select class="select" data-pack-select aria-label="Редкость пака">${packOptionsHtml}</select>
+          <input class="input" type="number" min="1" max="100" value="1" data-pack-qty aria-label="Кол-во паков" />
+          <button class="btn btn-sm btn-ultra" type="button" data-act="grant-packs">🎁 Выдать паки</button>
+        </div>
       </td>
     `;
 
@@ -2545,6 +2589,11 @@ function renderAdminUsersTable() {
     tr.querySelector('[data-act="toggle-ban"]')?.addEventListener("click", () => adminModifyUser(u, "toggle-ban"));
     tr.querySelector('[data-act="grant-coins"]')?.addEventListener("click", () => adminModifyUser(u, "grant-coins"));
     tr.querySelector('[data-act="grant-all-cards"]')?.addEventListener("click", () => adminModifyUser(u, "grant-all-cards"));
+    tr.querySelector('[data-act="grant-packs"]')?.addEventListener("click", () => {
+      const packId = tr.querySelector('[data-pack-select]')?.value || "epic";
+      const qty = Math.max(1, Math.min(100, parseInt(tr.querySelector('[data-pack-qty]')?.value, 10) || 1));
+      adminModifyUser(u, "grant-packs", { packId, qty });
+    });
 
     frag.appendChild(tr);
   });
@@ -2553,7 +2602,7 @@ function renderAdminUsersTable() {
   tbody.appendChild(frag);
 }
 
-async function adminModifyUser(targetUser, action) {
+async function adminModifyUser(targetUser, action, opts = {}) {
   if (!isAdminUser()) return toast("Нет прав администратора.");
   if ((action === "toggle-admin" || action === "toggle-ban") && isSuperAdminName(targetUser.username)) {
     return toast("Нельзя изменить роль или забанить главного администратора s1rok_k.");
@@ -2583,6 +2632,21 @@ async function adminModifyUser(targetUser, action) {
     ALL_CARDS.forEach(c => { if (!set.has(c.id)) existing.push(c.id); });
     patch = { collection: existing };
     msg = `🃏 Все ${ALL_CARDS.length} карт выданы пользователю ${targetUser.username}!`;
+  } else if (action === "grant-packs") {
+    const packObj = PACKS.find(p => p.id === opts.packId);
+    if (!packObj) return toast("Неизвестный тип пака.");
+    const qty = Math.max(1, Math.min(100, parseInt(opts.qty, 10) || 1));
+    const isSelf = targetUser.username.toLowerCase() === state.username.toLowerCase();
+    const baseQuests = (targetUser.quests_data && typeof targetUser.quests_data === "object")
+      ? { ...targetUser.quests_data }
+      : (isSelf && state.quests ? { ...state.quests } : {});
+    const existingPacks = Array.isArray(baseQuests.packInventory)
+      ? [...baseQuests.packInventory]
+      : (isSelf && Array.isArray(state.packInventory) ? [...state.packInventory] : []);
+    for (let i = 0; i < qty; i++) existingPacks.push(packObj.id);
+    baseQuests.packInventory = existingPacks;
+    patch = { quests_data: baseQuests };
+    msg = `🎁 Выдано: ${t(packObj.i18nKey) || packObj.name} ×${qty} пользователю ${targetUser.username}!`;
   }
 
   try {
@@ -2601,8 +2665,15 @@ async function adminModifyUser(targetUser, action) {
       if (patch.coins !== undefined) state.coins = patch.coins;
       if (patch.collection !== undefined) state.collection = patch.collection;
       if (patch.is_admin !== undefined) state.isAdmin = patch.is_admin;
+      if (patch.quests_data !== undefined) {
+        state.quests = patch.quests_data;
+        if (Array.isArray(patch.quests_data.packInventory)) {
+          state.packInventory = [...patch.quests_data.packInventory];
+        }
+      }
       saveState();
       renderCollection();
+      renderMyPacks();
     }
 
     toast(msg);
@@ -3084,7 +3155,8 @@ function applyLocalUserRecord(rec) {
   state.freeDropsMsk = rec.free_drops_msk || null;
   state.freeDropsUsed = rec.free_drops_used || 0;
   state.quests = rec.quests_data || state.quests;
-  state.claimedCollectionSets = state.quests?.claimedCollectionSets || state.claimedCollectionSets || {};
+  state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
+  state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
   state.lastIp = CLIENT_IDENTITY.ip || rec.last_ip || "";
   state.knownIps = mergeKnownIps(rec.known_ips, state.lastIp);
   state.deviceId = CLIENT_IDENTITY.deviceId || rec.device_id || "";
@@ -3144,7 +3216,8 @@ async function handleCloudUserSignedIn(user) {
     state.freeDropsMsk = profile.free_drops_msk || null;
     state.freeDropsUsed = profile.free_drops_used || 0;
     state.quests = profile.quests_data || state.quests;
-    state.claimedCollectionSets = state.quests?.claimedCollectionSets || state.claimedCollectionSets || {};
+    state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
+    state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
     state.lastIp = CLIENT_IDENTITY.ip || profile.last_ip || "";
     state.knownIps = mergeKnownIps(profile.known_ips, state.lastIp);
     state.deviceId = CLIENT_IDENTITY.deviceId || profile.device_id || "";
@@ -3232,7 +3305,7 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (navBtn) navBtn.classList.add("active");
   if (secEl) secEl.classList.add("active");
 
-  if (tab !== "battle" && dropGame.running) stopDropGame(false);
+  if (tab !== "battle" && (dropGame.running || dropGame.phase !== "idle" || mmSession)) stopDropGame(false);
   document.getElementById("topbar-drawer")?.classList.remove("open");
   document.getElementById("drawer-toggle-btn")?.classList.remove("open");
 
@@ -3644,16 +3717,21 @@ function bindCurrencyExchange() {
 }
 
 // ============================================================
-// GAME 1: 12 POINTS DROP (3-ROUND RHYTHM SHOW WITH AUTO-PLAY / AUTO-STOP)
+// GAME 1: 12 POINTS DROP (ONLINE-ONLY • 30s MM • 10s PICK BREAK • 30s ROUNDS)
 // ============================================================
+const MM_TIMEOUT_MS = 30000;
+const DROP_BREAK_SECONDS = 10;
+
 const DROP_ROUNDS = [
-  { num: 1, name: "Semi-Final",  duration: 15, speed: 112, spawnMs: 700, mult: 1.0  },
-  { num: 2, name: "Jury Show",   duration: 15, speed: 132, spawnMs: 610, mult: 1.25 },
-  { num: 3, name: "Grand Final", duration: 15, speed: 154, spawnMs: 520, mult: 1.5  }
+  { num: 1, name: "Semi-Final",  duration: 30, speed: 112, spawnMs: 700, mult: 1.0,  botAcc: 0.80 },
+  { num: 2, name: "Jury Show",   duration: 30, speed: 132, spawnMs: 610, mult: 1.25, botAcc: 0.84 },
+  { num: 3, name: "Grand Final", duration: 30, speed: 154, spawnMs: 520, mult: 1.5,  botAcc: 0.88 }
 ];
 
 let dropGame = {
+  phase: "idle", // "idle" | "searching" | "break" | "playing" | "syncing"
   running: false,
+  notesActive: false,
   roundIndex: 0,
   totalScore: 0,
   roundScore: 0,
@@ -3661,39 +3739,108 @@ let dropGame = {
   totalMisses: 0,
   combo: 0,
   hype: 50,
-  timeLeft: 15,
+  timeLeft: 30,
+  breakLeft: DROP_BREAK_SECONDS,
   notes: [],
   history: [],
+  usedCardIds: [],
   timer: null,
   spawnTimer: null,
-  intermissionTimer: null,
+  breakTimer: null,
+  botPickTimer: null,
+  syncFinalTimer: null,
   track: null
 };
 
 let mmSession = null;
 let activeRoom = null;
 let botTimer = null;
+let botActive = false;
+let botCombo = 0;
 let rivalScore = 0;
 let rivalRoundScore = 0;
 let rivalName = "";
+let rivalPick = null;
+let rivalFinalReceived = false;
+let opponentDisconnected = false;
 let isMatchMode = false;
+let isBotMatch = false;
 
-function pickDropTrack() {
-  const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
-  const owned = [...new Set(state.collection)].map(id => CARD_MAP.get(id)).filter(Boolean);
-  const pool = squadCards.length ? squadCards : (owned.length ? owned : ALL_CARDS);
-  dropGame.track = pool[Math.floor(Math.random() * pool.length)];
-  const titleEl = document.getElementById("drop-track-title");
-  if (titleEl && dropGame.track) {
-    const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
-    titleEl.textContent = `R${rInfo.num} (${rInfo.name}): ${dropGame.track.artist} — ${dropGame.track.song}`;
+function autoPickDefaultCardForRound() {
+  const selectable = getDropSelectableCards();
+  const used = new Set(dropGame.usedCardIds || []);
+  const unused = selectable.filter(c => !used.has(c.id));
+  if (unused.length) {
+    // Pick highest OVR unused card from squad/owned
+    return [...unused].sort((a, b) => b.ovr - a.ovr)[0];
+  }
+  if (selectable.length) {
+    return selectable[dropGame.roundIndex % selectable.length];
+  }
+  if (ALL_CARDS.length) {
+    return ALL_CARDS[Math.floor(Math.random() * ALL_CARDS.length)];
+  }
+  return null;
+}
+
+function stopDropVideo(customMsg = null) {
+  const ytWrap = document.getElementById("drop-yt-wrap");
+  if (ytWrap) {
+    ytWrap.innerHTML = `<div class="drop-yt-placeholder">${customMsg || escapeHtml(t("dropIdlePlaceholder"))}</div>`;
   }
 }
 
-function stopDropVideo() {
-  const ytWrap = document.getElementById("drop-yt-wrap");
-  if (ytWrap) {
-    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Click "Start Performance" or "Find Match (20s)" to play 3 rounds</div>`;
+function updateDropControlsUI() {
+  const mmBtn = document.getElementById("drop-mm-btn");
+  const cancelBtn = document.getElementById("drop-mm-cancel-btn");
+  const leaveBtn = document.getElementById("drop-leave-btn");
+  const inMatch = dropGame.phase === "break" || dropGame.phase === "playing" || dropGame.phase === "syncing";
+
+  if (mmBtn) {
+    mmBtn.disabled = dropGame.phase !== "idle";
+    mmBtn.style.display = inMatch ? "none" : "inline-block";
+  }
+  if (cancelBtn) {
+    cancelBtn.style.display = dropGame.phase === "searching" ? "inline-block" : "none";
+  }
+  if (leaveBtn) {
+    leaveBtn.style.display = inMatch ? "inline-block" : "none";
+  }
+}
+
+function updateDropPhaseBanner() {
+  const banner = document.getElementById("drop-phase-banner");
+  const mainEl = document.getElementById("drop-phase-main");
+  const subEl = document.getElementById("drop-phase-sub");
+  if (!banner || !mainEl || !subEl) return;
+
+  const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
+
+  if (dropGame.phase === "break") {
+    banner.style.display = "flex";
+    banner.className = "drop-phase-banner is-break";
+    mainEl.textContent = `⏱ Перерыв ${dropGame.breakLeft}с — Выберите карту на Раунд ${rInfo.num} / ${DROP_ROUNDS.length} (${rInfo.name})`;
+    const myCardTxt = dropGame.track
+      ? `Ваша карта: ${dropGame.track.artist} — ${dropGame.track.song} (${dropGame.track.ovr} OVR)`
+      : "Нажмите на карту ниже";
+    const rivalPickTxt = rivalPick
+      ? `${rivalName} выбрал: ${rivalPick.artist} — ${rivalPick.song}`
+      : `${rivalName || "Соперник"}: выбирает карту...`;
+    subEl.textContent = `${myCardTxt} • ${rivalPickTxt}`;
+  } else if (dropGame.phase === "playing") {
+    banner.style.display = "flex";
+    banner.className = "drop-phase-banner is-live";
+    mainEl.textContent = `🎤 РАУНД ${rInfo.num} / ${DROP_ROUNDS.length} (${rInfo.name}) • Вы: ${dropGame.totalScore} vs ${rivalName}: ${rivalScore}`;
+    subEl.textContent = dropGame.track
+      ? `Играет ваша карта: ${dropGame.track.artist} — ${dropGame.track.song} (${dropGame.track.ovr} OVR)`
+      : "";
+  } else if (dropGame.phase === "syncing") {
+    banner.style.display = "flex";
+    banner.className = "drop-phase-banner is-live";
+    mainEl.textContent = `⏳ Подведение итогов матча с ${rivalName}...`;
+    subEl.textContent = `Вы: ${dropGame.totalScore} • ${rivalName}: ${rivalScore}`;
+  } else {
+    banner.style.display = "none";
   }
 }
 
@@ -3701,47 +3848,69 @@ function renderDropRoundHistory(targetId = "drop-round-history") {
   const el = document.getElementById(targetId);
   if (!el) return;
   el.innerHTML = dropGame.history.map(h => {
-    const vsTxt = isMatchMode ? ` vs ${h.rivalPts}` : "";
-    return `<span class="round-chip">R${h.round} (${h.name}): ${h.pts}${vsTxt}</span>`;
+    return `<span class="round-chip">R${h.round} (${h.name}): ${h.pts} vs ${h.rivalPts}</span>`;
   }).join("");
 }
 
-function finishDropMatch() {
-  dropGame.running = false;
+function stopBotRival() {
+  botActive = false;
+  clearTimeout(botTimer);
+  botTimer = null;
+  clearTimeout(dropGame.botPickTimer);
+  dropGame.botPickTimer = null;
+}
+
+function clearAllDropTimers() {
   clearInterval(dropGame.spawnTimer);
-  clearInterval(botTimer);
-  clearTimeout(dropGame.intermissionTimer);
+  dropGame.spawnTimer = null;
+  clearInterval(dropGame.breakTimer);
+  dropGame.breakTimer = null;
+  clearTimeout(dropGame.syncFinalTimer);
+  dropGame.syncFinalTimer = null;
   cancelAnimationFrame(dropGame.timer);
+  dropGame.timer = null;
+  stopBotRival();
+}
+
+function finalizeDropResultsUI() {
+  clearAllDropTimers();
+  dropGame.running = false;
+  dropGame.notesActive = false;
+  dropGame.phase = "idle";
   dropGame.notes.forEach(n => n.el?.remove());
   dropGame.notes = [];
   stopDropVideo();
+  updateDropPhaseBanner();
+  updateDropControlsUI();
+  renderDropSquadPicker();
 
   if (activeRoom) {
     activeRoom.leave?.().catch(() => {});
     activeRoom = null;
   }
 
-  let rewardUc = Math.max(3, Math.round(dropGame.totalScore * 0.035));
-  let badge = "ALL 3 ROUNDS COMPLETE";
-  let title = "Grand Final Results";
+  let rewardUc = Math.max(5, Math.round(dropGame.totalScore * 0.018));
+  let badge = "MATCH COMPLETE";
+  let title = isBotMatch ? "Итоги матча (vs Stage Bot)" : `Онлайн-матч vs ${rivalName}`;
 
-  if (isMatchMode) {
-    if (dropGame.totalScore > rivalScore) {
-      rewardUc += 10;
-      state.wins++;
-      badge = "VICTORY (+10 UC BONUS)";
-      playWin();
-    } else if (dropGame.totalScore < rivalScore) {
-      state.losses++;
-      badge = "DEFEAT";
-      playLose();
-    } else {
-      rewardUc += 4;
-      badge = "DRAW (+4 UC)";
-      playCoin();
-    }
-  } else {
+  if (opponentDisconnected) {
+    rewardUc += 15;
+    state.wins++;
+    badge = "ТЕХНИЧЕСКАЯ ПОБЕДА (+15 UC)";
     playWin();
+  } else if (dropGame.totalScore > rivalScore) {
+    rewardUc += 15;
+    state.wins++;
+    badge = "ПОБЕДА (+15 UC БОНУС)";
+    playWin();
+  } else if (dropGame.totalScore < rivalScore) {
+    state.losses++;
+    badge = "ПОРАЖЕНИЕ";
+    playLose();
+  } else {
+    rewardUc += 6;
+    badge = "НИЧЬЯ (+6 UC)";
+    playCoin();
   }
 
   state.coins += rewardUc;
@@ -3756,41 +3925,179 @@ function finishDropMatch() {
     document.getElementById("drop-res-reward").textContent = `+${rewardUc} UC`;
     renderDropRoundHistory("drop-res-rounds");
     const rivalBox = document.getElementById("drop-res-rival-box");
-    if (isMatchMode && rivalBox) {
+    if (rivalBox) {
       rivalBox.style.display = "block";
-      document.getElementById("drop-res-rival-lbl").textContent = rivalName || "Rival";
+      document.getElementById("drop-res-rival-lbl").textContent = rivalName || "Соперник";
       document.getElementById("drop-res-rival").textContent = rivalScore;
-    } else if (rivalBox) {
-      rivalBox.style.display = "none";
     }
     card.style.display = "block";
   }
 
-  document.getElementById("drop-feedback").textContent = `Match over! Total: ${dropGame.totalScore} pts -> +${rewardUc} UC`;
+  const fb = document.getElementById("drop-feedback");
+  if (fb) fb.textContent = `Матч завершён! Вы: ${dropGame.totalScore} vs ${rivalName}: ${rivalScore} → +${rewardUc} UC`;
 }
 
-function stopDropGame(showResults = true) {
+function finishDropMatch() {
   dropGame.running = false;
+  dropGame.notesActive = false;
   clearInterval(dropGame.spawnTimer);
-  clearInterval(botTimer);
-  clearTimeout(dropGame.intermissionTimer);
+  dropGame.spawnTimer = null;
+  clearInterval(dropGame.breakTimer);
+  dropGame.breakTimer = null;
   cancelAnimationFrame(dropGame.timer);
+  stopBotRival();
   dropGame.notes.forEach(n => n.el?.remove());
   dropGame.notes = [];
-  stopDropVideo();
+
+  if (!isBotMatch && activeRoom && !opponentDisconnected) {
+    activeRoom.sendFinalScore?.({
+      totalScore: dropGame.totalScore,
+      hits: dropGame.totalHits,
+      misses: dropGame.totalMisses
+    });
+    if (!rivalFinalReceived) {
+      dropGame.phase = "syncing";
+      updateDropPhaseBanner();
+      stopDropVideo(`Синхронизация финального счёта с ${escapeHtml(rivalName)}...`);
+      dropGame.syncFinalTimer = setTimeout(() => {
+        finalizeDropResultsUI();
+      }, 1600);
+      return;
+    }
+  }
+
+  finalizeDropResultsUI();
+}
+
+function stopDropGame(showResults = false) {
+  if (mmSession) {
+    mmSession.cancel?.().catch(() => {});
+    mmSession = null;
+  }
+
+  const wasInOnlineRoom = Boolean(activeRoom && !isBotMatch && !showResults);
+  clearAllDropTimers();
+  dropGame.running = false;
+  dropGame.notesActive = false;
+  dropGame.notes.forEach(n => n.el?.remove());
+  dropGame.notes = [];
+
+  if (wasInOnlineRoom && activeRoom) {
+    activeRoom.sendLeave?.({ username: state.username });
+  }
+
+  if (showResults) {
+    finalizeDropResultsUI();
+    return;
+  }
 
   if (activeRoom) {
     activeRoom.leave?.().catch(() => {});
     activeRoom = null;
   }
 
-  if (showResults) finishDropMatch();
+  dropGame.phase = "idle";
+  isMatchMode = false;
+  isBotMatch = false;
+  rivalPick = null;
+  opponentDisconnected = false;
+  stopDropVideo();
+  updateDropPhaseBanner();
+  updateDropControlsUI();
+  renderDropSquadPicker();
+  const statusEl = document.getElementById("drop-mm-status");
+  if (statusEl) statusEl.style.display = "none";
+}
+
+function startDropPickBreak(roundIdx) {
+  clearInterval(dropGame.breakTimer);
+  clearInterval(dropGame.spawnTimer);
+  cancelAnimationFrame(dropGame.timer);
+  clearTimeout(dropGame.botPickTimer);
+
+  dropGame.phase = "break";
+  dropGame.running = false;
+  dropGame.notesActive = false;
+  dropGame.roundIndex = roundIdx;
+  dropGame.breakLeft = DROP_BREAK_SECONDS;
+  rivalPick = null;
+
+  // Auto-select default best unused card so the round always has a valid track even if player doesn't click
+  dropGame.track = autoPickDefaultCardForRound();
+
+  const rInfo = DROP_ROUNDS[roundIdx] || DROP_ROUNDS[0];
+  const roundEl = document.getElementById("drop-round");
+  if (roundEl) roundEl.textContent = `${rInfo.num} / ${DROP_ROUNDS.length}`;
+  const timeEl = document.getElementById("drop-time");
+  if (timeEl) timeEl.textContent = `${rInfo.duration}.0s`;
+  const titleEl = document.getElementById("drop-track-title");
+  if (titleEl && dropGame.track) {
+    titleEl.textContent = `R${rInfo.num} (${rInfo.name}): ${dropGame.track.artist} — ${dropGame.track.song} (${dropGame.track.ovr} OVR)`;
+  }
+
+  if (dropGame.track && activeRoom) {
+    activeRoom.sendPick?.({
+      round: rInfo.num,
+      artist: dropGame.track.artist,
+      song: dropGame.track.song,
+      ovr: dropGame.track.ovr,
+      country: dropGame.track.country
+    });
+  }
+
+  if (isBotMatch && ALL_CARDS.length) {
+    const botCard = ALL_CARDS[Math.floor(Math.random() * ALL_CARDS.length)];
+    dropGame.botPickTimer = setTimeout(() => {
+      if (dropGame.phase !== "break") return;
+      rivalPick = { artist: botCard.artist, song: botCard.song, ovr: botCard.ovr };
+      updateDropPhaseBanner();
+    }, 1800 + Math.floor(Math.random() * 2500));
+  }
+
+  const prevSummary = roundIdx > 0 && dropGame.history[roundIdx - 1]
+    ? `Раунд ${roundIdx} завершён (${dropGame.history[roundIdx - 1].pts} vs ${dropGame.history[roundIdx - 1].rivalPts})!<br>`
+    : "";
+
+  const renderBreakCountdown = () => {
+    stopDropVideo(
+      `${prevSummary}<strong>⏱ Перерыв: ${dropGame.breakLeft}с</strong><br>Выберите карту на Раунд ${rInfo.num} (${rInfo.name}, ×${rInfo.mult}) в списке сверху!`
+    );
+    const fb = document.getElementById("drop-feedback");
+    if (fb) fb.textContent = `⏱ Перерыв ${dropGame.breakLeft}с — выберите карту на Раунд ${rInfo.num}!`;
+    updateDropPhaseBanner();
+  };
+
+  updateDropControlsUI();
+  renderDropSquadPicker();
+  renderBreakCountdown();
+
+  dropGame.breakTimer = setInterval(() => {
+    if (dropGame.phase !== "break") {
+      clearInterval(dropGame.breakTimer);
+      dropGame.breakTimer = null;
+      return;
+    }
+    dropGame.breakLeft--;
+    if (dropGame.breakLeft <= 0) {
+      clearInterval(dropGame.breakTimer);
+      dropGame.breakTimer = null;
+      if (dropGame.track?.id && !dropGame.usedCardIds.includes(dropGame.track.id)) {
+        dropGame.usedCardIds.push(dropGame.track.id);
+      }
+      startDropRound();
+    } else {
+      renderBreakCountdown();
+    }
+  }, 1000);
 }
 
 function finishDropRound() {
   dropGame.running = false;
+  dropGame.notesActive = false;
   clearInterval(dropGame.spawnTimer);
+  dropGame.spawnTimer = null;
   cancelAnimationFrame(dropGame.timer);
+  clearTimeout(botTimer);
   dropGame.notes.forEach(n => n.el?.remove());
   dropGame.notes = [];
 
@@ -3803,34 +4110,28 @@ function finishDropRound() {
   });
   renderDropRoundHistory("drop-round-history");
 
-  // Stop current clip at the end of the round
-  const ytWrap = document.getElementById("drop-yt-wrap");
+  activeRoom?.sendRoundDone?.({
+    round: rInfo.num,
+    totalScore: dropGame.totalScore,
+    roundScore: dropGame.roundScore
+  });
 
   if (dropGame.roundIndex + 1 >= DROP_ROUNDS.length) {
     finishDropMatch();
     return;
   }
 
-  // Intermission before next round
-  const nextInfo = DROP_ROUNDS[dropGame.roundIndex + 1];
   playCoin();
-  if (ytWrap) {
-    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Round ${rInfo.num} done (+${dropGame.roundScore} pts)!<br>Next: Round ${nextInfo.num} — ${nextInfo.name} (x${nextInfo.mult} pts)...</div>`;
-  }
-  document.getElementById("drop-feedback").textContent = `Round ${rInfo.num} finished! Starting Round ${nextInfo.num} (${nextInfo.name}) in 3s...`;
-
-  dropGame.intermissionTimer = setTimeout(() => {
-    dropGame.roundIndex++;
-    pickDropTrack();
-    startDropRound();
-  }, 3000);
+  startDropPickBreak(dropGame.roundIndex + 1);
 }
 
 async function startDropRound() {
   const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
-  if (!dropGame.track) pickDropTrack();
+  if (!dropGame.track) dropGame.track = autoPickDefaultCardForRound();
 
+  dropGame.phase = "playing";
   dropGame.running = true;
+  dropGame.notesActive = false;
   dropGame.roundScore = 0;
   rivalRoundScore = 0;
   dropGame.timeLeft = rInfo.duration;
@@ -3840,21 +4141,34 @@ async function startDropRound() {
   if (layer) layer.innerHTML = "";
   const roundEl = document.getElementById("drop-round");
   if (roundEl) roundEl.textContent = `${rInfo.num} / ${DROP_ROUNDS.length}`;
-  document.getElementById("drop-feedback").textContent = `Round ${rInfo.num}: ${rInfo.name} (x${rInfo.mult} pts) — tap 1 / 2 / 3!`;
+  const titleEl = document.getElementById("drop-track-title");
+  if (titleEl && dropGame.track) {
+    titleEl.textContent = `R${rInfo.num} (${rInfo.name}): ${dropGame.track.artist} — ${dropGame.track.song} (${dropGame.track.ovr} OVR)`;
+  }
+  const fb = document.getElementById("drop-feedback");
+  if (fb) fb.textContent = `Раунд ${rInfo.num}: ${rInfo.name} (×${rInfo.mult}) • Вы: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`;
 
-  // Auto-start clip for this round
+  updateDropPhaseBanner();
+  updateDropControlsUI();
+  renderDropSquadPicker();
+
+  // Auto-start clip for the chosen card
   const ytWrap = document.getElementById("drop-yt-wrap");
   if (dropGame.track && ytWrap) {
-    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Loading clip: ${dropGame.track.artist} — ${dropGame.track.song}...</div>`;
+    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Загрузка клипа: ${escapeHtml(dropGame.track.artist)} — ${escapeHtml(dropGame.track.song)}...</div>`;
     const vid = await resolveCardYouTubeId(dropGame.track);
-    if (dropGame.running) {
+    if (dropGame.running && dropGame.phase === "playing") {
       if (vid) {
         ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&start=35&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
       } else {
-        ytWrap.innerHTML = `<div class="drop-yt-placeholder">${dropGame.track.artist} — ${dropGame.track.song} (beat mode)</div>`;
+        ytWrap.innerHTML = `<div class="drop-yt-placeholder">${escapeHtml(dropGame.track.artist)} — ${escapeHtml(dropGame.track.song)} (ритм-режим)</div>`;
       }
     }
   }
+
+  if (!dropGame.running || dropGame.phase !== "playing") return;
+  dropGame.notesActive = true;
+  if (botActive) scheduleNextBotAction(1150);
 
   const cats = ["mel", "lyr", "ins"];
   const labels = { mel: "Melody", lyr: "Lyrics", ins: "Staging" };
@@ -3892,7 +4206,7 @@ async function startDropRound() {
     }
 
     document.getElementById("drop-score").textContent = dropGame.totalScore;
-    document.getElementById("drop-combo").textContent = `x${1 + Math.floor(dropGame.combo / 4)}`;
+    document.getElementById("drop-combo").textContent = `x${Math.min(8, 1 + Math.floor(dropGame.combo / 4))}`;
     document.getElementById("drop-time").textContent = `${dropGame.timeLeft.toFixed(1)}s`;
     document.getElementById("drop-hype-bar").style.width = `${dropGame.hype}%`;
 
@@ -3905,11 +4219,20 @@ async function startDropRound() {
   dropGame.timer = requestAnimationFrame(tick);
 }
 
-function startDropGame() {
-  if (!requireAuthenticated()) return;
-  if (dropGame.running || dropGame.intermissionTimer) stopDropGame(false);
+function startOnlineDropMatch({ opponentName, isBot = false }) {
+  clearAllDropTimers();
   const resCard = document.getElementById("drop-results-card");
   if (resCard) resCard.style.display = "none";
+
+  isMatchMode = true;
+  isBotMatch = isBot;
+  rivalName = opponentName || (isBot ? "Stage Bot" : "Соперник");
+  rivalScore = 0;
+  rivalRoundScore = 0;
+  rivalPick = null;
+  rivalFinalReceived = false;
+  opponentDisconnected = false;
+  botCombo = 0;
 
   dropGame.roundIndex = 0;
   dropGame.totalScore = 0;
@@ -3919,15 +4242,23 @@ function startDropGame() {
   dropGame.combo = 0;
   dropGame.hype = 50;
   dropGame.history = [];
+  dropGame.usedCardIds = [];
   renderDropRoundHistory("drop-round-history");
 
-  if (!dropGame.track) pickDropTrack();
-  renderDropSquadPicker();
-  startDropRound();
+  document.getElementById("drop-score").textContent = "0";
+  document.getElementById("drop-combo").textContent = "x1";
+  document.getElementById("drop-hype-bar").style.width = "50%";
+
+  if (isBot) {
+    botActive = true;
+  }
+
+  // Always start with the 10-second break to pick the card for Round 1
+  startDropPickBreak(0);
 }
 
 function handleDropHit(cat) {
-  if (!dropGame.running) return;
+  if (!dropGame.running || dropGame.phase !== "playing") return;
   const idx = dropGame.notes.findIndex(n => !n.hit && n.cat === cat && n.y >= 122 && n.y <= 198);
   const fb = document.getElementById("drop-feedback");
   const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
@@ -3939,22 +4270,27 @@ function handleDropHit(cat) {
     dropGame.notes.splice(idx, 1);
     dropGame.totalHits++;
     dropGame.combo++;
-    const comboMult = 1 + Math.floor(dropGame.combo / 4);
+    const comboMult = Math.min(8, 1 + Math.floor(dropGame.combo / 4));
     const pts = Math.round(12 * comboMult * rInfo.mult);
     dropGame.roundScore += pts;
     dropGame.totalScore += pts;
     dropGame.hype = Math.min(100, dropGame.hype + 7);
     playCoin();
-    activeRoom?.sendHit?.({ pts, cat, combo: comboMult });
-    fb.textContent = isMatchMode
-      ? `12 POINTS! You: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`
-      : `12 POINTS! +${pts} (R${rInfo.num} • Combo x${comboMult})`;
+    activeRoom?.sendHit?.({
+      round: rInfo.num,
+      pts,
+      totalScore: dropGame.totalScore,
+      roundScore: dropGame.roundScore,
+      combo: comboMult
+    });
+    updateDropPhaseBanner();
+    fb.textContent = `12 POINTS! +${pts} (x${comboMult}) • Вы: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`;
   } else {
     dropGame.totalMisses++;
     dropGame.combo = 0;
     dropGame.hype = Math.max(0, dropGame.hype - 5);
     playLose();
-    fb.textContent = "Missed timing!";
+    fb.textContent = `Мимо! • Вы: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`;
   }
 }
 
@@ -3987,104 +4323,167 @@ async function prefetchAllVideos() {
   toast(`Cached ${loaded} / ${targets.length} videos! Click "Export cards.json" to save for all players.`);
 }
 
-function startBotRival() {
-  clearInterval(botTimer);
-  rivalScore = 0;
-  rivalRoundScore = 0;
-  rivalName = "Stage Bot";
-  isMatchMode = true;
-  botTimer = setInterval(() => {
-    if (!dropGame.running) return;
-    if (Math.random() < 0.72) {
-      const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
-      const pts = Math.round(12 * rInfo.mult);
+function scheduleNextBotAction(delayOverride = null) {
+  clearTimeout(botTimer);
+  if (!botActive) return;
+  const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
+  const delay = delayOverride !== null
+    ? delayOverride
+    : Math.round(rInfo.spawnMs * (0.94 + Math.random() * 0.18));
+
+  botTimer = setTimeout(() => {
+    if (!botActive) return;
+    if (!dropGame.running || !dropGame.notesActive || dropGame.phase !== "playing") return;
+
+    const curRound = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
+    let acc = curRound.botAcc || 0.84;
+    if (dropGame.totalScore > rivalScore + 260) acc = Math.min(0.92, acc + 0.05);
+    if (botCombo >= 20) acc = Math.max(0.70, acc - 0.12);
+
+    if (Math.random() < acc) {
+      botCombo++;
+      const comboMult = Math.min(8, 1 + Math.floor(botCombo / 4));
+      const pts = Math.round(12 * comboMult * curRound.mult);
       rivalScore += pts;
       rivalRoundScore += pts;
+      updateDropPhaseBanner();
       const fb = document.getElementById("drop-feedback");
-      if (fb) fb.textContent = `You: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`;
+      if (fb) fb.textContent = `Вы: ${dropGame.totalScore} | ${rivalName}: ${rivalScore} (x${comboMult})`;
+    } else {
+      botCombo = 0;
     }
-  }, 1350);
+
+    scheduleNextBotAction();
+  }, delay);
+}
+
+function startOnlineMatchmaking() {
+  if (!requireAuthenticated()) return;
+  if (mmSession || dropGame.phase !== "idle") return;
+
+  const statusEl = document.getElementById("drop-mm-status");
+  const resCard = document.getElementById("drop-results-card");
+  if (resCard) resCard.style.display = "none";
+
+  const userId = CURRENT_USER?.id || `u_${state.username}_${Math.floor(Math.random() * 1e5)}`;
+
+  dropGame.phase = "searching";
+  updateDropControlsUI();
+  updateDropPhaseBanner();
+  if (statusEl) {
+    statusEl.style.display = "block";
+    statusEl.textContent = "Поиск онлайн-соперника... 30с (бот подключится только через 30с)";
+  }
+  stopDropVideo("🔍 Поиск реального игрока онлайн... (30с)");
+
+  mmSession = findMatchOrBot({
+    userId,
+    username: state.username,
+    mode: "drop",
+    timeoutMs: MM_TIMEOUT_MS,
+    onTick: (sec) => {
+      if (statusEl) statusEl.textContent = `Поиск онлайн-соперника... ${sec}с (бот подключится, если никого нет)`;
+      stopDropVideo(`🔍 Поиск реального игрока онлайн... <strong>${sec}с</strong>`);
+    },
+    onMatched: async ({ roomId, opponentName, peerId }) => {
+      mmSession = null;
+      if (statusEl) {
+        statusEl.style.display = "block";
+        statusEl.textContent = `⚡ Найден соперник: ${opponentName}! Подключение к комнате...`;
+      }
+      activeRoom = await joinMatchRoom(roomId, {
+        peerId,
+        username: state.username,
+        onPick: (p) => {
+          if (!p) return;
+          rivalPick = p;
+          updateDropPhaseBanner();
+        },
+        onHit: (p) => {
+          if (!p) return;
+          if (typeof p.totalScore === "number") {
+            rivalScore = Math.max(rivalScore, p.totalScore);
+          } else {
+            rivalScore += (p.pts || 12);
+          }
+          if (typeof p.roundScore === "number" && p.round === (dropGame.roundIndex + 1)) {
+            rivalRoundScore = Math.max(rivalRoundScore, p.roundScore);
+          } else {
+            rivalRoundScore += (p.pts || 12);
+          }
+          updateDropPhaseBanner();
+          const fb = document.getElementById("drop-feedback");
+          if (fb && dropGame.phase === "playing") {
+            fb.textContent = `Вы: ${dropGame.totalScore} | ${opponentName}: ${rivalScore}`;
+          }
+        },
+        onRoundDone: (p) => {
+          if (!p) return;
+          if (typeof p.totalScore === "number") rivalScore = Math.max(rivalScore, p.totalScore);
+          if (typeof p.round === "number" && typeof p.roundScore === "number") {
+            const histEntry = dropGame.history.find(h => h.round === p.round);
+            if (histEntry) {
+              histEntry.rivalPts = p.roundScore;
+              renderDropRoundHistory("drop-round-history");
+            }
+          }
+        },
+        onFinalScore: (p) => {
+          if (!p) return;
+          if (typeof p.totalScore === "number") rivalScore = Math.max(rivalScore, p.totalScore);
+          rivalFinalReceived = true;
+          if (dropGame.phase === "syncing") {
+            finalizeDropResultsUI();
+          }
+        },
+        onLeave: () => {
+          if (dropGame.phase === "break" || dropGame.phase === "playing" || dropGame.phase === "syncing") {
+            opponentDisconnected = true;
+            toast(`${opponentName} покинул матч — вам засчитана победа!`);
+            finalizeDropResultsUI();
+          }
+        }
+      });
+
+      if (statusEl) {
+        statusEl.textContent = `⚡ Онлайн-матч vs ${opponentName} • 3 раунда по 30с (перерыв 10с)`;
+      }
+      startOnlineDropMatch({ opponentName, isBot: false });
+    },
+    onBotFallback: () => {
+      mmSession = null;
+      if (statusEl) {
+        statusEl.style.display = "block";
+        statusEl.textContent = "За 30с соперник не найден — подключён Stage Bot (3 раунда по 30с).";
+      }
+      startOnlineDropMatch({ opponentName: "Stage Bot", isBot: true });
+    }
+  });
 }
 
 function bindDropGame() {
   document.getElementById("adm-yt-all-btn")?.addEventListener("click", prefetchAllVideos);
 
-  document.getElementById("drop-mm-btn")?.addEventListener("click", async () => {
-    if (mmSession) return;
-    const mmBtn = document.getElementById("drop-mm-btn");
-    const cancelBtn = document.getElementById("drop-mm-cancel-btn");
-    const statusEl = document.getElementById("drop-mm-status");
-    const userId = CURRENT_USER?.id || `guest_${state.username}_${Math.floor(Math.random() * 1e5)}`;
-
-    mmBtn.disabled = true;
-    cancelBtn.style.display = "inline-block";
-    statusEl.style.display = "block";
-    statusEl.textContent = "Searching for opponent... 20s";
-
-    mmSession = findMatchOrBot({
-      userId,
-      username: state.username,
-      mode: "drop",
-      timeoutMs: 20000,
-      onTick: (sec) => {
-        statusEl.textContent = `Searching for opponent... ${sec}s (bot fallback if empty)`;
-      },
-      onMatched: async ({ roomId, opponentName }) => {
-        mmSession = null;
-        mmBtn.disabled = false;
-        cancelBtn.style.display = "none";
-        statusEl.textContent = `Matched vs ${opponentName}! (3 Rounds)`;
-        isMatchMode = true;
-        rivalName = opponentName;
-        rivalScore = 0;
-        rivalRoundScore = 0;
-        activeRoom = await joinMatchRoom(roomId, {
-          onHit: (p) => {
-            const pts = p?.pts || 12;
-            rivalScore += pts;
-            rivalRoundScore += pts;
-            const fb = document.getElementById("drop-feedback");
-            if (fb) fb.textContent = `You: ${dropGame.totalScore} | ${opponentName}: ${rivalScore}`;
-          }
-        });
-        startDropGame();
-      },
-      onBotFallback: () => {
-        mmSession = null;
-        mmBtn.disabled = false;
-        cancelBtn.style.display = "none";
-        statusEl.textContent = "No player found in 20s — playing 3 rounds vs Stage Bot.";
-        startBotRival();
-        startDropGame();
-      }
-    });
-  });
+  document.getElementById("drop-mm-btn")?.addEventListener("click", startOnlineMatchmaking);
 
   document.getElementById("drop-mm-cancel-btn")?.addEventListener("click", async () => {
     await mmSession?.cancel();
     mmSession = null;
-    document.getElementById("drop-mm-btn").disabled = false;
-    document.getElementById("drop-mm-cancel-btn").style.display = "none";
-    document.getElementById("drop-mm-status").textContent = "Matchmaking cancelled.";
+    dropGame.phase = "idle";
+    updateDropControlsUI();
+    updateDropPhaseBanner();
+    stopDropVideo();
+    const statusEl = document.getElementById("drop-mm-status");
+    if (statusEl) statusEl.textContent = "Поиск матча отменён.";
   });
 
-  document.getElementById("drop-start-btn")?.addEventListener("click", () => {
-    clearInterval(botTimer);
-    rivalScore = 0;
-    rivalRoundScore = 0;
-    rivalName = "";
-    isMatchMode = false;
-    startDropGame();
+  document.getElementById("drop-leave-btn")?.addEventListener("click", () => {
+    stopDropGame(false);
+    toast("Вы покинули матч.");
   });
 
   document.getElementById("drop-play-again-btn")?.addEventListener("click", () => {
-    if (isMatchMode && rivalName === "Stage Bot") startBotRival();
-    startDropGame();
-  });
-
-  document.getElementById("drop-new-track-btn")?.addEventListener("click", () => {
-    if (dropGame.running) stopDropGame(false);
-    pickDropTrack();
+    startOnlineMatchmaking();
   });
 
   document.querySelectorAll("[data-hit-cat]").forEach(btn => {
@@ -4092,10 +4491,16 @@ function bindDropGame() {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (!dropGame.running) return;
+    if (!dropGame.running || dropGame.phase !== "playing") return;
     if (e.key === "1") handleDropHit("mel");
     if (e.key === "2") handleDropHit("lyr");
     if (e.key === "3") handleDropHit("ins");
+  });
+
+  window.addEventListener("beforeunload", () => {
+    if (activeRoom && !isBotMatch) {
+      activeRoom.sendLeave?.({ username: state.username });
+    }
   });
 }
 
