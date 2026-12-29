@@ -89,7 +89,6 @@ function getCanvasSignature() {
 
 export function computeDeviceFingerprint() {
   const nav = typeof navigator !== "undefined" ? navigator : {};
-  const scr = typeof screen !== "undefined" ? screen : {};
   let tz = "";
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
 
@@ -97,7 +96,6 @@ export function computeDeviceFingerprint() {
     nav.platform || "",
     nav.language || "",
     tz,
-    `${scr.width || 0}x${scr.height || 0}x${scr.colorDepth || 0}`,
     String(nav.hardwareConcurrency || 0),
     String(nav.deviceMemory || 0),
     String(nav.maxTouchPoints || 0),
