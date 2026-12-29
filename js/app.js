@@ -12,6 +12,9 @@ import {
   setCustomYouTubeKey
 } from "./youtube.js";
 import {
+  PACK_KEYS,
+  computePackCounts,
+  expandPackCounts,
   getSupabaseConfig,
   setCustomSupabaseConfig,
   isSupabaseConfigured,
@@ -23,7 +26,12 @@ import {
   saveCloudProfile,
   fetchLeaderboard,
   fetchAllProfilesAdmin,
-  updateProfileAdmin
+  updateProfileAdmin,
+  sendAdminGrant,
+  claimMyAdminGrants,
+  fetchPendingGrantsAdmin,
+  subscribeToAdminGrants,
+  pingUserInbox
 } from "./supabaseClient.js";
 import {
   isMuted,
@@ -280,6 +288,10 @@ let ALL_CARDS = [];
 let CARD_MAP = new Map();
 let CURRENT_USER = null;
 let ADMIN_USERS_CACHE = [];
+let ADMIN_PENDING_GRANTS_CACHE = [];
+let liveGrantUnsubscribe = null;
+let liveGrantPollHandle = null;
+let liveGrantClaimInFlight = false;
 let lastOpenedPack = null;
 let mskTimerHandle = null;
 
@@ -814,6 +826,8 @@ function syncCurrentToLocalDB() {
       device_fp: state.deviceFp || CLIENT_IDENTITY.deviceFp || null,
       device_info: state.deviceInfo || CLIENT_IDENTITY.deviceInfo || null,
       last_seen_at: new Date().toISOString(),
+      pack_counts: computePackCounts(state.packInventory),
+      total_packs: Array.isArray(state.packInventory) ? state.packInventory.length : 0,
       quests_data: state.quests,
       updated_at: new Date().toISOString()
     };
@@ -2459,6 +2473,125 @@ function populateAdminCardSelect() {
   sel.appendChild(frag);
 }
 
+function getUserPackCountsFromRecord(u) {
+  const counts = computePackCounts([]);
+  if (u?.pack_counts && typeof u.pack_counts === "object") {
+    let any = false;
+    for (const k of PACK_KEYS) {
+      const n = Math.max(0, parseInt(u.pack_counts[k], 10) || 0);
+      counts[k] = n;
+      if (n > 0) any = true;
+    }
+    if (any) return counts;
+  }
+  const inv = Array.isArray(u?.quests_data?.packInventory) ? u.quests_data.packInventory : [];
+  return computePackCounts(inv);
+}
+
+function formatPackShortName(packId) {
+  const map = {
+    free: "Free",
+    rare: "Rare",
+    super_rare: "S.Rare",
+    epic: "Epic",
+    mythic: "Mythic",
+    legendary: "Leg",
+    elite: "Elite"
+  };
+  return map[packId] || packId;
+}
+
+function renderAdminEconomySummary(users, pendingGrants) {
+  const bar = document.getElementById("adm-economy-db-bar");
+  if (!bar) return;
+
+  let totalUc = 0;
+  let totalUd = 0;
+  let totalPacks = 0;
+  const packTotals = computePackCounts([]);
+
+  users.forEach((u) => {
+    totalUc += Number(u.coins || 0);
+    totalUd += Number(u.ud || 0);
+    const pc = getUserPackCountsFromRecord(u);
+    for (const k of PACK_KEYS) {
+      packTotals[k] += pc[k];
+      totalPacks += pc[k];
+    }
+  });
+
+  let pendingUc = 0;
+  let pendingUd = 0;
+  let pendingPacks = 0;
+  (pendingGrants || []).forEach((g) => {
+    pendingUc += Number(g.coins_delta || 0);
+    pendingUd += Number(g.ud_delta || 0);
+    pendingPacks += Number(g.pack_qty || 0);
+  });
+
+  const packChips = PACK_KEYS
+    .filter((k) => packTotals[k] > 0)
+    .map((k) => `<span class="pack-db-pill pk-${k}">${formatPackShortName(k)}: ${packTotals[k]}</span>`)
+    .join("");
+
+  const pendingHtml = (pendingUc > 0 || pendingUd > 0 || pendingPacks > 0)
+    ? `<span class="econ-stat-chip is-pending">⏳ В доставке: ${pendingUc > 0 ? `+${pendingUc.toLocaleString("ru-RU")} UC ` : ""}${pendingUd > 0 ? `+${pendingUd.toFixed(2)} UD ` : ""}${pendingPacks > 0 ? `🎁 ×${pendingPacks}` : ""}</span>`
+    : "";
+
+  bar.innerHTML = `
+    <span class="econ-stat-chip is-uc">🪙 Всего UC в БД: <strong>${totalUc.toLocaleString("ru-RU")}</strong></span>
+    <span class="econ-stat-chip is-ud">💵 Всего UD: <strong>${totalUd.toFixed(2)}</strong></span>
+    <span class="econ-stat-chip">🎁 Всего паков: <strong>${totalPacks}</strong></span>
+    ${packChips}
+    ${pendingHtml}
+  `;
+}
+
+function exportAdminEconomyCsv() {
+  if (!isAdminUser()) return;
+  const headers = [
+    "username", "coins_uc", "ud", "cards_count", "total_packs",
+    "free_packs", "rare_packs", "super_rare_packs", "epic_packs",
+    "mythic_packs", "legendary_packs", "elite_packs",
+    "pending_uc", "pending_packs", "wins", "losses", "last_ip"
+  ];
+  const pendingByUser = new Map();
+  ADMIN_PENDING_GRANTS_CACHE.forEach((g) => {
+    const key = g.target_user_id || g.target_username;
+    const prev = pendingByUser.get(key) || { uc: 0, packs: 0 };
+    prev.uc += Number(g.coins_delta || 0);
+    prev.packs += Number(g.pack_qty || 0);
+    pendingByUser.set(key, prev);
+  });
+
+  const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [headers.join(",")];
+  ADMIN_USERS_CACHE.forEach((u) => {
+    const pc = getUserPackCountsFromRecord(u);
+    const totalP = PACK_KEYS.reduce((s, k) => s + pc[k], 0);
+    const pend = pendingByUser.get(u.id) || pendingByUser.get(u.username) || { uc: 0, packs: 0 };
+    lines.push([
+      u.username,
+      u.coins ?? 0,
+      Number(u.ud || 0).toFixed(2),
+      Array.isArray(u.collection) ? u.collection.length : 0,
+      totalP,
+      pc.free, pc.rare, pc.super_rare, pc.epic, pc.mythic, pc.legendary, pc.elite,
+      pend.uc, pend.packs,
+      u.wins ?? 0,
+      u.losses ?? 0,
+      u.last_ip || ""
+    ].map(csvCell).join(","));
+  });
+
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `unitedbattle-economy-db-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  toast("📊 База коинов и паков (CSV) скачана!");
+}
+
 async function loadAdminUsersList() {
   if (!isAdminUser()) return;
   const tbody = document.getElementById("adm-users-tbody");
@@ -2467,21 +2600,27 @@ async function loadAdminUsersList() {
 
   try {
     if (isSupabaseConfigured() && CURRENT_USER) {
-      const cloudUsers = await fetchAllProfilesAdmin();
+      const [cloudUsers, pendingGrants] = await Promise.all([
+        fetchAllProfilesAdmin(),
+        fetchPendingGrantsAdmin()
+      ]);
       ADMIN_USERS_CACHE = (cloudUsers || []).map(u => ({ ...u, _source: "cloud" }));
+      ADMIN_PENDING_GRANTS_CACHE = pendingGrants || [];
     } else {
       const db = loadLocalUsersDB();
       ADMIN_USERS_CACHE = Object.values(db).map(u => ({ ...u, _source: "local" }));
+      ADMIN_PENDING_GRANTS_CACHE = [];
     }
 
     const { matchesByUser } = computeAltMatches(ADMIN_USERS_CACHE);
     const adminsCount = ADMIN_USERS_CACHE.filter(u => u.is_admin || isSuperAdminName(u.username)).length;
     const altsCount = ADMIN_USERS_CACHE.filter(u => matchesByUser.get(u.username || u.id)?.isAlt).length;
     const bannedCount = ADMIN_USERS_CACHE.filter(u => Boolean(u.is_banned)).length;
-    const modeTag = (isSupabaseConfigured() && CURRENT_USER) ? "Облако" : "Локально";
+    const modeTag = (isSupabaseConfigured() && CURRENT_USER) ? "Облако (Live)" : "Локально";
 
     summary.textContent =
       `${modeTag} • Аккаунтов: ${ADMIN_USERS_CACHE.length} • Админов: ${adminsCount} • Совпадений (твинки): ${altsCount} • Забанено: ${bannedCount}`;
+    renderAdminEconomySummary(ADMIN_USERS_CACHE, ADMIN_PENDING_GRANTS_CACHE);
     renderAdminUsersTable();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="6" style="color:#fca5a5;text-align:center">Ошибка загрузки списка пользователей: ${escapeHtml(err.message || err)}</td></tr>`;
@@ -2494,6 +2633,13 @@ function renderAdminUsersTable() {
   const altsOnly = Boolean(document.getElementById("adm-users-alts-only")?.checked);
 
   const { matchesByUser, sharedIps } = computeAltMatches(ADMIN_USERS_CACHE);
+
+  const pendingByUserId = new Map();
+  ADMIN_PENDING_GRANTS_CACHE.forEach((g) => {
+    const key = g.target_user_id;
+    if (!pendingByUserId.has(key)) pendingByUserId.set(key, []);
+    pendingByUserId.get(key).push(g);
+  });
 
   const rows = ADMIN_USERS_CACHE.filter(u => {
     const uname = u.username || u.id;
@@ -2516,6 +2662,7 @@ function renderAdminUsersTable() {
     return;
   }
 
+  const packOptionsHtml = PACKS.map(p => `<option value="${p.id}">${escapeHtml(t(p.i18nKey) || p.name)}</option>`).join("");
   const frag = document.createDocumentFragment();
   rows.forEach(u => {
     const uname = u.username || u.id;
@@ -2523,8 +2670,34 @@ function renderAdminUsersTable() {
     const isAdm = Boolean(isSuper || u.is_admin);
     const isBanned = Boolean(u.is_banned) && !isSuper;
     const colLen = Array.isArray(u.collection) ? u.collection.length : 0;
-    const userPacksArr = Array.isArray(u.quests_data?.packInventory) ? u.quests_data.packInventory : [];
-    const packOptionsHtml = PACKS.map(p => `<option value="${p.id}">${escapeHtml(t(p.i18nKey) || p.name)}</option>`).join("");
+    const packCounts = getUserPackCountsFromRecord(u);
+    const totalPacks = PACK_KEYS.reduce((sum, k) => sum + packCounts[k], 0);
+    const packPillsHtml = PACK_KEYS
+      .filter((k) => packCounts[k] > 0)
+      .map((k) => `<span class="pack-db-pill pk-${k}">${formatPackShortName(k)} ×${packCounts[k]}</span>`)
+      .join("");
+
+    const userPending = pendingByUserId.get(u.id) || [];
+    let pendingHtml = "";
+    if (userPending.length) {
+      const pParts = [];
+      const sumUc = userPending.reduce((s, g) => s + Number(g.coins_delta || 0), 0);
+      const sumUd = userPending.reduce((s, g) => s + Number(g.ud_delta || 0), 0);
+      if (sumUc) pParts.push(`${sumUc > 0 ? "+" : ""}${sumUc} UC`);
+      if (sumUd) pParts.push(`${sumUd > 0 ? "+" : ""}${sumUd.toFixed(2)} UD`);
+      const pendPackMap = {};
+      userPending.forEach((g) => {
+        if (g.pack_id && g.pack_qty > 0) {
+          pendPackMap[g.pack_id] = (pendPackMap[g.pack_id] || 0) + Number(g.pack_qty);
+        }
+      });
+      Object.entries(pendPackMap).forEach(([pid, qty]) => {
+        pParts.push(`${formatPackShortName(pid)} ×${qty}`);
+      });
+      if (userPending.some((g) => g.grant_all_cards)) pParts.push("Все карты");
+      pendingHtml = `<div class="pending-grant-badge" title="Игрок получит автоматически при входе или в реальном времени">⏳ В доставке: ${escapeHtml(pParts.join(", "))}</div>`;
+    }
+
     const altInfo = matchesByUser.get(uname) || { isAlt: false, ipPeers: [], devPeers: [] };
 
     const allIps = [...new Set([u.last_ip, ...(Array.isArray(u.known_ips) ? u.known_ips : [])].filter(Boolean))];
@@ -2566,16 +2739,25 @@ function renderAdminUsersTable() {
         </div>
       </td>
       <td>
-        <div><strong>${u.coins ?? 0} UC</strong></div>
-        <div style="font-size:0.74rem;color:var(--muted)">🃏 ${colLen} карт • 🎁 ${userPacksArr.length} паков</div>
+        <div><strong>${Number(u.coins ?? 0).toLocaleString("ru-RU")} UC</strong> • <span style="color:#86efac;font-weight:700">${Number(u.ud || 0).toFixed(2)} UD</span></div>
+        <div style="font-size:0.74rem;color:var(--muted)">🃏 ${colLen} карт • 🎁 ${totalPacks} паков</div>
+        ${packPillsHtml ? `<div class="user-pack-pills">${packPillsHtml}</div>` : ""}
+        ${pendingHtml}
       </td>
       <td>${u.wins ?? 0}W / 🔥${u.daily_streak ?? 0}д</td>
       <td>
         <div class="user-actions">
           ${!isSuper ? `<button class="btn btn-sm ${isAdm ? "btn-danger" : "btn-primary"}" data-act="toggle-admin">${isAdm ? "Снять админа" : "🛡️ Админ"}</button>` : `<span style="font-size:0.74rem;color:var(--gold)">Защищён</span>`}
           ${!isSuper ? `<button class="btn btn-sm ${isBanned ? "btn-success" : "btn-danger"}" data-act="toggle-ban">${isBanned ? "✅ Разбан" : "🚫 Бан"}</button>` : ""}
-          <button class="btn btn-sm" data-act="grant-coins">+5000 UC</button>
           <button class="btn btn-sm btn-gold" data-act="grant-all-cards">🃏 Все карты</button>
+        </div>
+        <div class="user-coin-grant">
+          <input class="input" type="number" step="any" value="5000" data-coin-qty aria-label="Сумма монет" />
+          <select class="select" data-coin-cur aria-label="Валюта">
+            <option value="uc">UC</option>
+            <option value="ud">UD</option>
+          </select>
+          <button class="btn btn-sm btn-success" type="button" data-act="grant-coins">🪙 Выдать</button>
         </div>
         <div class="user-pack-grant">
           <select class="select" data-pack-select aria-label="Редкость пака">${packOptionsHtml}</select>
@@ -2587,7 +2769,12 @@ function renderAdminUsersTable() {
 
     tr.querySelector('[data-act="toggle-admin"]')?.addEventListener("click", () => adminModifyUser(u, "toggle-admin"));
     tr.querySelector('[data-act="toggle-ban"]')?.addEventListener("click", () => adminModifyUser(u, "toggle-ban"));
-    tr.querySelector('[data-act="grant-coins"]')?.addEventListener("click", () => adminModifyUser(u, "grant-coins"));
+    tr.querySelector('[data-act="grant-coins"]')?.addEventListener("click", () => {
+      const cur = tr.querySelector('[data-coin-cur]')?.value || "uc";
+      const rawVal = parseFloat(tr.querySelector('[data-coin-qty]')?.value || "0");
+      if (!Number.isFinite(rawVal) || rawVal === 0) return toast("Введите сумму (например, 5000).");
+      adminModifyUser(u, "grant-coins", { amount: rawVal, currency: cur });
+    });
     tr.querySelector('[data-act="grant-all-cards"]')?.addEventListener("click", () => adminModifyUser(u, "grant-all-cards"));
     tr.querySelector('[data-act="grant-packs"]')?.addEventListener("click", () => {
       const packId = tr.querySelector('[data-pack-select]')?.value || "epic";
@@ -2608,6 +2795,112 @@ async function adminModifyUser(targetUser, action, opts = {}) {
     return toast("Нельзя изменить роль или забанить главного администратора s1rok_k.");
   }
 
+  const isSelf = targetUser.username.toLowerCase() === state.username.toLowerCase();
+
+  // Live delivery queue for coins / packs / all cards in Cloud mode!
+  const isGrantAction = action === "grant-coins" || action === "grant-packs" || action === "grant-all-cards";
+  if (isGrantAction && targetUser._source === "cloud") {
+    try {
+      let coinsDelta = 0;
+      let udDelta = 0;
+      let packId = null;
+      let packQty = 0;
+      let grantAllCards = false;
+      let msg = "";
+
+      if (action === "grant-coins") {
+        const cur = opts.currency === "ud" ? "ud" : "uc";
+        if (cur === "ud") {
+          udDelta = Number(Number(opts.amount || 0).toFixed(2));
+          msg = `💵 Отправлено ${udDelta > 0 ? "+" : ""}${udDelta} UD игроку ${targetUser.username} (живая доставка)!`;
+        } else {
+          coinsDelta = Math.trunc(Number(opts.amount || 5000));
+          msg = `🪙 Отправлено ${coinsDelta > 0 ? "+" : ""}${coinsDelta} UC игроку ${targetUser.username} (живая доставка)!`;
+        }
+      } else if (action === "grant-packs") {
+        const packObj = PACKS.find(p => p.id === opts.packId);
+        if (!packObj) return toast("Неизвестный тип пака.");
+        packId = packObj.id;
+        packQty = Math.max(1, Math.min(100, parseInt(opts.qty, 10) || 1));
+        msg = `🎁 Отправлено: ${t(packObj.i18nKey) || packObj.name} ×${packQty} игроку ${targetUser.username} (живая доставка)!`;
+      } else if (action === "grant-all-cards") {
+        grantAllCards = true;
+        msg = `🃏 Все ${ALL_CARDS.length} карт отправлены игроку ${targetUser.username} (живая доставка)!`;
+      }
+
+      const res = await sendAdminGrant({
+        targetUserId: targetUser.id,
+        targetUsername: targetUser.username,
+        grantedBy: state.username,
+        coinsDelta,
+        udDelta,
+        packId,
+        packQty,
+        grantAllCards
+      });
+
+      if (res.mode === "live_queue") {
+        playCoin();
+        toast(msg);
+        if (isSelf) {
+          await claimPendingAdminGrants({ silentEmpty: true });
+        }
+        await loadAdminUsersList();
+        // Refresh again after 1.6s so if the target player was online and auto-claimed, we see updated DB totals immediately
+        if (!isSelf) {
+          setTimeout(() => {
+            if (document.getElementById("sec-admin")?.classList.contains("active")) {
+              loadAdminUsersList();
+            }
+          }, 1600);
+        }
+        return;
+      }
+
+      // If user hasn't run updated schema.sql yet, fall back to direct profile update + broadcast ping + warning
+      if (res.mode === "schema_missing") {
+        const patch = {};
+        if (coinsDelta) patch.coins = Math.max(0, (targetUser.coins || 0) + coinsDelta);
+        if (udDelta) patch.ud = Math.max(0, Number(((Number(targetUser.ud) || 0) + udDelta).toFixed(2)));
+        if (packId && packQty > 0) {
+          const baseQuests = (targetUser.quests_data && typeof targetUser.quests_data === "object")
+            ? { ...targetUser.quests_data }
+            : {};
+          const existingPacks = Array.isArray(baseQuests.packInventory) ? [...baseQuests.packInventory] : [];
+          for (let i = 0; i < packQty; i++) existingPacks.push(packId);
+          baseQuests.packInventory = existingPacks;
+          patch.quests_data = baseQuests;
+          patch.pack_counts = computePackCounts(existingPacks);
+          patch.total_packs = existingPacks.length;
+        }
+        if (grantAllCards) {
+          const existing = Array.isArray(targetUser.collection) ? [...targetUser.collection] : [];
+          const set = new Set(existing);
+          ALL_CARDS.forEach(c => { if (!set.has(c.id)) existing.push(c.id); });
+          patch.collection = existing;
+        }
+        await updateProfileAdmin(targetUser.id, patch);
+        pingUserInbox(targetUser.id, { forceReload: true }).catch(() => {});
+        if (isSelf) {
+          if (patch.coins !== undefined) state.coins = patch.coins;
+          if (patch.ud !== undefined) state.ud = patch.ud;
+          if (patch.collection !== undefined) state.collection = patch.collection;
+          if (patch.quests_data?.packInventory) state.packInventory = [...patch.quests_data.packInventory];
+          saveState();
+          renderCollection();
+          renderMyPacks();
+        }
+        playCoin();
+        toast("⚠️ Выдано напрямую, но выполните новый supabase/schema.sql в Supabase SQL Editor для полноценной живой доставки!");
+        await loadAdminUsersList();
+        return;
+      }
+    } catch (err) {
+      toast(`Ошибка выдачи: ${err.message || err}`);
+      return;
+    }
+  }
+
   let patch = {};
   let msg = "";
 
@@ -2624,8 +2917,16 @@ async function adminModifyUser(targetUser, action, opts = {}) {
       ? `🚫 Пользователь ${targetUser.username} заблокирован!`
       : `✅ Пользователь ${targetUser.username} разблокирован!`;
   } else if (action === "grant-coins") {
-    patch = { coins: (targetUser.coins || 0) + 5000 };
-    msg = `🪙 Выдано +5000 UC пользователю ${targetUser.username}!`;
+    const cur = opts.currency === "ud" ? "ud" : "uc";
+    if (cur === "ud") {
+      const d = Number(Number(opts.amount || 0).toFixed(2));
+      patch = { ud: Math.max(0, Number(((Number(targetUser.ud) || 0) + d).toFixed(2))) };
+      msg = `💵 Выдано ${d > 0 ? "+" : ""}${d} UD пользователю ${targetUser.username}!`;
+    } else {
+      const d = Math.trunc(Number(opts.amount || 5000));
+      patch = { coins: Math.max(0, (targetUser.coins || 0) + d) };
+      msg = `🪙 Выдано ${d > 0 ? "+" : ""}${d} UC пользователю ${targetUser.username}!`;
+    }
   } else if (action === "grant-all-cards") {
     const existing = Array.isArray(targetUser.collection) ? [...targetUser.collection] : [];
     const set = new Set(existing);
@@ -2636,7 +2937,6 @@ async function adminModifyUser(targetUser, action, opts = {}) {
     const packObj = PACKS.find(p => p.id === opts.packId);
     if (!packObj) return toast("Неизвестный тип пака.");
     const qty = Math.max(1, Math.min(100, parseInt(opts.qty, 10) || 1));
-    const isSelf = targetUser.username.toLowerCase() === state.username.toLowerCase();
     const baseQuests = (targetUser.quests_data && typeof targetUser.quests_data === "object")
       ? { ...targetUser.quests_data }
       : (isSelf && state.quests ? { ...state.quests } : {});
@@ -2645,7 +2945,11 @@ async function adminModifyUser(targetUser, action, opts = {}) {
       : (isSelf && Array.isArray(state.packInventory) ? [...state.packInventory] : []);
     for (let i = 0; i < qty; i++) existingPacks.push(packObj.id);
     baseQuests.packInventory = existingPacks;
-    patch = { quests_data: baseQuests };
+    patch = {
+      quests_data: baseQuests,
+      pack_counts: computePackCounts(existingPacks),
+      total_packs: existingPacks.length
+    };
     msg = `🎁 Выдано: ${t(packObj.i18nKey) || packObj.name} ×${qty} пользователю ${targetUser.username}!`;
   }
 
@@ -2661,8 +2965,9 @@ async function adminModifyUser(targetUser, action, opts = {}) {
       }
     }
 
-    if (targetUser.username.toLowerCase() === state.username.toLowerCase()) {
+    if (isSelf) {
       if (patch.coins !== undefined) state.coins = patch.coins;
+      if (patch.ud !== undefined) state.ud = patch.ud;
       if (patch.collection !== undefined) state.collection = patch.collection;
       if (patch.is_admin !== undefined) state.isAdmin = patch.is_admin;
       if (patch.quests_data !== undefined) {
@@ -2681,6 +2986,137 @@ async function adminModifyUser(targetUser, action, opts = {}) {
   } catch (err) {
     toast(`Ошибка обновления пользователя: ${err.message || err}`);
   }
+}
+
+// ============================================================
+// LIVE DELIVERY RECEIVER FOR RECIPIENT PLAYER
+// ============================================================
+async function claimPendingAdminGrants({ silentEmpty = true, forceReloadProfile = false } = {}) {
+  if (!CURRENT_USER || !isAuthenticatedPlayer()) return;
+  if (liveGrantClaimInFlight) return;
+  liveGrantClaimInFlight = true;
+
+  try {
+    const grants = await claimMyAdminGrants();
+    if (!grants.length) {
+      // Fallback: if schema.sql hasn't been deployed yet and admin sent forceReload broadcast
+      if (forceReloadProfile) {
+        const fresh = await loadCloudProfile(CURRENT_USER.id);
+        if (fresh) {
+          let changed = false;
+          if (typeof fresh.coins === "number" && fresh.coins !== state.coins) {
+            state.coins = fresh.coins;
+            changed = true;
+          }
+          if (fresh.ud !== undefined && Number(fresh.ud) !== Number(state.ud || 0)) {
+            state.ud = Number(fresh.ud || 0);
+            changed = true;
+          }
+          const cloudInv = Array.isArray(fresh.quests_data?.packInventory)
+            ? fresh.quests_data.packInventory
+            : expandPackCounts(fresh.pack_counts);
+          if (cloudInv.length !== (state.packInventory || []).length) {
+            state.packInventory = [...cloudInv];
+            changed = true;
+          }
+          if (changed) {
+            saveState();
+            playCoin();
+            toast("🎁 Получено обновление баланса / паков от администратора!");
+          }
+        }
+      }
+      return;
+    }
+
+    let totalCoins = 0;
+    let totalUd = 0;
+    const packsAdded = {};
+    let grantedAllCards = false;
+    const senders = new Set();
+
+    for (const g of grants) {
+      if (g.granted_by) senders.add(g.granted_by);
+      const dc = Math.trunc(Number(g.coins_delta || 0));
+      const du = Number(Number(g.ud_delta || 0).toFixed(2));
+      if (dc) {
+        state.coins = Math.max(0, (state.coins || 0) + dc);
+        totalCoins += dc;
+      }
+      if (du) {
+        state.ud = Math.max(0, Number(((state.ud || 0) + du).toFixed(2)));
+        totalUd = Number((totalUd + du).toFixed(2));
+      }
+      if (g.pack_id && Number(g.pack_qty) > 0) {
+        const qty = Math.min(200, Math.max(0, parseInt(g.pack_qty, 10) || 0));
+        if (!Array.isArray(state.packInventory)) state.packInventory = [];
+        for (let i = 0; i < qty; i++) state.packInventory.push(g.pack_id);
+        packsAdded[g.pack_id] = (packsAdded[g.pack_id] || 0) + qty;
+      }
+      if (g.grant_all_cards) {
+        const owned = new Set(state.collection);
+        ALL_CARDS.forEach(c => { if (!owned.has(c.id)) state.collection.push(c.id); });
+        grantedAllCards = true;
+      }
+    }
+
+    saveState();
+    renderCollection();
+    renderSquad();
+    renderPacks();
+    renderMyPacks();
+
+    const parts = [];
+    if (totalCoins) parts.push(`${totalCoins > 0 ? "+" : ""}${totalCoins.toLocaleString("ru-RU")} UC`);
+    if (totalUd) parts.push(`${totalUd > 0 ? "+" : ""}${totalUd.toFixed(2)} UD`);
+    Object.entries(packsAdded).forEach(([pid, qty]) => {
+      const pObj = PACKS.find(p => p.id === pid);
+      parts.push(`${pObj ? (t(pObj.i18nKey) || pObj.name) : pid} ×${qty}`);
+    });
+    if (grantedAllCards) parts.push(`Все ${ALL_CARDS.length} карт`);
+
+    if (parts.length) {
+      if (grantedAllCards || Object.keys(packsAdded).length > 0) playWin();
+      else playCoin();
+      const fromTxt = senders.size ? ` от ${[...senders].join(", ")}` : "";
+      toast(`🎁 Живая доставка${fromTxt}: ${parts.join(", ")}!`);
+    }
+  } catch (err) {
+    console.warn("claimPendingAdminGrants error:", err);
+  } finally {
+    liveGrantClaimInFlight = false;
+  }
+}
+
+function stopLiveGrantListener() {
+  if (liveGrantPollHandle) {
+    clearInterval(liveGrantPollHandle);
+    liveGrantPollHandle = null;
+  }
+  if (liveGrantUnsubscribe) {
+    const unsub = liveGrantUnsubscribe;
+    liveGrantUnsubscribe = null;
+    try { unsub(); } catch {}
+  }
+}
+
+async function startLiveGrantListener(userId) {
+  stopLiveGrantListener();
+  if (!userId || !isSupabaseConfigured()) return;
+
+  liveGrantUnsubscribe = await subscribeToAdminGrants(userId, ({ payload }) => {
+    claimPendingAdminGrants({
+      silentEmpty: true,
+      forceReloadProfile: Boolean(payload?.forceReload)
+    });
+  });
+
+  // Fallback polling every 8 seconds in case Realtime WebSocket sleeps on mobile
+  liveGrantPollHandle = setInterval(() => {
+    if (!document.hidden && CURRENT_USER) {
+      claimPendingAdminGrants({ silentEmpty: true });
+    }
+  }, 8000);
 }
 
 function openAdminEditCard(card) {
@@ -2816,6 +3252,7 @@ function bindAdminPanel() {
   });
 
   document.getElementById("adm-users-refresh-btn").addEventListener("click", loadAdminUsersList);
+  document.getElementById("adm-export-economy-csv-btn")?.addEventListener("click", exportAdminEconomyCsv);
   document.getElementById("adm-users-search").addEventListener("input", debounce(renderAdminUsersTable, 120));
   document.getElementById("adm-users-alts-only")?.addEventListener("change", renderAdminUsersTable);
 
@@ -3097,6 +3534,7 @@ function bindModals() {
   });
 
   document.getElementById("auth-logout-btn").addEventListener("click", async () => {
+    stopLiveGrantListener();
     await signOutUser();
     CURRENT_USER = null;
     state.username = t("profileGuest");
@@ -3217,7 +3655,13 @@ async function handleCloudUserSignedIn(user) {
     state.freeDropsUsed = profile.free_drops_used || 0;
     state.quests = profile.quests_data || state.quests;
     state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
-    state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
+    if (Array.isArray(state.quests?.packInventory) && state.quests.packInventory.length > 0) {
+      state.packInventory = [...state.quests.packInventory];
+    } else if (profile.pack_counts && typeof profile.pack_counts === "object") {
+      state.packInventory = expandPackCounts(profile.pack_counts);
+    } else {
+      state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
+    }
     state.lastIp = CLIENT_IDENTITY.ip || profile.last_ip || "";
     state.knownIps = mergeKnownIps(profile.known_ips, state.lastIp);
     state.deviceId = CLIENT_IDENTITY.deviceId || profile.device_id || "";
@@ -3239,6 +3683,8 @@ async function handleCloudUserSignedIn(user) {
   renderPacks();
   renderCollection();
   renderSquad();
+  startLiveGrantListener(user.id).catch(() => {});
+  claimPendingAdminGrants({ silentEmpty: true }).catch(() => {});
   return true;
 }
 
@@ -5587,9 +6033,15 @@ async function initUpdateChecker() {
 
   setInterval(checkForUpdate, 60000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) checkForUpdate();
+    if (!document.hidden) {
+      checkForUpdate();
+      if (CURRENT_USER) claimPendingAdminGrants({ silentEmpty: true });
+    }
   });
-  window.addEventListener("focus", checkForUpdate);
+  window.addEventListener("focus", () => {
+    checkForUpdate();
+    if (CURRENT_USER) claimPendingAdminGrants({ silentEmpty: true });
+  });
 }
 
 bindHomeDashboard();

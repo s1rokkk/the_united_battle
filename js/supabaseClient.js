@@ -2,6 +2,38 @@ import { APP_CONFIG } from "./config.js";
 
 let supabase = null;
 
+export const PACK_KEYS = ["free", "rare", "super_rare", "epic", "mythic", "legendary", "elite"];
+
+export function computePackCounts(packInventory) {
+  const counts = {
+    free: 0,
+    rare: 0,
+    super_rare: 0,
+    epic: 0,
+    mythic: 0,
+    legendary: 0,
+    elite: 0
+  };
+  if (Array.isArray(packInventory)) {
+    for (const id of packInventory) {
+      if (Object.prototype.hasOwnProperty.call(counts, id)) {
+        counts[id]++;
+      }
+    }
+  }
+  return counts;
+}
+
+export function expandPackCounts(packCounts) {
+  const arr = [];
+  if (!packCounts || typeof packCounts !== "object") return arr;
+  for (const key of PACK_KEYS) {
+    const qty = Math.max(0, parseInt(packCounts[key], 10) || 0);
+    for (let i = 0; i < qty; i++) arr.push(key);
+  }
+  return arr;
+}
+
 function sanitizeSupabaseUrl(raw) {
   const s = String(raw || "").trim();
   if (!s) return "";
@@ -80,7 +112,6 @@ export async function checkCloudRegistrationAllowed(identity = {}) {
       p_device_id: identity.deviceId || ""
     });
     if (error) {
-      // If SQL function not deployed yet, do not crash registration
       console.warn("check_registration_allowed RPC unavailable:", error.message);
       return { allowed: true, reason: null };
     }
@@ -100,7 +131,6 @@ export async function signUpUsername(username, password, identity = {}) {
 
   const isSuper = APP_CONFIG.SUPER_ADMINS.map(u => u.toLowerCase()).includes(cleanUser.toLowerCase());
 
-  // Server-side anti-alt check (skipped for super-admin)
   if (!isSuper) {
     const check = await checkCloudRegistrationAllowed(identity);
     if (!check.allowed) {
@@ -130,13 +160,15 @@ export async function signUpUsername(username, password, identity = {}) {
   }
   if (data.user) {
     const nowIso = new Date().toISOString();
-    await client.from("profiles").upsert({
+    const baseRow = {
       id: data.user.id,
       username: cleanUser,
       is_admin: isSuper,
       is_banned: false,
       coins: APP_CONFIG.STARTING_COINS,
       ud: 0,
+      pack_counts: computePackCounts([]),
+      total_packs: 0,
       collection: [],
       card_upgrades: {},
       squad: [null, null, null, null, null],
@@ -153,7 +185,13 @@ export async function signUpUsername(username, password, identity = {}) {
       device_fp: identity.deviceFp || null,
       device_info: identity.deviceInfo || null,
       last_seen_at: nowIso
-    });
+    };
+    const { error: upErr } = await client.from("profiles").upsert(baseRow);
+    if (upErr && /pack_counts|total_packs/i.test(upErr.message || "")) {
+      delete baseRow.pack_counts;
+      delete baseRow.total_packs;
+      await client.from("profiles").upsert(baseRow);
+    }
   }
   return data.user;
 }
@@ -209,11 +247,14 @@ export async function saveCloudProfile(userId, state) {
   const client = await initSupabase();
   if (!client || !userId) return;
   const nowIso = new Date().toISOString();
+  const inv = Array.isArray(state.packInventory) ? state.packInventory : [];
   const payload = {
     id: userId,
     username: state.username,
     coins: state.coins,
     ud: Number((state.ud || 0).toFixed(2)),
+    pack_counts: computePackCounts(inv),
+    total_packs: inv.length,
     collection: state.collection,
     card_upgrades: state.cardUpgrades || {},
     squad: state.squad,
@@ -233,7 +274,12 @@ export async function saveCloudProfile(userId, state) {
   if (state.deviceInfo) payload.device_info = state.deviceInfo;
   payload.last_seen_at = nowIso;
 
-  await client.from("profiles").upsert(payload);
+  const { error } = await client.from("profiles").upsert(payload);
+  if (error && /pack_counts|total_packs/i.test(error.message || "")) {
+    delete payload.pack_counts;
+    delete payload.total_packs;
+    await client.from("profiles").upsert(payload);
+  }
 }
 
 export async function fetchLeaderboard() {
@@ -247,11 +293,22 @@ export async function fetchLeaderboard() {
 export async function fetchAllProfilesAdmin() {
   const client = await initSupabase();
   if (!client) return null;
-  const { data, error } = await client
+  const fullCols = "id, username, is_admin, is_banned, coins, ud, pack_counts, total_packs, collection, card_upgrades, quests_data, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at";
+  let { data, error } = await client
     .from("profiles")
-    .select("id, username, is_admin, is_banned, coins, ud, collection, card_upgrades, quests_data, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at")
+    .select(fullCols)
     .order("is_admin", { ascending: false })
     .order("created_at", { ascending: false });
+  if (error && /pack_counts|total_packs/i.test(error.message || "")) {
+    const legacyCols = "id, username, is_admin, is_banned, coins, ud, collection, card_upgrades, quests_data, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at";
+    const retry = await client
+      .from("profiles")
+      .select(legacyCols)
+      .order("is_admin", { ascending: false })
+      .order("created_at", { ascending: false });
+    data = retry.data;
+    error = retry.error;
+  }
   if (error) throw error;
   return data || [];
 }
@@ -259,12 +316,212 @@ export async function fetchAllProfilesAdmin() {
 export async function updateProfileAdmin(targetId, patch) {
   const client = await initSupabase();
   if (!client) throw new Error("Сервер базы данных не подключён.");
-  const { data, error } = await client
+  const fullPatch = { ...patch, updated_at: new Date().toISOString() };
+  let { data, error } = await client
     .from("profiles")
-    .update({ ...patch, updated_at: new Date().toISOString() })
+    .update(fullPatch)
     .eq("id", targetId)
     .select()
     .single();
+  if (error && /pack_counts|total_packs/i.test(error.message || "")) {
+    delete fullPatch.pack_counts;
+    delete fullPatch.total_packs;
+    const retry = await client
+      .from("profiles")
+      .update(fullPatch)
+      .eq("id", targetId)
+      .select()
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
   if (error) throw error;
   return data;
+}
+
+// ============================================================
+// LIVE ADMIN GRANTS DELIVERY (admin_grants + Realtime Broadcast)
+// ============================================================
+export async function pingUserInbox(targetUserId, payload = {}) {
+  const client = await initSupabase();
+  if (!client || !targetUserId) return;
+  const ch = client.channel(`ub_inbox_${targetUserId}`, {
+    config: { broadcast: { self: false, ack: true } }
+  });
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
+      resolve();
+    };
+    const guard = setTimeout(finish, 2500);
+    ch.subscribe(async (status) => {
+      if (status === "SUBSCRIBED") {
+        try {
+          await ch.send({
+            type: "broadcast",
+            event: "grant_arrived",
+            payload: { ...payload, at: Date.now() }
+          });
+        } catch {}
+        finish();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        finish();
+      }
+    });
+  });
+  try { await ch.unsubscribe(); } catch {}
+}
+
+export async function sendAdminGrant({
+  targetUserId,
+  targetUsername,
+  grantedBy,
+  coinsDelta = 0,
+  udDelta = 0,
+  packId = null,
+  packQty = 0,
+  grantAllCards = false,
+  note = null
+}) {
+  const client = await initSupabase();
+  if (!client) throw new Error("Сервер базы данных не подключён.");
+
+  // 1) Try atomic SECURITY DEFINER RPC first
+  const { data: rpcData, error: rpcError } = await client.rpc("admin_send_grant", {
+    p_target_user_id: targetUserId,
+    p_coins_delta: Math.trunc(Number(coinsDelta) || 0),
+    p_ud_delta: Number((Number(udDelta) || 0).toFixed(2)),
+    p_pack_id: packId || null,
+    p_pack_qty: Math.max(0, Math.trunc(Number(packQty) || 0)),
+    p_grant_all_cards: Boolean(grantAllCards),
+    p_note: note || null
+  });
+
+  if (!rpcError && rpcData) {
+    pingUserInbox(targetUserId, { grantId: rpcData.id }).catch(() => {});
+    return { mode: "live_queue", grant: rpcData };
+  }
+
+  // 2) Fallback: direct insert into admin_grants if table exists without RPC
+  const rpcMsg = String(rpcError?.message || "");
+  if (/admin_send_grant/i.test(rpcMsg) || rpcError?.code === "PGRST202") {
+    const { data: insData, error: insError } = await client
+      .from("admin_grants")
+      .insert({
+        target_user_id: targetUserId,
+        target_username: targetUsername,
+        granted_by: grantedBy || "Admin",
+        coins_delta: Math.trunc(Number(coinsDelta) || 0),
+        ud_delta: Number((Number(udDelta) || 0).toFixed(2)),
+        pack_id: packId || null,
+        pack_qty: Math.max(0, Math.trunc(Number(packQty) || 0)),
+        grant_all_cards: Boolean(grantAllCards),
+        note: note || null,
+        claimed: false
+      })
+      .select()
+      .single();
+
+    if (!insError && insData) {
+      pingUserInbox(targetUserId, { grantId: insData.id }).catch(() => {});
+      return { mode: "live_queue", grant: insData };
+    }
+
+    if (insError && (/admin_grants/i.test(insError.message || "") || insError.code === "42P01" || insError.code === "PGRST205")) {
+      return { mode: "schema_missing", error: insError };
+    }
+    throw insError;
+  }
+
+  if (/admin_grants/i.test(rpcMsg) || rpcError?.code === "42P01" || rpcError?.code === "PGRST205") {
+    return { mode: "schema_missing", error: rpcError };
+  }
+
+  throw rpcError;
+}
+
+export async function claimMyAdminGrants() {
+  const client = await initSupabase();
+  if (!client) return [];
+
+  const { data, error } = await client.rpc("claim_my_admin_grants");
+  if (!error) {
+    return Array.isArray(data) ? data : [];
+  }
+
+  // Fallback if RPC not yet deployed but table exists
+  const msg = String(error?.message || "");
+  if (/claim_my_admin_grants/i.test(msg) || error?.code === "PGRST202") {
+    const { data: userWrap } = await client.auth.getUser();
+    const uid = userWrap?.user?.id;
+    if (!uid) return [];
+    const { data: rows, error: selErr } = await client
+      .from("admin_grants")
+      .select("*")
+      .eq("target_user_id", uid)
+      .eq("claimed", false)
+      .order("created_at", { ascending: true });
+    if (selErr || !Array.isArray(rows) || !rows.length) return [];
+    const ids = rows.map(r => r.id);
+    const { data: updated } = await client
+      .from("admin_grants")
+      .update({ claimed: true, claimed_at: new Date().toISOString() })
+      .in("id", ids)
+      .eq("claimed", false)
+      .select();
+    return Array.isArray(updated) ? updated : [];
+  }
+
+  return [];
+}
+
+export async function fetchPendingGrantsAdmin() {
+  const client = await initSupabase();
+  if (!client) return [];
+  try {
+    const { data, error } = await client
+      .from("admin_grants")
+      .select("id, target_user_id, target_username, granted_by, coins_delta, ud_delta, pack_id, pack_qty, grant_all_cards, created_at")
+      .eq("claimed", false)
+      .order("created_at", { ascending: false });
+    if (error) return [];
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function subscribeToAdminGrants(userId, onGrantSignal) {
+  const client = await initSupabase();
+  if (!client || !userId) return () => {};
+
+  const ch = client.channel(`ub_inbox_${userId}`, {
+    config: { broadcast: { self: false } }
+  });
+
+  ch.on("broadcast", { event: "grant_arrived" }, (msg) => {
+    onGrantSignal?.({ source: "broadcast", payload: msg?.payload || {} });
+  });
+
+  ch.on(
+    "postgres_changes",
+    {
+      event: "INSERT",
+      schema: "public",
+      table: "admin_grants",
+      filter: `target_user_id=eq.${userId}`
+    },
+    (payload) => {
+      onGrantSignal?.({ source: "postgres", payload: payload?.new || {} });
+    }
+  );
+
+  ch.subscribe();
+
+  return async () => {
+    try { await ch.unsubscribe(); } catch {}
+  };
 }
