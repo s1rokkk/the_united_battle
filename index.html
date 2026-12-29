@@ -631,8 +631,12 @@
               <h3 style="margin-bottom:2px">Registered Users &amp; Roles</h3>
               <p id="adm-users-summary" style="font-size:0.82rem;color:var(--muted)">Loading users...</p>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <input id="adm-users-search" class="input" type="search" placeholder="Search username..." style="padding:7px 11px" />
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+              <label class="filter-check" style="font-size:0.8rem">
+                <input id="adm-users-alts-only" type="checkbox" />
+                <span>⚠️ Только твинки</span>
+              </label>
+              <input id="adm-users-search" class="input" type="search" placeholder="Поиск по нику, IP или устройству..." style="padding:7px 11px;min-width:230px" />
               <button id="adm-users-refresh-btn" class="btn btn-sm btn-primary">Refresh</button>
             </div>
           </div>
@@ -642,8 +646,8 @@
                 <tr>
                   <th>User</th>
                   <th>Role</th>
-                  <th>Balance</th>
-                  <th>Cards</th>
+                  <th>IP / Устройство</th>
+                  <th>Balance / Cards</th>
                   <th>Wins / Streak</th>
                   <th>Actions</th>
                 </tr>

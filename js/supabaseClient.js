@@ -7,7 +7,7 @@ function sanitizeSupabaseUrl(raw) {
   if (!s) return "";
   try {
     const u = new URL(s.startsWith("http") ? s : `https://${s}`);
-    return u.origin; // Always strip any accidental path like /rest/v1 or /auth/v1
+    return u.origin;
   } catch {
     return "";
   }
@@ -70,15 +70,48 @@ export async function initSupabase() {
   }
 }
 
-export async function signUpUsername(username, password) {
+export async function checkCloudRegistrationAllowed(identity = {}) {
+  const client = await initSupabase();
+  if (!client) return { allowed: true, reason: null };
+  try {
+    const { data, error } = await client.rpc("check_registration_allowed", {
+      p_ip: identity.ip || "",
+      p_device_fp: identity.deviceFp || "",
+      p_device_id: identity.deviceId || ""
+    });
+    if (error) {
+      // If SQL function not deployed yet, do not crash registration
+      console.warn("check_registration_allowed RPC unavailable:", error.message);
+      return { allowed: true, reason: null };
+    }
+    if (data && typeof data.allowed === "boolean") {
+      return data;
+    }
+  } catch {}
+  return { allowed: true, reason: null };
+}
+
+export async function signUpUsername(username, password, identity = {}) {
   const client = await initSupabase();
   if (!client) throw new Error("Сервер базы данных не подключён.");
   const cleanUser = (username || "").trim();
   if (cleanUser.length < 2) throw new Error("Никнейм должен быть от 2 символов.");
   if (!password || password.length < 6) throw new Error("Пароль должен быть минимум 6 символов.");
 
-  const internalEmail = usernameToInternalEmail(cleanUser);
   const isSuper = APP_CONFIG.SUPER_ADMINS.map(u => u.toLowerCase()).includes(cleanUser.toLowerCase());
+
+  // Server-side anti-alt check (skipped for super-admin)
+  if (!isSuper) {
+    const check = await checkCloudRegistrationAllowed(identity);
+    if (!check.allowed) {
+      if (check.reason === "ip") {
+        throw new Error("Защита от вторых аккаунтов: с этого IP-адреса уже зарегистрирован аккаунт. Войдите в существующий.");
+      }
+      throw new Error("Защита от вторых аккаунтов: с этого устройства уже зарегистрирован аккаунт. Войдите в существующий.");
+    }
+  }
+
+  const internalEmail = usernameToInternalEmail(cleanUser);
 
   const { data, error } = await client.auth.signUp({
     email: internalEmail,
@@ -96,10 +129,12 @@ export async function signUpUsername(username, password) {
     throw new Error(msg || "Ошибка регистрации");
   }
   if (data.user) {
+    const nowIso = new Date().toISOString();
     await client.from("profiles").upsert({
       id: data.user.id,
       username: cleanUser,
       is_admin: isSuper,
+      is_banned: false,
       coins: APP_CONFIG.STARTING_COINS,
       ud: 0,
       collection: [],
@@ -111,7 +146,13 @@ export async function signUpUsername(username, password) {
       daily_streak: 0,
       free_drops_msk: null,
       free_drops_used: 0,
-      quests_data: {}
+      quests_data: {},
+      last_ip: identity.ip || null,
+      known_ips: identity.ip ? [identity.ip] : [],
+      device_id: identity.deviceId || null,
+      device_fp: identity.deviceFp || null,
+      device_info: identity.deviceInfo || null,
+      last_seen_at: nowIso
     });
   }
   return data.user;
@@ -167,7 +208,8 @@ export async function loadCloudProfile(userId) {
 export async function saveCloudProfile(userId, state) {
   const client = await initSupabase();
   if (!client || !userId) return;
-  await client.from("profiles").upsert({
+  const nowIso = new Date().toISOString();
+  const payload = {
     id: userId,
     username: state.username,
     coins: state.coins,
@@ -182,8 +224,16 @@ export async function saveCloudProfile(userId, state) {
     free_drops_msk: state.freeDropsMsk || null,
     free_drops_used: state.freeDropsUsed || 0,
     quests_data: state.quests || {},
-    updated_at: new Date().toISOString()
-  });
+    updated_at: nowIso
+  };
+  if (state.lastIp) payload.last_ip = state.lastIp;
+  if (Array.isArray(state.knownIps) && state.knownIps.length) payload.known_ips = state.knownIps;
+  if (state.deviceId) payload.device_id = state.deviceId;
+  if (state.deviceFp) payload.device_fp = state.deviceFp;
+  if (state.deviceInfo) payload.device_info = state.deviceInfo;
+  payload.last_seen_at = nowIso;
+
+  await client.from("profiles").upsert(payload);
 }
 
 export async function fetchLeaderboard() {
@@ -199,7 +249,7 @@ export async function fetchAllProfilesAdmin() {
   if (!client) return null;
   const { data, error } = await client
     .from("profiles")
-    .select("id, username, is_admin, coins, ud, collection, card_upgrades, wins, losses, daily_streak, last_daily_msk, free_drops_used, created_at, updated_at")
+    .select("id, username, is_admin, is_banned, coins, ud, collection, card_upgrades, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at")
     .order("is_admin", { ascending: false })
     .order("created_at", { ascending: false });
   if (error) throw error;

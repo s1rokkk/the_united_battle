@@ -72,6 +72,22 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ ok: true, basePath: BASE_PATH || "/" }));
     }
 
+    // Client IP endpoint (for IP tracking & anti-alt protection)
+    if (pathname === "/api/ip") {
+      const xff = req.headers["x-forwarded-for"];
+      const rawIp =
+        (typeof xff === "string" ? xff.split(",")[0].trim() : "") ||
+        req.headers["x-real-ip"] ||
+        req.socket?.remoteAddress ||
+        "";
+      const ip = String(rawIp).replace(/^::ffff:/, "").trim();
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store"
+      });
+      return res.end(JSON.stringify({ ip, userAgent: req.headers["user-agent"] || "" }));
+    }
+
     // Server-side cached YouTube search proxy
     if (pathname === "/api/youtube") {
       const q = (reqUrl.searchParams.get("q") || "").trim();

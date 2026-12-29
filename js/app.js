@@ -1,6 +1,7 @@
 import { APP_CONFIG } from "./config.js";
 import { findMatchOrBot, joinMatchRoom } from "./multiplayer.js";
 import { I18N, LANG_META } from "./i18n.js";
+import { collectClientIdentity, mergeKnownIps } from "./security.js";
 import {
   getCachedVideoId,
   setCachedVideoId,
@@ -294,10 +295,19 @@ let blitz = {
   locked: false
 };
 
+const REGISTERED_DEVICE_USER_KEY = "ub_registered_user_v1";
+let CLIENT_IDENTITY = { ip: "", deviceId: "", deviceFp: "", deviceInfo: "" };
+
 let state = {
   username: "Guest",
   isLoggedIn: false,
   isAdmin: false,
+  isBanned: false,
+  lastIp: "",
+  knownIps: [],
+  deviceId: "",
+  deviceFp: "",
+  deviceInfo: "",
   coins: APP_CONFIG.STARTING_COINS,
   ud: 0,
   avatarDataUrl: "",
@@ -579,6 +589,79 @@ function debounce(fn, delay = 150) {
   };
 }
 
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function refreshClientIdentity(force = false) {
+  try {
+    CLIENT_IDENTITY = await collectClientIdentity({ forceRefresh: force });
+    if (CLIENT_IDENTITY.ip) {
+      state.lastIp = CLIENT_IDENTITY.ip;
+      state.knownIps = mergeKnownIps(state.knownIps, CLIENT_IDENTITY.ip);
+    }
+    if (CLIENT_IDENTITY.deviceId) state.deviceId = CLIENT_IDENTITY.deviceId;
+    if (CLIENT_IDENTITY.deviceFp) state.deviceFp = CLIENT_IDENTITY.deviceFp;
+    if (CLIENT_IDENTITY.deviceInfo) state.deviceInfo = CLIENT_IDENTITY.deviceInfo;
+  } catch {}
+  return CLIENT_IDENTITY;
+}
+
+function computeAltMatches(users) {
+  const byIp = new Map();
+  const byDevId = new Map();
+  const byDevFp = new Map();
+
+  const addTo = (map, key, uname) => {
+    const clean = String(key || "").trim();
+    if (!clean) return;
+    if (!map.has(clean)) map.set(clean, new Set());
+    map.get(clean).add(uname);
+  };
+
+  users.forEach((u) => {
+    const uname = u.username || u.id;
+    addTo(byIp, u.last_ip, uname);
+    if (Array.isArray(u.known_ips)) {
+      u.known_ips.forEach((ip) => addTo(byIp, ip, uname));
+    }
+    addTo(byDevId, u.device_id, uname);
+    addTo(byDevFp, u.device_fp, uname);
+  });
+
+  const sharedIps = new Set([...byIp.entries()].filter(([, set]) => set.size > 1).map(([ip]) => ip));
+
+  const matchesByUser = new Map();
+  users.forEach((u) => {
+    const uname = u.username || u.id;
+    const ipPeers = new Set();
+    const devPeers = new Set();
+
+    const ips = [u.last_ip, ...(Array.isArray(u.known_ips) ? u.known_ips : [])].filter(Boolean);
+    ips.forEach((ip) => {
+      const s = byIp.get(String(ip).trim());
+      if (s && s.size > 1) s.forEach((p) => { if (p !== uname) ipPeers.add(p); });
+    });
+
+    [byDevId.get(String(u.device_id || "").trim()), byDevFp.get(String(u.device_fp || "").trim())].forEach((s) => {
+      if (s && s.size > 1) s.forEach((p) => { if (p !== uname) devPeers.add(p); });
+    });
+
+    matchesByUser.set(uname, {
+      isAlt: ipPeers.size > 0 || devPeers.size > 0,
+      ipPeers: [...ipPeers],
+      devPeers: [...devPeers],
+      sharedIps
+    });
+  });
+
+  return { matchesByUser, sharedIps };
+}
+
 function isSuperAdminName(name) {
   if (!name) return false;
   return APP_CONFIG.SUPER_ADMINS.map(u => u.toLowerCase()).includes(name.trim().toLowerCase());
@@ -655,6 +738,13 @@ function syncCurrentToLocalDB() {
       daily_streak: state.dailyStreak,
       free_drops_msk: state.freeDropsMsk,
       free_drops_used: state.freeDropsUsed,
+      is_banned: Boolean(state.isBanned),
+      last_ip: state.lastIp || CLIENT_IDENTITY.ip || null,
+      known_ips: mergeKnownIps(state.knownIps, state.lastIp || CLIENT_IDENTITY.ip),
+      device_id: state.deviceId || CLIENT_IDENTITY.deviceId || null,
+      device_fp: state.deviceFp || CLIENT_IDENTITY.deviceFp || null,
+      device_info: state.deviceInfo || CLIENT_IDENTITY.deviceInfo || null,
+      last_seen_at: new Date().toISOString(),
       quests_data: state.quests,
       updated_at: new Date().toISOString()
     };
@@ -2259,23 +2349,48 @@ async function loadAdminUsersList() {
     if (isSupabaseConfigured() && CURRENT_USER) {
       const cloudUsers = await fetchAllProfilesAdmin();
       ADMIN_USERS_CACHE = (cloudUsers || []).map(u => ({ ...u, _source: "cloud" }));
-      summary.textContent = `Зарегистрировано пользователей: ${ADMIN_USERS_CACHE.length} (админов: ${ADMIN_USERS_CACHE.filter(u => u.is_admin || isSuperAdminName(u.username)).length})`;
     } else {
       const db = loadLocalUsersDB();
       ADMIN_USERS_CACHE = Object.values(db).map(u => ({ ...u, _source: "local" }));
-      summary.textContent = `Локальный режим (облачный сервер не подключён): ${ADMIN_USERS_CACHE.length} аккаунтов`;
     }
+
+    const { matchesByUser } = computeAltMatches(ADMIN_USERS_CACHE);
+    const adminsCount = ADMIN_USERS_CACHE.filter(u => u.is_admin || isSuperAdminName(u.username)).length;
+    const altsCount = ADMIN_USERS_CACHE.filter(u => matchesByUser.get(u.username || u.id)?.isAlt).length;
+    const bannedCount = ADMIN_USERS_CACHE.filter(u => Boolean(u.is_banned)).length;
+    const modeTag = (isSupabaseConfigured() && CURRENT_USER) ? "Облако" : "Локально";
+
+    summary.textContent =
+      `${modeTag} • Аккаунтов: ${ADMIN_USERS_CACHE.length} • Админов: ${adminsCount} • Совпадений (твинки): ${altsCount} • Забанено: ${bannedCount}`;
     renderAdminUsersTable();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="6" style="color:#fca5a5;text-align:center">Ошибка загрузки списка пользователей: ${err.message || err}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="color:#fca5a5;text-align:center">Ошибка загрузки списка пользователей: ${escapeHtml(err.message || err)}</td></tr>`;
   }
 }
 
 function renderAdminUsersTable() {
   const tbody = document.getElementById("adm-users-tbody");
-  const q = (document.getElementById("adm-users-search").value || "").trim().toLowerCase();
+  const q = (document.getElementById("adm-users-search")?.value || "").trim().toLowerCase();
+  const altsOnly = Boolean(document.getElementById("adm-users-alts-only")?.checked);
 
-  const rows = ADMIN_USERS_CACHE.filter(u => !q || (u.username || "").toLowerCase().includes(q));
+  const { matchesByUser, sharedIps } = computeAltMatches(ADMIN_USERS_CACHE);
+
+  const rows = ADMIN_USERS_CACHE.filter(u => {
+    const uname = u.username || u.id;
+    const altInfo = matchesByUser.get(uname);
+    if (altsOnly && !altInfo?.isAlt) return false;
+    if (!q) return true;
+    const hay = [
+      u.username,
+      u.last_ip,
+      ...(Array.isArray(u.known_ips) ? u.known_ips : []),
+      u.device_info,
+      u.device_fp,
+      u.device_id
+    ].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);text-align:center">Пользователи не найдены.</td></tr>`;
     return;
@@ -2283,20 +2398,60 @@ function renderAdminUsersTable() {
 
   const frag = document.createDocumentFragment();
   rows.forEach(u => {
+    const uname = u.username || u.id;
     const isSuper = isSuperAdminName(u.username);
     const isAdm = Boolean(isSuper || u.is_admin);
+    const isBanned = Boolean(u.is_banned) && !isSuper;
     const colLen = Array.isArray(u.collection) ? u.collection.length : 0;
+    const altInfo = matchesByUser.get(uname) || { isAlt: false, ipPeers: [], devPeers: [] };
+
+    const allIps = [...new Set([u.last_ip, ...(Array.isArray(u.known_ips) ? u.known_ips : [])].filter(Boolean))];
+    const mainIp = u.last_ip || allIps[0] || "";
+    const ipShared = Boolean(mainIp && sharedIps.has(mainIp));
+    const extraIpsCount = Math.max(0, allIps.length - 1);
+    const extraIpsTitle = allIps.join(", ");
+
+    const altReasons = [];
+    if (altInfo.devPeers.length) altReasons.push(`Устр: ${altInfo.devPeers.join(", ")}`);
+    if (altInfo.ipPeers.length) altReasons.push(`IP: ${altInfo.ipPeers.join(", ")}`);
+
+    const shortFp = u.device_fp ? u.device_fp.slice(0, 11) : "";
+    const shortDid = u.device_id ? u.device_id.slice(0, 11) : "";
 
     const tr = document.createElement("tr");
+    if (isBanned) tr.className = "is-banned-row";
+    else if (altInfo.isAlt) tr.className = "is-alt-row";
+
     tr.innerHTML = `
-      <td><strong>${u.username}</strong></td>
+      <td>
+        <div>
+          <strong>${escapeHtml(u.username)}</strong>
+          ${isBanned ? `<span class="ban-badge">🚫 БАН</span>` : ""}
+        </div>
+        ${altInfo.isAlt ? `<div class="alt-warn-badge" title="${escapeHtml(altReasons.join(" | "))}">⚠️ Твинк • ${escapeHtml(altReasons.join(" • "))}</div>` : ""}
+      </td>
       <td>${isSuper ? `<span class="admin-badge super-badge">👑 СУПЕР-АДМИН</span>` : isAdm ? `<span class="admin-badge">🛡️ АДМИН</span>` : `<span style="color:var(--muted)">Игрок</span>`}</td>
-      <td><strong>${u.coins ?? 0} UC</strong></td>
-      <td>${colLen}</td>
+      <td>
+        <div class="admin-ip-cell">
+          <div class="admin-ip-row">
+            ${mainIp
+              ? `<span class="admin-ip-pill ${ipShared ? "is-shared" : ""}" title="${escapeHtml(extraIpsTitle)}">${escapeHtml(mainIp)}</span>`
+              : `<span style="color:var(--muted);font-size:0.75rem">IP не записан</span>`}
+            ${extraIpsCount > 0 ? `<span class="admin-ip-more" title="Все IP: ${escapeHtml(extraIpsTitle)}">+${extraIpsCount} IP</span>` : ""}
+          </div>
+          <div class="admin-device-text">${escapeHtml(u.device_info || "Устройство не определено")}</div>
+          ${(shortFp || shortDid) ? `<div class="admin-fp-tag" title="FP: ${escapeHtml(u.device_fp || "-")} | ID: ${escapeHtml(u.device_id || "-")}">${escapeHtml(shortFp || shortDid)}</div>` : ""}
+        </div>
+      </td>
+      <td>
+        <div><strong>${u.coins ?? 0} UC</strong></div>
+        <div style="font-size:0.74rem;color:var(--muted)">🃏 ${colLen} карт</div>
+      </td>
       <td>${u.wins ?? 0}W / 🔥${u.daily_streak ?? 0}д</td>
       <td>
         <div class="user-actions">
-          ${!isSuper ? `<button class="btn btn-sm ${isAdm ? "btn-danger" : "btn-primary"}" data-act="toggle-admin">${isAdm ? "Снять админа" : "🛡️ Сделать админом"}</button>` : `<span style="font-size:0.74rem;color:var(--gold)">Защищён</span>`}
+          ${!isSuper ? `<button class="btn btn-sm ${isAdm ? "btn-danger" : "btn-primary"}" data-act="toggle-admin">${isAdm ? "Снять админа" : "🛡️ Админ"}</button>` : `<span style="font-size:0.74rem;color:var(--gold)">Защищён</span>`}
+          ${!isSuper ? `<button class="btn btn-sm ${isBanned ? "btn-success" : "btn-danger"}" data-act="toggle-ban">${isBanned ? "✅ Разбан" : "🚫 Бан"}</button>` : ""}
           <button class="btn btn-sm" data-act="grant-coins">+5000 UC</button>
           <button class="btn btn-sm btn-gold" data-act="grant-all-cards">🃏 Все карты</button>
         </div>
@@ -2304,6 +2459,7 @@ function renderAdminUsersTable() {
     `;
 
     tr.querySelector('[data-act="toggle-admin"]')?.addEventListener("click", () => adminModifyUser(u, "toggle-admin"));
+    tr.querySelector('[data-act="toggle-ban"]')?.addEventListener("click", () => adminModifyUser(u, "toggle-ban"));
     tr.querySelector('[data-act="grant-coins"]')?.addEventListener("click", () => adminModifyUser(u, "grant-coins"));
     tr.querySelector('[data-act="grant-all-cards"]')?.addEventListener("click", () => adminModifyUser(u, "grant-all-cards"));
 
@@ -2316,8 +2472,8 @@ function renderAdminUsersTable() {
 
 async function adminModifyUser(targetUser, action) {
   if (!isAdminUser()) return toast("Нет прав администратора.");
-  if (action === "toggle-admin" && isSuperAdminName(targetUser.username)) {
-    return toast("Нельзя снять права главного администратора s1rok_k.");
+  if ((action === "toggle-admin" || action === "toggle-ban") && isSuperAdminName(targetUser.username)) {
+    return toast("Нельзя изменить роль или забанить главного администратора s1rok_k.");
   }
 
   let patch = {};
@@ -2329,6 +2485,12 @@ async function adminModifyUser(targetUser, action) {
     msg = nextAdmin
       ? `🛡️ Пользователь ${targetUser.username} назначен админом!`
       : `Права админа сняты с ${targetUser.username}.`;
+  } else if (action === "toggle-ban") {
+    const nextBanned = !Boolean(targetUser.is_banned);
+    patch = { is_banned: nextBanned };
+    msg = nextBanned
+      ? `🚫 Пользователь ${targetUser.username} заблокирован!`
+      : `✅ Пользователь ${targetUser.username} разблокирован!`;
   } else if (action === "grant-coins") {
     patch = { coins: (targetUser.coins || 0) + 5000 };
     msg = `🪙 Выдано +5000 UC пользователю ${targetUser.username}!`;
@@ -2501,6 +2663,7 @@ function bindAdminPanel() {
 
   document.getElementById("adm-users-refresh-btn").addEventListener("click", loadAdminUsersList);
   document.getElementById("adm-users-search").addEventListener("input", debounce(renderAdminUsersTable, 120));
+  document.getElementById("adm-users-alts-only")?.addEventListener("change", renderAdminUsersTable);
 
   document.getElementById("adm-save-card-btn").addEventListener("click", () => {
     if (!isAdminUser()) return;
@@ -2601,10 +2764,13 @@ function bindModals() {
     const pass = document.getElementById("auth-pass").value;
     if (!username || !pass) return toast("Введите никнейм и пароль.");
 
+    await refreshClientIdentity();
+
     if (isSupabaseConfigured()) {
       try {
         const user = await signInUsername(username, pass);
-        await handleCloudUserSignedIn(user);
+        const ok = await handleCloudUserSignedIn(user);
+        if (!ok) return;
         document.getElementById("auth-modal").classList.remove("open");
         toast(`С возвращением, ${state.username}!`);
       } catch (err) {
@@ -2618,6 +2784,9 @@ function bindModals() {
     if (!rec || rec.passHash !== simplePassHash(pass)) {
       return toast("Неверный никнейм или пароль (или сначала нажмите «Регистрация»).");
     }
+    if (rec.is_banned && !isSuperAdminName(rec.username)) {
+      return toast("🚫 Ваш аккаунт заблокирован администратором.");
+    }
     applyLocalUserRecord(rec);
     document.getElementById("auth-modal").classList.remove("open");
     toast(isAdminUser() ? `👑 Добро пожаловать, админ ${state.username}!` : `С возвращением, ${state.username}!`);
@@ -2629,10 +2798,22 @@ function bindModals() {
     if (username.length < 2) return toast("Никнейм должен быть от 2 символов.");
     if (pass.length < 6) return toast("Пароль должен быть минимум 6 символов.");
 
+    const identity = await refreshClientIdentity();
+    const isSuper = isSuperAdminName(username);
+
+    // Client-side device lock check (extra layer against alt accounts on the same browser)
+    const prevRegUser = localStorage.getItem(REGISTERED_DEVICE_USER_KEY);
+    if (!isSuper && prevRegUser && prevRegUser.toLowerCase() !== username.toLowerCase()) {
+      return toast(`Защита от вторых аккаунтов: на этом устройстве уже создан аккаунт (${prevRegUser}). Войдите в него.`);
+    }
+
     if (isSupabaseConfigured()) {
       try {
-        const user = await signUpUsername(username, pass);
-        if (user) await handleCloudUserSignedIn(user);
+        const user = await signUpUsername(username, pass, identity);
+        if (user) {
+          localStorage.setItem(REGISTERED_DEVICE_USER_KEY, username);
+          await handleCloudUserSignedIn(user);
+        }
         document.getElementById("auth-modal").classList.remove("open");
         toast(`Аккаунт ${username} создан!`);
       } catch (err) {
@@ -2644,13 +2825,27 @@ function bindModals() {
     const db = loadLocalUsersDB();
     const key = username.toLowerCase();
     if (db[key]) return toast("Этот никнейм уже занят. Нажмите «Войти».");
+
+    if (!isSuper) {
+      const existingAlt = Object.values(db).find(u =>
+        (identity.deviceId && u.device_id === identity.deviceId) ||
+        (identity.deviceFp && u.device_fp === identity.deviceFp) ||
+        (identity.ip && (u.last_ip === identity.ip || (Array.isArray(u.known_ips) && u.known_ips.includes(identity.ip))))
+      );
+      if (existingAlt) {
+        return toast(`Защита от вторых аккаунтов: с этого устройства/IP уже создан аккаунт (${existingAlt.username}).`);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
     const rec = {
       id: `local-${Date.now()}`,
       username,
       passHash: simplePassHash(pass),
-      is_admin: isSuperAdminName(username),
+      is_admin: isSuper,
+      is_banned: false,
       coins: APP_CONFIG.STARTING_COINS,
-  ud: 0,
+      ud: 0,
       collection: [],
       card_upgrades: {},
       squad: [null, null, null, null, null],
@@ -2661,10 +2856,17 @@ function bindModals() {
       free_drops_msk: null,
       free_drops_used: 0,
       quests_data: {},
-      created_at: new Date().toISOString()
+      last_ip: identity.ip || null,
+      known_ips: identity.ip ? [identity.ip] : [],
+      device_id: identity.deviceId || null,
+      device_fp: identity.deviceFp || null,
+      device_info: identity.deviceInfo || null,
+      last_seen_at: nowIso,
+      created_at: nowIso
     };
     db[key] = rec;
     saveLocalUsersDB(db);
+    localStorage.setItem(REGISTERED_DEVICE_USER_KEY, username);
     applyLocalUserRecord(rec);
     document.getElementById("auth-modal").classList.remove("open");
     toast(isAdminUser() ? `👑 Аккаунт супер-админа ${username} создан!` : `Аккаунт ${username} создан!`);
@@ -2713,6 +2915,7 @@ function applyLocalUserRecord(rec) {
   state.username = rec.username;
   state.isLoggedIn = true;
   state.isAdmin = Boolean(rec.is_admin || isSuperAdminName(rec.username));
+  state.isBanned = Boolean(rec.is_banned) && !isSuperAdminName(rec.username);
   state.coins = rec.coins ?? APP_CONFIG.STARTING_COINS;
   state.ud = Number(rec.ud || 0);
   state.collection = Array.isArray(rec.collection) ? rec.collection : [];
@@ -2726,6 +2929,11 @@ function applyLocalUserRecord(rec) {
   state.freeDropsUsed = rec.free_drops_used || 0;
   state.quests = rec.quests_data || state.quests;
   state.claimedCollectionSets = state.quests?.claimedCollectionSets || state.claimedCollectionSets || {};
+  state.lastIp = CLIENT_IDENTITY.ip || rec.last_ip || "";
+  state.knownIps = mergeKnownIps(rec.known_ips, state.lastIp);
+  state.deviceId = CLIENT_IDENTITY.deviceId || rec.device_id || "";
+  state.deviceFp = CLIENT_IDENTITY.deviceFp || rec.device_fp || "";
+  state.deviceInfo = CLIENT_IDENTITY.deviceInfo || rec.device_info || "";
   saveState();
   renderPacks();
   renderCollection();
@@ -2748,12 +2956,26 @@ function renderAuthModalState() {
 }
 
 async function handleCloudUserSignedIn(user) {
+  await refreshClientIdentity();
   CURRENT_USER = user;
   const profile = await loadCloudProfile(user.id);
   if (profile) {
-    state.username = profile.username || user.user_metadata?.username || "Игрок";
+    const uname = profile.username || user.user_metadata?.username || "Игрок";
+    if (profile.is_banned && !isSuperAdminName(uname)) {
+      await signOutUser();
+      CURRENT_USER = null;
+      state.username = "Гость";
+      state.isLoggedIn = false;
+      state.isAdmin = false;
+      state.isBanned = false;
+      saveState();
+      toast("🚫 Ваш аккаунт заблокирован администратором (нарушение правил / второй аккаунт).");
+      return false;
+    }
+    state.username = uname;
     state.isLoggedIn = true;
     state.isAdmin = Boolean(profile.is_admin || isSuperAdminName(state.username));
+    state.isBanned = false;
     state.coins = profile.coins ?? APP_CONFIG.STARTING_COINS;
     state.ud = Number(profile.ud || 0);
     state.collection = Array.isArray(profile.collection) ? profile.collection : [];
@@ -2767,16 +2989,28 @@ async function handleCloudUserSignedIn(user) {
     state.freeDropsUsed = profile.free_drops_used || 0;
     state.quests = profile.quests_data || state.quests;
     state.claimedCollectionSets = state.quests?.claimedCollectionSets || state.claimedCollectionSets || {};
+    state.lastIp = CLIENT_IDENTITY.ip || profile.last_ip || "";
+    state.knownIps = mergeKnownIps(profile.known_ips, state.lastIp);
+    state.deviceId = CLIENT_IDENTITY.deviceId || profile.device_id || "";
+    state.deviceFp = CLIENT_IDENTITY.deviceFp || profile.device_fp || "";
+    state.deviceInfo = CLIENT_IDENTITY.deviceInfo || profile.device_info || "";
   } else {
     state.username = user.user_metadata?.username || "Игрок";
     state.isLoggedIn = true;
     state.isAdmin = isSuperAdminName(state.username);
+    state.isBanned = false;
+    state.lastIp = CLIENT_IDENTITY.ip || "";
+    state.knownIps = mergeKnownIps([], state.lastIp);
+    state.deviceId = CLIENT_IDENTITY.deviceId || "";
+    state.deviceFp = CLIENT_IDENTITY.deviceFp || "";
+    state.deviceInfo = CLIENT_IDENTITY.deviceInfo || "";
     await saveCloudProfile(user.id, state);
   }
   saveState();
   renderPacks();
   renderCollection();
   renderSquad();
+  return true;
 }
 
 // ============================================================
@@ -3098,6 +3332,8 @@ function bindLanguagePicker() {
     push: window.location.pathname === "/" || window.location.pathname === "/index.html",
     query: initialQuery
   });
+
+  refreshClientIdentity().catch(() => {});
 
   const user = await getCurrentUser();
   if (user) {
