@@ -316,6 +316,8 @@ export const I18N = {
     grantCoins5k: "+5000 UC",
     grantAllCards: "All Cards",
     updateBannerText: "New update available!",
+    updateBannerVersion: (v) => `Update v${v} available!`,
+    watermarkUpdateText: (v) => `v${v} available — Update`,
     updateReloadBtn: "Update"
   },
   ru: {
@@ -629,6 +631,8 @@ export const I18N = {
     grantCoins5k: "+5000 UC",
     grantAllCards: "Все карты",
     updateBannerText: "Вышло обновление!",
+    updateBannerVersion: (v) => `Вышло обновление v${v}!`,
+    watermarkUpdateText: (v) => `Вышла v${v} — Обновить`,
     updateReloadBtn: "Обновить"
   },
   uk: {
@@ -942,6 +946,8 @@ export const I18N = {
     grantCoins5k: "+5000 UC",
     grantAllCards: "Усі картки",
     updateBannerText: "Вийшло оновлення!",
+    updateBannerVersion: (v) => `Вийшло оновлення v${v}!`,
+    watermarkUpdateText: (v) => `Вийшла v${v} — Оновити`,
     updateReloadBtn: "Оновити"
   }
 };

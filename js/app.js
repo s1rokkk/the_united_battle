@@ -3569,6 +3569,7 @@ function applyLanguage(lang) {
   renderDifficultySelector();
   if (battle) renderBattleArena();
   updateTopbar();
+  if (typeof refreshUpdateBannerLocale === "function") refreshUpdateBannerLocale();
 }
 
 function bindLanguagePicker() {
@@ -5445,47 +5446,112 @@ function bindHomeDashboard() {
 }
 
 // ============================================================
-// LIVE UPDATE CHECKER (data/version.json)
+// LIVE UPDATE CHECKER (data/version.json <-> .beta-watermark)
 // ============================================================
 let currentAppVersion = null;
+let pendingUpdateVersion = null;
 let updatePromptShown = false;
 let lastVersionCheckAt = 0;
 
-async function fetchLatestAppVersion() {
+function normalizeVersionTag(raw) {
+  return String(raw || "").trim().replace(/^v/i, "");
+}
+
+function formatWatermarkLabel(version, customLabel = "") {
+  if (customLabel && String(customLabel).trim()) return String(customLabel).trim();
+  const clean = normalizeVersionTag(version);
+  return clean ? `The United Battle beta v${clean}` : "The United Battle beta";
+}
+
+function setWatermarkIdle(version, customLabel = "") {
+  const wm = document.getElementById("beta-watermark");
+  if (!wm || updatePromptShown) return;
+  wm.classList.remove("has-update");
+  wm.removeAttribute("role");
+  wm.removeAttribute("tabindex");
+  wm.removeAttribute("title");
+  wm.textContent = formatWatermarkLabel(version, customLabel);
+}
+
+async function fetchLatestVersionInfo() {
   try {
     const res = await fetch(`./data/version.json?t=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) return null;
     const data = await res.json();
-    return data?.version ? String(data.version).trim() : null;
+    const version = data?.version ? String(data.version).trim() : "";
+    if (!version) return null;
+    return {
+      version,
+      label: data?.label ? String(data.label).trim() : ""
+    };
   } catch {
     return null;
+  }
+}
+
+async function performAppUpdateReload(newVersion) {
+  const btn = document.getElementById("update-reload-btn");
+  if (btn) btn.disabled = true;
+  try {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+  } catch {}
+  const url = new URL(window.location.href);
+  url.searchParams.set("v", normalizeVersionTag(newVersion) || String(Date.now()));
+  window.location.replace(url.toString());
+}
+
+function refreshUpdateBannerLocale() {
+  if (!updatePromptShown || !pendingUpdateVersion) return;
+  const cleanVer = normalizeVersionTag(pendingUpdateVersion);
+  const bannerTxt = document.getElementById("update-banner-text");
+  if (bannerTxt) {
+    const fmt = t("updateBannerVersion");
+    bannerTxt.textContent = typeof fmt === "function" ? fmt(cleanVer) : t("updateBannerText");
+  }
+  const wm = document.getElementById("beta-watermark");
+  if (wm) {
+    const wmFmt = t("watermarkUpdateText");
+    const wmLabel = typeof wmFmt === "function" ? wmFmt(cleanVer) : `v${cleanVer}`;
+    wm.innerHTML = `<span class="update-banner-dot" aria-hidden="true"></span><span>${escapeHtml(wmLabel)}</span>`;
   }
 }
 
 function showUpdateBanner(newVersion) {
   if (updatePromptShown) return;
   updatePromptShown = true;
+  pendingUpdateVersion = newVersion;
+
   const banner = document.getElementById("update-banner");
   const btn = document.getElementById("update-reload-btn");
-  if (!banner || !btn) return;
+  const wm = document.getElementById("beta-watermark");
 
-  banner.hidden = false;
-  btn.onclick = async () => {
-    btn.disabled = true;
-    try {
-      if ("caches" in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
+  refreshUpdateBannerLocale();
+
+  if (banner && btn) {
+    banner.hidden = false;
+    btn.onclick = () => performAppUpdateReload(newVersion);
+  }
+
+  if (wm) {
+    wm.classList.add("has-update");
+    wm.setAttribute("role", "button");
+    wm.setAttribute("tabindex", "0");
+    wm.setAttribute("title", t("updateReloadBtn"));
+    wm.onclick = () => performAppUpdateReload(newVersion);
+    wm.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        performAppUpdateReload(newVersion);
       }
-      if ("serviceWorker" in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
-    } catch {}
-    const url = new URL(window.location.href);
-    url.searchParams.set("v", newVersion);
-    window.location.replace(url.toString());
-  };
+    };
+  }
 }
 
 async function initUpdateChecker() {
@@ -5501,18 +5567,21 @@ async function initUpdateChecker() {
     }
   } catch {}
 
-  currentAppVersion = await fetchLatestAppVersion();
+  const initial = await fetchLatestVersionInfo();
   lastVersionCheckAt = Date.now();
-  if (!currentAppVersion) return;
+  if (!initial) return;
+
+  currentAppVersion = initial.version;
+  setWatermarkIdle(initial.version, initial.label);
 
   const checkForUpdate = async () => {
     if (updatePromptShown || document.hidden) return;
     const now = Date.now();
     if (now - lastVersionCheckAt < 15000) return;
     lastVersionCheckAt = now;
-    const latest = await fetchLatestAppVersion();
-    if (latest && latest !== currentAppVersion) {
-      showUpdateBanner(latest);
+    const latest = await fetchLatestVersionInfo();
+    if (latest && latest.version !== currentAppVersion) {
+      showUpdateBanner(latest.version);
     }
   };
 
