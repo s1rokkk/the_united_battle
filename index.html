@@ -23,6 +23,11 @@
           <span id="mypacks-count-badge" class="nav-count-badge" style="display:none">0</span>
         </button>
         <button class="nav-btn" data-tab="packs" data-i18n="navShop">Магазин</button>
+        <button class="nav-btn" data-tab="collection">
+          <span data-i18n="navCollection">Коллекция</span>
+          <span id="collection-notif" class="notif-dot"></span>
+        </button>
+        <button class="nav-btn" data-tab="inventory" data-i18n="navInventory">Инвентарь</button>
         <button class="nav-btn" data-tab="battle" data-i18n="navMiniGame">Мини-игры</button>
         <button class="nav-btn" data-tab="profile" data-i18n="navProfile">Мой профиль</button>
       </nav>
@@ -46,7 +51,6 @@
     <!-- Collapsible Chevron Drawer -->
     <div class="topbar-drawer" id="topbar-drawer">
       <div class="drawer-row">
-        <button class="nav-btn" data-tab="collection" data-i18n="navCollection">Коллекция</button>
         <button class="nav-btn" data-tab="squad" data-i18n="navSquad">Состав</button>
         <button class="nav-btn" data-tab="quests"><span data-i18n="navQuests">Задания</span><span id="quests-notif" class="notif-dot"></span></button>
         <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none" data-i18n="navAdmin">Админ</button>
@@ -124,6 +128,7 @@
           <button class="btn btn-primary" id="prof-auth-btn" data-i18n="profileAuthBtn">Account / Sign In</button>
           <button class="btn" data-jump-tab="squad" data-i18n="navSquad">Squad</button>
           <button class="btn" data-jump-tab="collection" data-i18n="navCollection">Collection</button>
+          <button class="btn" data-jump-tab="inventory" data-i18n="navInventory">Inventory</button>
           <button class="btn" data-jump-tab="quests" data-i18n="navQuests">Quests</button>
         </div>
       </div>
@@ -164,11 +169,142 @@
       <div id="milestone-quests-grid" class="quests-grid"></div>
     </section>
 
-    <!-- COLLECTION -->
+    <!-- COLLECTION BOOK (COUNTRIES & SEASONS WITH SET REWARDS) -->
     <section id="sec-collection" class="section">
+      <div class="cb-folder-tabs">
+        <button class="cb-folder-tab active" data-cb-tab="countries" data-i18n="cbTabCountries">COUNTRIES</button>
+        <button class="cb-folder-tab" data-cb-tab="seasons" data-i18n="cbTabSeasons">SEASONS</button>
+      </div>
+
+      <div class="cb-book">
+        <!-- OVERVIEW MODE -->
+        <div id="cb-overview">
+          <div class="cb-header">
+            <div class="cb-header-left">
+              <div class="cb-ring-wrap">
+                <svg class="cb-ring-svg" viewBox="0 0 80 80">
+                  <circle class="cb-ring-bg" cx="40" cy="40" r="34"></circle>
+                  <circle id="cb-ring-fg" class="cb-ring-fg" cx="40" cy="40" r="34" stroke-dasharray="213.6" stroke-dashoffset="213.6"></circle>
+                </svg>
+                <span id="cb-ring-pct" class="cb-ring-pct">0%</span>
+              </div>
+              <div class="cb-title-block">
+                <span class="cb-kicker" data-i18n="cbKicker">COLLECTION BOOK</span>
+                <h1 id="cb-main-title">COUNTRIES</h1>
+                <div class="cb-quick-actions">
+                  <button class="btn btn-sm" type="button" data-jump-tab="inventory" data-i18n="cbOpenInventoryBtn">Open Inventory →</button>
+                  <button class="btn btn-sm btn-gold" type="button" data-jump-tab="packs" data-i18n="goToShop">Go to Shop</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cb-grand-box" id="cb-grand-box">
+              <div class="cb-grand-top">
+                <div>
+                  <span class="cb-grand-tag" data-i18n="cbGrandPrize">GRAND PRIZE</span>
+                  <p id="cb-grand-sub" class="cb-grand-sub">Complete every country</p>
+                </div>
+                <div class="cb-grand-sets">
+                  <strong id="cb-grand-count">0/51</strong>
+                  <span data-i18n="cbSetsLbl">SETS</span>
+                </div>
+              </div>
+              <div class="cb-grand-rewards">
+                <span class="cb-grand-rew-lbl" data-i18n="cbRewardsLbl">REWARDS</span>
+                <div class="cb-grand-rew-row">
+                  <span class="cb-rew-chip is-pack">3 × Epic Pack</span>
+                  <span class="cb-rew-chip is-gold">+3,000 UC</span>
+                </div>
+              </div>
+              <button id="cb-grand-claim-btn" class="btn btn-gold btn-sm" style="display:none;margin-top:8px;width:100%" data-i18n="cbClaimGrandBtn">Claim Grand Prize</button>
+            </div>
+          </div>
+
+          <div class="cb-metrics-row">
+            <div class="cb-metric">
+              <strong id="cb-stat-songs">0/213</strong>
+              <span data-i18n="cbSongsCollected">SONGS COLLECTED</span>
+            </div>
+            <div class="cb-metric">
+              <strong id="cb-stat-sets">0/51</strong>
+              <span id="cb-stat-sets-lbl">COUNTRIES COMPLETE</span>
+            </div>
+            <div class="cb-metric is-ready">
+              <strong id="cb-stat-ready">0</strong>
+              <span data-i18n="cbReadyToClaim">READY TO CLAIM</span>
+            </div>
+          </div>
+
+          <div class="cb-controls-bar">
+            <label class="filter-check">
+              <input id="cb-hide-completed" type="checkbox" />
+              <span data-i18n="cbHideCompleted">HIDE COMPLETED</span>
+            </label>
+            <div class="cb-sort-wrap">
+              <span class="cb-sort-lbl" data-i18n="cbSortLbl">SORT</span>
+              <select id="cb-sort-select" class="select">
+                <option value="ready" data-i18n="cbSortReady">Ready to claim first</option>
+                <option value="progress" data-i18n="cbSortProgress">Progress (high to low)</option>
+                <option value="alpha" data-i18n="cbSortAlpha">Name / Number</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="cb-sets-grid" class="cb-sets-grid"></div>
+        </div>
+
+        <!-- ALBUM SPREAD (SET DETAIL MODE) -->
+        <div id="cb-spread" class="cb-spread" style="display:none">
+          <div class="cb-spread-left">
+            <div class="cb-spread-top-btns">
+              <button id="cb-back-btn" class="btn btn-sm" type="button" data-i18n="cbBackAlbum">← ALBUM</button>
+              <button class="btn btn-sm" type="button" data-jump-tab="inventory" data-i18n="navInventory">Inventory</button>
+            </div>
+
+            <div class="cb-spread-hero">
+              <div id="cb-spread-emblem" class="cb-spread-emblem"></div>
+              <div>
+                <h2 id="cb-spread-title">COUNTRY</h2>
+                <p id="cb-spread-meta" class="cb-spread-meta"></p>
+              </div>
+            </div>
+
+            <div class="cb-reward-card" id="cb-spread-reward-card">
+              <div class="cb-reward-card-head">
+                <span class="cb-kicker" data-i18n="cbSetReward">SET REWARD</span>
+                <div class="cb-spread-col-count">
+                  <strong id="cb-spread-count">0/0</strong>
+                  <span data-i18n="cbCollectedLbl">COLLECTED</span>
+                </div>
+              </div>
+              <div class="cb-reward-choice-preview">
+                <span class="cb-rew-chip is-pack" data-i18n="cbRewEpic">Epic Pack</span>
+                <span class="cb-or-sep" data-i18n="cbOr">OR</span>
+                <span class="cb-rew-chip is-gold">+600 UC (-50%)</span>
+              </div>
+              <div class="cb-bar-track"><div id="cb-spread-bar" class="cb-bar-fill" style="width:0%"></div></div>
+              <div id="cb-spread-claim-area" class="cb-spread-claim-area"></div>
+            </div>
+
+            <div id="cb-spread-page-num" class="cb-spread-page-num">page 1</div>
+          </div>
+
+          <div class="cb-spread-right">
+            <div class="cb-spread-nav">
+              <button id="cb-prev-set-btn" class="btn btn-sm" type="button">← PREV</button>
+              <button id="cb-next-set-btn" class="btn btn-sm" type="button">NEXT →</button>
+            </div>
+            <div id="cb-spread-cards" class="cb-spread-cards"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INVENTORY (ALL CARDS BROWSER & EVOLUTION) -->
+    <section id="sec-inventory" class="section">
       <div class="section-header">
         <div>
-          <h1 data-i18n="colTitle">Card Collection</h1>
+          <h1 data-i18n="invTitle">Card Inventory</h1>
           <p id="collection-counter">Collected: 0</p>
         </div>
         <button id="upgrade-all-btn" class="btn btn-success" style="display:none">Evolve All Ready (0)</button>
@@ -683,8 +819,30 @@
     </div>
   </div>
 
+    <!-- COLLECTION SET REWARD CHOICE MODAL -->
+  <div id="cb-reward-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:500px;text-align:center">
+      <button class="modal-close" data-close-modal>X</button>
+      <span class="cb-kicker" data-i18n="cbSetCompleteBadge">SET COMPLETE!</span>
+      <h2 id="cb-rew-modal-title" style="margin:6px 0 6px">Choose Your Reward</h2>
+      <p id="cb-rew-modal-sub" style="color:var(--muted);font-size:0.88rem;margin-bottom:18px">Pick an Epic Pack (1200 UC value) or 600 UC (-50% pack price).</p>
+      <div class="cb-choice-grid">
+        <button id="cb-choose-pack-btn" class="cb-choice-card is-pack" type="button">
+          <span class="cb-choice-icon">🟣</span>
+          <strong data-i18n="cbChoicePackTitle">Epic Pack</strong>
+          <span class="cb-choice-desc" data-i18n="cbChoicePackDesc">Sent to My Packs (1200 UC value)</span>
+        </button>
+        <button id="cb-choose-gold-btn" class="cb-choice-card is-gold" type="button">
+          <span class="cb-choice-icon">🪙</span>
+          <strong data-i18n="cbChoiceGoldTitle">+600 UC</strong>
+          <span class="cb-choice-desc" data-i18n="cbChoiceGoldDesc">-50% of Epic Pack cost, instant coins</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script type="module" src="./js/app.js"></script>
-  <div class="beta-watermark">The United Battle beta v2.1</div>
+  <div class="beta-watermark">The United Battle beta v2.2</div>
 </body>
 </html>

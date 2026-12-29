@@ -303,6 +303,7 @@ let state = {
   avatarDataUrl: "",
   collection: [],
   packInventory: [],
+  claimedCollectionSets: {},
   cardUpgrades: {},
   squad: [null, null, null, null, null],
   wins: 0,
@@ -663,6 +664,10 @@ function syncCurrentToLocalDB() {
 
 function saveState() {
   ensureMskDailyFreshness();
+  if (!state.claimedCollectionSets || typeof state.claimedCollectionSets !== "object") {
+    state.claimedCollectionSets = {};
+  }
+  state.quests.claimedCollectionSets = state.claimedCollectionSets;
   localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
   syncCurrentToLocalDB();
   if (CURRENT_USER) {
@@ -676,6 +681,7 @@ function saveState() {
   if (document.getElementById("daily-modal")?.classList.contains("open")) renderDailyGiftsModal();
   renderMyPacks();
   renderProfileSection();
+  updateCollectionNotifDot();
 }
 
 function loadLocalState() {
@@ -687,6 +693,7 @@ function loadLocalState() {
         ...state,
         ...parsed,
         packInventory: Array.isArray(parsed.packInventory) ? parsed.packInventory : [],
+        claimedCollectionSets: parsed.claimedCollectionSets || parsed.quests?.claimedCollectionSets || {},
         cardUpgrades: parsed.cardUpgrades || {},
         quests: parsed.quests || state.quests
       };
@@ -1682,6 +1689,10 @@ function renderCollection() {
     moreWrap.appendChild(moreBtn);
     grid.appendChild(moreWrap);
   }
+  if (document.getElementById("sec-collection")?.classList.contains("active")) {
+    renderCollectionBook();
+  }
+  updateCollectionNotifDot();
 }
 
 // ---------------- Squad Builder ----------------
@@ -2714,6 +2725,7 @@ function applyLocalUserRecord(rec) {
   state.freeDropsMsk = rec.free_drops_msk || null;
   state.freeDropsUsed = rec.free_drops_used || 0;
   state.quests = rec.quests_data || state.quests;
+  state.claimedCollectionSets = state.quests?.claimedCollectionSets || state.claimedCollectionSets || {};
   saveState();
   renderPacks();
   renderCollection();
@@ -2754,6 +2766,7 @@ async function handleCloudUserSignedIn(user) {
     state.freeDropsMsk = profile.free_drops_msk || null;
     state.freeDropsUsed = profile.free_drops_used || 0;
     state.quests = profile.quests_data || state.quests;
+    state.claimedCollectionSets = state.quests?.claimedCollectionSets || state.claimedCollectionSets || {};
   } else {
     state.username = user.user_metadata?.username || "Игрок";
     state.isLoggedIn = true;
@@ -2764,6 +2777,97 @@ async function handleCloudUserSignedIn(user) {
   renderPacks();
   renderCollection();
   renderSquad();
+}
+
+// ============================================================
+// CLEAN URL ROUTING (/MyPacksPage, /ShopPage, /CollectionPage, /InventoryPage, /MyProfilePage...)
+// ============================================================
+const TAB_TO_ROUTE = {
+  mypacks:    "/MyPacksPage",
+  packs:      "/ShopPage",
+  collection: "/CollectionPage",
+  inventory:  "/InventoryPage",
+  battle:     "/MiniGamesPage",
+  profile:    "/MyProfilePage",
+  squad:      "/SquadPage",
+  quests:     "/QuestsPage",
+  admin:      "/AdminPage"
+};
+
+const ROUTE_TO_TAB = Object.fromEntries(
+  Object.entries(TAB_TO_ROUTE).map(([tab, route]) => [route.toLowerCase(), tab])
+);
+
+const TAB_PAGE_TITLES = {
+  mypacks:    "My Packs",
+  packs:      "Shop",
+  collection: "Collection Book",
+  inventory:  "Inventory",
+  battle:     "Mini-Games",
+  profile:    "My Profile",
+  squad:      "Squad",
+  quests:     "Quests",
+  admin:      "Admin Panel"
+};
+
+function resolveTabFromLocation() {
+  const isFile = window.location.protocol === "file:";
+  let rawPath = isFile
+    ? (window.location.hash || "").replace(/^#/, "")
+    : window.location.pathname;
+  rawPath = (rawPath.split("?")[0] || "/").replace(/\/+$/, "") || "/";
+  const lower = rawPath.toLowerCase();
+  if (ROUTE_TO_TAB[lower]) return ROUTE_TO_TAB[lower];
+  if (lower === "/shop") return "packs";
+  if (lower === "/profile") return "profile";
+  if (lower === "/collection") return "collection";
+  if (lower === "/inventory") return "inventory";
+  if (lower === "/mypacks") return "mypacks";
+  if (lower === "/games" || lower === "/minigames") return "battle";
+  return "mypacks";
+}
+
+function navigateToTab(tab, { push = true, query = "" } = {}) {
+  if (!TAB_TO_ROUTE[tab]) tab = "mypacks";
+  if (tab === "admin" && !isAdminUser()) tab = "mypacks";
+
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+
+  const navBtn = document.querySelector(`.nav-btn[data-tab="${tab}"]`);
+  const secEl = document.getElementById(`sec-${tab}`);
+  if (navBtn) navBtn.classList.add("active");
+  if (secEl) secEl.classList.add("active");
+
+  if (tab !== "battle" && dropGame.running) stopDropGame(false);
+  document.getElementById("topbar-drawer")?.classList.remove("open");
+  document.getElementById("drawer-toggle-btn")?.classList.remove("open");
+
+  const route = TAB_TO_ROUTE[tab];
+  document.title = `${TAB_PAGE_TITLES[tab] || "Battle"} — the united BATTLE`;
+
+  if (push) {
+    try {
+      if (window.location.protocol === "file:") {
+        window.location.hash = `${route}${query}`;
+      } else {
+        const targetUrl = `${route}${query}`;
+        if (window.location.pathname + window.location.search !== targetUrl) {
+          history.pushState({ tab }, "", targetUrl);
+        }
+      }
+    } catch {}
+  }
+
+  if (tab === "mypacks") renderMyPacks();
+  if (tab === "profile") renderProfileSection();
+  if (tab === "packs") renderPacks();
+  if (tab === "collection") renderCollectionBook();
+  if (tab === "inventory") renderCollection();
+  if (tab === "battle") { renderDropSquadPicker(); renderDifficultySelector(); }
+  if (tab === "quests") renderQuests();
+  if (tab === "squad") renderSquad();
+  if (tab === "admin") loadAdminUsersList();
 }
 
 // ---------------- Navigation & Boot ----------------
@@ -2782,7 +2886,7 @@ function bindNavigation() {
   document.querySelectorAll("[data-jump-tab]").forEach(btn => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.jumpTab;
-      document.querySelector(`.nav-btn[data-tab="${target}"]`)?.click();
+      navigateToTab(target, { push: true });
     });
   });
 
@@ -2793,24 +2897,19 @@ function bindNavigation() {
 
   document.querySelectorAll(".nav-btn").forEach(btn => {
     btn.addEventListener("click", () => {
-      if (btn.dataset.tab === "admin" && !isAdminUser()) return;
-      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
-      document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById(`sec-${btn.dataset.tab}`).classList.add("active");
-      if (btn.dataset.tab !== "battle" && dropGame.running) stopDropGame(false);
-      document.getElementById("topbar-drawer")?.classList.remove("open");
-      document.getElementById("drawer-toggle-btn")?.classList.remove("open");
-      if (btn.dataset.tab === "mypacks") renderMyPacks();
-      if (btn.dataset.tab === "profile") renderProfileSection();
-      if (btn.dataset.tab === "packs") renderPacks();
-      if (btn.dataset.tab === "battle") renderDropSquadPicker();
-      if (btn.dataset.tab === "quests") renderQuests();
-      if (btn.dataset.tab === "collection") renderCollection();
-      if (btn.dataset.tab === "squad") renderSquad();
-      if (btn.dataset.tab === "battle") renderDifficultySelector();
-      if (btn.dataset.tab === "admin") loadAdminUsersList();
+      navigateToTab(btn.dataset.tab, { push: true });
     });
+  });
+
+  window.addEventListener("popstate", () => {
+    const tab = resolveTabFromLocation();
+    if (tab === "collection") {
+      const sp = new URLSearchParams(window.location.search);
+      const subTab = sp.get("tab");
+      if (subTab === "countries" || subTab === "seasons") cbState.tab = subTab;
+      cbState.openSetKey = sp.get("set") || null;
+    }
+    navigateToTab(tab, { push: false });
   });
 
   document.querySelectorAll("[data-battle-mode]").forEach(btn => {
@@ -2845,7 +2944,16 @@ async function init() {
   const baseCards = await cardsRes.json();
 
   const savedAdminCards = localStorage.getItem(CUSTOM_CARDS_KEY);
-  ALL_CARDS = savedAdminCards ? JSON.parse(savedAdminCards) : baseCards;
+  if (savedAdminCards) {
+    const cached = JSON.parse(savedAdminCards);
+    const freshYtMap = new Map(baseCards.filter(c => c.youtubeId).map(c => [c.id, c.youtubeId]));
+    cached.forEach(c => {
+      if (!c.youtubeId && freshYtMap.has(c.id)) c.youtubeId = freshYtMap.get(c.id);
+    });
+    ALL_CARDS = cached;
+  } else {
+    ALL_CARDS = baseCards;
+  }
   rebuildCardMap();
   populateAdminCardSelect();
   populateCountryFilter();
@@ -2930,6 +3038,7 @@ function applyLanguage(lang) {
 
   renderMyPacks();
   renderProfileSection();
+  renderCollectionBook();
   renderDropSquadPicker();
   renderPacks();
   renderCollection();
@@ -2970,11 +3079,33 @@ function bindLanguagePicker() {
   updateHeroStats();
   updateDailyNotificationDot();
   updateQuestsNotificationDot();
+  updateCollectionNotifDot();
   renderMyPacks();
   renderProfileSection();
+  renderCollectionBook();
+
+  // Apply initial clean URL route (/ShopPage, /MyProfilePage, /CollectionPage, /InventoryPage, etc.)
+  const initialSp = new URLSearchParams(window.location.search);
+  if (initialSp.get("tab") === "seasons" || initialSp.get("tab") === "countries") {
+    cbState.tab = initialSp.get("tab");
+  }
+  if (initialSp.get("set")) {
+    cbState.openSetKey = initialSp.get("set");
+  }
+  const initialTab = resolveTabFromLocation();
+  const initialQuery = window.location.search || "";
+  navigateToTab(initialTab, {
+    push: window.location.pathname === "/" || window.location.pathname === "/index.html",
+    query: initialQuery
+  });
 
   const user = await getCurrentUser();
-  if (user) await handleCloudUserSignedIn(user);
+  if (user) {
+    await handleCloudUserSignedIn(user);
+    if (resolveTabFromLocation() === "admin" && isAdminUser()) {
+      navigateToTab("admin", { push: false });
+    }
+  }
 }
 
 
@@ -3724,6 +3855,473 @@ function renderRocketHistory() {
   }).join("");
 }
 
+
+// ============================================================
+// COLLECTION BOOK (COUNTRIES & SEASONS WITH SET REWARDS)
+// ============================================================
+const SEASONS_META = [
+  { num: 1, numStr: "01", country: "Switzerland", city: "Bern",          code: "ch", grad: "season-grad-1" },
+  { num: 2, numStr: "02", country: "Lithuania",   city: "Vilnius",       code: "lt", grad: "season-grad-2" },
+  { num: 3, numStr: "03", country: "Moldova",     city: "Tiraspol",      code: "md", grad: "season-grad-3" },
+  { num: 4, numStr: "04", country: "Latvia",      city: "Riga",          code: "lv", grad: "season-grad-4" },
+  { num: 5, numStr: "05", country: "Finland",     city: "Helsinki",      code: "fi", grad: "season-grad-5" },
+  { num: 6, numStr: "06", country: "Russia",      city: "Yekaterinburg", code: "ru", grad: "season-grad-6" },
+  { num: 7, numStr: "07", country: "Germany",     city: "Köln",          code: "de", grad: "season-grad-7" },
+  { num: 8, numStr: "08", country: "Lithuania",   city: "Vilnius",       code: "lt", grad: "season-grad-8" }
+];
+
+const SET_REWARD_GOLD = 600; // -50% of Epic Pack price (1200 UC)
+let cbState = {
+  tab: "countries", // "countries" | "seasons"
+  openSetKey: null, // e.g. "country:Portugal" or "season:1"
+  pendingRewardSet: null
+};
+
+function getCollectionSets(tab = cbState.tab) {
+  const ownedSet = new Set(state.collection);
+  const claimedMap = state.claimedCollectionSets || {};
+
+  if (tab === "seasons") {
+    return SEASONS_META.map((sm) => {
+      const cards = ALL_CARDS
+        .filter((c) => c.season === sm.num)
+        .sort((a, b) => (a.place || 999) - (b.place || 999) || b.ovr - a.ovr);
+      const ownedCount = cards.filter((c) => ownedSet.has(c.id)).length;
+      const total = cards.length;
+      const key = `season:${sm.num}`;
+      const claimed = claimedMap[key] || null;
+      const complete = total > 0 && ownedCount >= total;
+      const ready = complete && !claimed;
+      return {
+        key,
+        type: "season",
+        id: sm.num,
+        numStr: sm.numStr,
+        name: `${sm.numStr} ${sm.city}`,
+        fullTitle: `${sm.numStr} • ${sm.country}, ${sm.city}`,
+        city: sm.city,
+        country: sm.country,
+        code: sm.code,
+        grad: sm.grad,
+        cards,
+        ownedCount,
+        total,
+        pct: total ? Math.round((ownedCount / total) * 100) : 0,
+        complete,
+        claimed,
+        ready
+      };
+    });
+  }
+
+  // Countries tab
+  const byCountry = new Map();
+  ALL_CARDS.forEach((c) => {
+    if (!c.country) return;
+    if (!byCountry.has(c.country)) byCountry.set(c.country, []);
+    byCountry.get(c.country).push(c);
+  });
+
+  return [...byCountry.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([country, list]) => {
+      const cards = [...list].sort((a, b) => a.season - b.season);
+      const ownedCount = cards.filter((c) => ownedSet.has(c.id)).length;
+      const total = cards.length;
+      const key = `country:${country}`;
+      const claimed = claimedMap[key] || null;
+      const complete = total > 0 && ownedCount >= total;
+      const ready = complete && !claimed;
+      const bestCard = [...cards].filter((c) => c.place).sort((a, b) => a.place - b.place)[0] || null;
+      return {
+        key,
+        type: "country",
+        id: country,
+        name: country,
+        fullTitle: country,
+        country,
+        code: cards[0]?.code || "eu",
+        bestCard,
+        cards,
+        ownedCount,
+        total,
+        pct: total ? Math.round((ownedCount / total) * 100) : 0,
+        complete,
+        claimed,
+        ready
+      };
+    });
+}
+
+function updateCollectionNotifDot() {
+  const dot = document.getElementById("collection-notif");
+  if (!dot || !ALL_CARDS.length) return;
+  const anyReady =
+    getCollectionSets("countries").some((s) => s.ready) ||
+    getCollectionSets("seasons").some((s) => s.ready);
+  dot.classList.toggle("visible", anyReady);
+}
+
+function createCollectionFlagHtml(code, country, large = false) {
+  return `
+    <div class="cb-rect-flag ${large ? "is-lg" : ""}">
+      <img class="cb-rect-flag-img" src="${getFlagUrl(code)}" onerror="window.__ubFlagFallback(this,'${code}')" alt="${country}" loading="lazy" decoding="async" />
+    </div>
+  `;
+}
+
+function openSetRewardChoiceModal(setObj) {
+  if (!setObj || !setObj.ready) return;
+  cbState.pendingRewardSet = setObj;
+  const modal = document.getElementById("cb-reward-modal");
+  const titleEl = document.getElementById("cb-rew-modal-title");
+  const subEl = document.getElementById("cb-rew-modal-sub");
+  if (titleEl) titleEl.textContent = `${setObj.fullTitle} — ${t("cbChooseTitle")}`;
+  if (subEl) subEl.textContent = t("cbChooseSub");
+  modal?.classList.add("open");
+}
+
+function claimCollectionSetReward(setObj, choice) {
+  if (!setObj) return;
+  if (!setObj.complete) {
+    toast(t("cbNeedComplete"));
+    return;
+  }
+  if (!state.claimedCollectionSets) state.claimedCollectionSets = {};
+  if (state.claimedCollectionSets[setObj.key]) {
+    toast(t("cbClaimedBadge"));
+    return;
+  }
+
+  state.claimedCollectionSets[setObj.key] = choice;
+  if (choice === "epic_pack") {
+    if (!Array.isArray(state.packInventory)) state.packInventory = [];
+    state.packInventory.push("epic");
+    playWin();
+    toast(t("cbToastEpic")(setObj.fullTitle));
+  } else {
+    state.coins += SET_REWARD_GOLD;
+    playCoin();
+    toast(t("cbToastGold")(setObj.fullTitle));
+  }
+
+  saveState();
+  document.getElementById("cb-reward-modal")?.classList.remove("open");
+  cbState.pendingRewardSet = null;
+  renderCollectionBook();
+}
+
+function claimCollectionGrandPrize(tab) {
+  const sets = getCollectionSets(tab);
+  const allComplete = sets.length > 0 && sets.every((s) => s.complete);
+  const grandKey = `grand:${tab}`;
+  if (!allComplete) return;
+  if (!state.claimedCollectionSets) state.claimedCollectionSets = {};
+  if (state.claimedCollectionSets[grandKey]) return;
+
+  state.claimedCollectionSets[grandKey] = "claimed";
+  if (!Array.isArray(state.packInventory)) state.packInventory = [];
+  state.packInventory.push("epic", "epic", "epic");
+  state.coins += 3000;
+  saveState();
+  playGoldWalkout();
+  toast(t("cbToastGrand"));
+  renderCollectionBook();
+}
+
+function renderCollectionBook() {
+  const overviewEl = document.getElementById("cb-overview");
+  const spreadEl = document.getElementById("cb-spread");
+  if (!overviewEl || !spreadEl || !ALL_CARDS.length) return;
+
+  document.querySelectorAll("[data-cb-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cbTab === cbState.tab);
+  });
+
+  const sets = getCollectionSets(cbState.tab);
+
+  if (cbState.openSetKey) {
+    const idx = sets.findIndex((s) => s.key === cbState.openSetKey);
+    if (idx !== -1) {
+      overviewEl.style.display = "none";
+      spreadEl.style.display = "grid";
+      renderCollectionSpread(sets, idx);
+      return;
+    }
+    cbState.openSetKey = null;
+  }
+
+  overviewEl.style.display = "block";
+  spreadEl.style.display = "none";
+
+  const ownedUnique = new Set(state.collection).size;
+  const totalCards = ALL_CARDS.length;
+  const overallPct = totalCards ? Math.round((ownedUnique / totalCards) * 100) : 0;
+  const completedCount = sets.filter((s) => s.complete).length;
+  const readyCount = sets.filter((s) => s.ready).length;
+
+  const ringFg = document.getElementById("cb-ring-fg");
+  const ringPct = document.getElementById("cb-ring-pct");
+  if (ringFg) {
+    const circ = 213.63;
+    ringFg.style.strokeDashoffset = String(circ - (circ * overallPct) / 100);
+  }
+  if (ringPct) ringPct.textContent = `${overallPct}%`;
+
+  const mainTitle = document.getElementById("cb-main-title");
+  if (mainTitle) mainTitle.textContent = cbState.tab === "seasons" ? t("cbTabSeasons") : t("cbTabCountries");
+
+  const songsEl = document.getElementById("cb-stat-songs");
+  const setsEl = document.getElementById("cb-stat-sets");
+  const setsLbl = document.getElementById("cb-stat-sets-lbl");
+  const readyEl = document.getElementById("cb-stat-ready");
+  if (songsEl) songsEl.textContent = `${ownedUnique}/${totalCards}`;
+  if (setsEl) setsEl.textContent = `${completedCount}/${sets.length}`;
+  if (setsLbl) setsLbl.textContent = cbState.tab === "seasons" ? t("cbSeasonsComplete") : t("cbCountriesComplete");
+  if (readyEl) readyEl.textContent = String(readyCount);
+
+  const grandSub = document.getElementById("cb-grand-sub");
+  const grandCount = document.getElementById("cb-grand-count");
+  const grandBtn = document.getElementById("cb-grand-claim-btn");
+  if (grandSub) grandSub.textContent = cbState.tab === "seasons" ? t("cbGrandSubSeasons") : t("cbGrandSubCountries");
+  if (grandCount) grandCount.textContent = `${completedCount}/${sets.length}`;
+  const grandKey = `grand:${cbState.tab}`;
+  const grandClaimed = Boolean(state.claimedCollectionSets?.[grandKey]);
+  if (grandBtn) {
+    if (completedCount === sets.length && sets.length > 0 && !grandClaimed) {
+      grandBtn.style.display = "block";
+      grandBtn.disabled = false;
+      grandBtn.textContent = t("cbClaimGrandBtn");
+      grandBtn.onclick = () => claimCollectionGrandPrize(cbState.tab);
+    } else if (grandClaimed) {
+      grandBtn.style.display = "block";
+      grandBtn.disabled = true;
+      grandBtn.textContent = t("cbClaimedBadge");
+    } else {
+      grandBtn.style.display = "none";
+    }
+  }
+
+  const hideCompleted = document.getElementById("cb-hide-completed")?.checked || false;
+  const sortMode = document.getElementById("cb-sort-select")?.value || "ready";
+
+  let visible = sets.filter((s) => !(hideCompleted && s.complete));
+  visible.sort((a, b) => {
+    if (sortMode === "ready") {
+      if (a.ready !== b.ready) return a.ready ? -1 : 1;
+      if (b.pct !== a.pct) return b.pct - a.pct;
+    } else if (sortMode === "progress") {
+      if (b.pct !== a.pct) return b.pct - a.pct;
+      if (b.ownedCount !== a.ownedCount) return b.ownedCount - a.ownedCount;
+    }
+    if (a.type === "season") return a.id - b.id;
+    return a.name.localeCompare(b.name);
+  });
+
+  const grid = document.getElementById("cb-sets-grid");
+  const frag = document.createDocumentFragment();
+
+  visible.forEach((s) => {
+    const card = document.createElement("div");
+    card.className = `cb-set-card ${s.ready ? "is-ready" : ""} ${s.claimed ? "is-claimed" : ""}`;
+
+    const badgeHtml = s.ready
+      ? `<span class="cb-set-badge badge-ready">${t("cbReadyBadge")}</span>`
+      : s.claimed
+        ? `<span class="cb-set-badge badge-claimed">${t("cbClaimedBadge")}</span>`
+        : "";
+
+    const artHtml = s.type === "country"
+      ? `<div class="cb-set-art">${badgeHtml}${createCollectionFlagHtml(s.code, s.country, false)}</div>`
+      : `<div class="cb-set-art cb-season-art ${s.grad}">
+           ${badgeHtml}
+           <div class="cb-season-num">${s.numStr}</div>
+           <div class="cb-season-city">${s.city}</div>
+           <div class="cb-season-country">${s.country}</div>
+           <div class="cb-season-flag">
+             <img src="${getFlagUrl(s.code)}" onerror="window.__ubFlagFallback(this,'${s.code}')" alt="${s.country}" loading="lazy" decoding="async" />
+           </div>
+         </div>`;
+
+    const footerRight = s.ready
+      ? `<button type="button" class="cb-claim-mini" data-cb-claim="${s.key}">${t("cbClaimBtn")}</button>`
+      : s.claimed
+        ? `<span class="cb-claimed-tag">${s.claimed === "epic_pack" ? "🟣 Epic" : "🪙 600 UC"}</span>`
+        : `<span style="color:var(--muted);font-size:0.66rem">${s.pct}%</span>`;
+
+    card.innerHTML = `
+      ${artHtml}
+      <div class="cb-set-info">
+        <span class="cb-set-name" title="${s.fullTitle}">${s.name}</span>
+        <span class="cb-set-frac">${s.ownedCount}/${s.total}</span>
+      </div>
+      <div class="cb-bar-track"><div class="cb-bar-fill" style="width:${s.pct}%"></div></div>
+      <div class="cb-set-footer">
+        <span>🟣 ${t("cbRewEpic")} / 600 UC</span>
+        ${footerRight}
+      </div>
+    `;
+
+    card.querySelector("[data-cb-claim]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openSetRewardChoiceModal(s);
+    });
+
+    card.addEventListener("click", () => {
+      cbState.openSetKey = s.key;
+      if (window.location.protocol !== "file:") {
+        try {
+          history.pushState({ tab: "collection" }, "", `/CollectionPage?tab=${cbState.tab}&set=${encodeURIComponent(s.key)}`);
+        } catch {}
+      }
+      renderCollectionBook();
+    });
+
+    frag.appendChild(card);
+  });
+
+  grid.innerHTML = "";
+  grid.appendChild(frag);
+}
+
+function renderCollectionSpread(sets, idx) {
+  const s = sets[idx];
+  const counts = getCollectionCounts();
+
+  const emblemEl = document.getElementById("cb-spread-emblem");
+  const titleEl = document.getElementById("cb-spread-title");
+  const metaEl = document.getElementById("cb-spread-meta");
+  const countEl = document.getElementById("cb-spread-count");
+  const barEl = document.getElementById("cb-spread-bar");
+  const claimArea = document.getElementById("cb-spread-claim-area");
+  const pageNum = document.getElementById("cb-spread-page-num");
+  const prevBtn = document.getElementById("cb-prev-set-btn");
+  const nextBtn = document.getElementById("cb-next-set-btn");
+  const cardsWrap = document.getElementById("cb-spread-cards");
+
+  if (emblemEl) {
+    emblemEl.innerHTML = s.type === "country"
+      ? createCollectionFlagHtml(s.code, s.country, true)
+      : `<div class="cb-spread-season-pill ${s.grad}">${s.numStr}</div>`;
+  }
+  if (titleEl) titleEl.textContent = s.type === "country" ? s.country : `${s.numStr} • ${s.city}`;
+  if (metaEl) {
+    if (s.type === "country") {
+      const bestTxt = s.bestCard ? ` • best: #${s.bestCard.place} (S${s.bestCard.season})` : "";
+      metaEl.textContent = `${s.total} entries${bestTxt}`;
+    } else {
+      metaEl.textContent = `${s.country}, ${s.city} • ${s.total} entries`;
+    }
+  }
+  if (countEl) countEl.textContent = `${s.ownedCount}/${s.total}`;
+  if (barEl) barEl.style.width = `${s.pct}%`;
+  if (pageNum) pageNum.textContent = `page ${idx + 1} / ${sets.length}`;
+
+  if (claimArea) {
+    if (s.claimed) {
+      claimArea.innerHTML = `<div class="cb-claimed-tag" style="font-size:0.84rem;text-align:center;padding:6px">${s.claimed === "epic_pack" ? t("cbClaimedEpicTxt") : t("cbClaimedGoldTxt")}</div>`;
+    } else if (s.ready) {
+      claimArea.innerHTML = `
+        <button id="cb-spread-claim-epic" class="btn btn-ultra" type="button" style="width:100%">🟣 ${t("cbClaimEpicBtn")}</button>
+        <button id="cb-spread-claim-gold" class="btn btn-gold" type="button" style="width:100%">🪙 ${t("cbClaimGoldBtn")}</button>
+      `;
+      claimArea.querySelector("#cb-spread-claim-epic")?.addEventListener("click", () => claimCollectionSetReward(s, "epic_pack"));
+      claimArea.querySelector("#cb-spread-claim-gold")?.addEventListener("click", () => claimCollectionSetReward(s, "600_uc"));
+    } else {
+      claimArea.innerHTML = `<p style="font-size:0.76rem;color:var(--muted);line-height:1.35">${t("cbNeedComplete")}</p>`;
+    }
+  }
+
+  const prevSet = sets[(idx - 1 + sets.length) % sets.length];
+  const nextSet = sets[(idx + 1) % sets.length];
+  if (prevBtn) {
+    prevBtn.textContent = `← ${prevSet.name}`;
+    prevBtn.onclick = () => {
+      cbState.openSetKey = prevSet.key;
+      if (window.location.protocol !== "file:") {
+        try { history.replaceState({ tab: "collection" }, "", `/CollectionPage?tab=${cbState.tab}&set=${encodeURIComponent(prevSet.key)}`); } catch {}
+      }
+      renderCollectionBook();
+    };
+  }
+  if (nextBtn) {
+    nextBtn.textContent = `${nextSet.name} →`;
+    nextBtn.onclick = () => {
+      cbState.openSetKey = nextSet.key;
+      if (window.location.protocol !== "file:") {
+        try { history.replaceState({ tab: "collection" }, "", `/CollectionPage?tab=${cbState.tab}&set=${encodeURIComponent(nextSet.key)}`); } catch {}
+      }
+      renderCollectionBook();
+    };
+  }
+
+  const frag = document.createDocumentFragment();
+  s.cards.forEach((baseCard, slotIdx) => {
+    const cnt = counts[baseCard.id] || 0;
+    const slotWrap = document.createElement("div");
+    slotWrap.className = "cb-slot-wrap";
+    const placeTag = baseCard.place ? `#${baseCard.place}` : "NQ";
+    const captionText = s.type === "country"
+      ? `S${baseCard.season} • ${placeTag}`
+      : `${baseCard.country} • ${placeTag}`;
+
+    if (cnt > 0) {
+      const eff = getEffectiveCard(baseCard);
+      slotWrap.appendChild(createCardElement(eff, { count: cnt, autoFetch: false, applyUpgrade: false }));
+    } else {
+      const mystery = document.createElement("div");
+      mystery.className = "cb-mystery-slot";
+      mystery.innerHTML = `
+        <div class="cb-mystery-q">???</div>
+        <div class="cb-mystery-code">${s.type === "country" ? `${baseCard.code.toUpperCase()} ${String(slotIdx + 1).padStart(2, "0")}` : baseCard.country}</div>
+        <div style="font-size:0.7rem;opacity:0.7">S${baseCard.season} • ${placeTag}</div>
+      `;
+      slotWrap.appendChild(mystery);
+    }
+
+    const cap = document.createElement("div");
+    cap.className = "cb-slot-caption";
+    cap.textContent = captionText;
+    slotWrap.appendChild(cap);
+    frag.appendChild(slotWrap);
+  });
+
+  cardsWrap.innerHTML = "";
+  cardsWrap.appendChild(frag);
+}
+
+function bindCollectionBook() {
+  document.querySelectorAll("[data-cb-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      cbState.tab = btn.dataset.cbTab;
+      cbState.openSetKey = null;
+      if (window.location.protocol !== "file:") {
+        try { history.pushState({ tab: "collection" }, "", `/CollectionPage?tab=${cbState.tab}`); } catch {}
+      }
+      renderCollectionBook();
+    });
+  });
+
+  document.getElementById("cb-back-btn")?.addEventListener("click", () => {
+    cbState.openSetKey = null;
+    if (window.location.protocol !== "file:") {
+      try { history.pushState({ tab: "collection" }, "", `/CollectionPage?tab=${cbState.tab}`); } catch {}
+    }
+    renderCollectionBook();
+  });
+
+  document.getElementById("cb-hide-completed")?.addEventListener("change", renderCollectionBook);
+  document.getElementById("cb-sort-select")?.addEventListener("change", renderCollectionBook);
+
+  document.getElementById("cb-choose-pack-btn")?.addEventListener("click", () => {
+    if (cbState.pendingRewardSet) claimCollectionSetReward(cbState.pendingRewardSet, "epic_pack");
+  });
+  document.getElementById("cb-choose-gold-btn")?.addEventListener("click", () => {
+    if (cbState.pendingRewardSet) claimCollectionSetReward(cbState.pendingRewardSet, "600_uc");
+  });
+}
+
+bindCollectionBook();
 bindAvatarUpload();
 bindCurrencyExchange();
 bindDropGame();

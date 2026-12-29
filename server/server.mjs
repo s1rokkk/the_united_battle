@@ -92,12 +92,16 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ videoId }));
     }
 
-    // Serve static files
+    // Serve static files (with SPA fallback for /ShopPage, /MyProfilePage, etc.)
     const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const safePath = path.resolve(ROOT_DIR, relPath);
+    let safePath = path.resolve(ROOT_DIR, relPath);
     if (!safePath.startsWith(ROOT_DIR) || !fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) {
-      res.writeHead(404);
-      return res.end("Not Found");
+      if (!path.extname(pathname)) {
+        safePath = path.resolve(ROOT_DIR, "index.html");
+      } else {
+        res.writeHead(404);
+        return res.end("Not Found");
+      }
     }
 
     const ext = path.extname(safePath).toLowerCase();
