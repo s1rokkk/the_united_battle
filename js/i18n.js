@@ -314,7 +314,9 @@ export const I18N = {
     makeAdmin: "Promote Admin",
     revokeAdmin: "Revoke Admin",
     grantCoins5k: "+5000 UC",
-    grantAllCards: "All Cards"
+    grantAllCards: "All Cards",
+    updateBannerText: "New update available!",
+    updateReloadBtn: "Update"
   },
   ru: {
     navHome: "Главная",
@@ -625,7 +627,9 @@ export const I18N = {
     makeAdmin: "Сделать админом",
     revokeAdmin: "Снять админа",
     grantCoins5k: "+5000 UC",
-    grantAllCards: "Все карты"
+    grantAllCards: "Все карты",
+    updateBannerText: "Вышло обновление!",
+    updateReloadBtn: "Обновить"
   },
   uk: {
     navHome: "Головна",
@@ -936,6 +940,8 @@ export const I18N = {
     makeAdmin: "Зробити адміном",
     revokeAdmin: "Зняти адміна",
     grantCoins5k: "+5000 UC",
-    grantAllCards: "Усі картки"
+    grantAllCards: "Усі картки",
+    updateBannerText: "Вийшло оновлення!",
+    updateReloadBtn: "Оновити"
   }
 };

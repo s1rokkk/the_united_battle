@@ -5444,6 +5444,85 @@ function bindHomeDashboard() {
   }, 1000);
 }
 
+// ============================================================
+// LIVE UPDATE CHECKER (data/version.json)
+// ============================================================
+let currentAppVersion = null;
+let updatePromptShown = false;
+let lastVersionCheckAt = 0;
+
+async function fetchLatestAppVersion() {
+  try {
+    const res = await fetch(`./data/version.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.version ? String(data.version).trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function showUpdateBanner(newVersion) {
+  if (updatePromptShown) return;
+  updatePromptShown = true;
+  const banner = document.getElementById("update-banner");
+  const btn = document.getElementById("update-reload-btn");
+  if (!banner || !btn) return;
+
+  banner.hidden = false;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {}
+    const url = new URL(window.location.href);
+    url.searchParams.set("v", newVersion);
+    window.location.replace(url.toString());
+  };
+}
+
+async function initUpdateChecker() {
+  // Strip temporary ?v=... cache-buster param after reload to keep URLs clean
+  try {
+    if (window.location.protocol !== "file:") {
+      const curUrl = new URL(window.location.href);
+      if (curUrl.searchParams.has("v")) {
+        curUrl.searchParams.delete("v");
+        const cleanSearch = curUrl.searchParams.toString();
+        history.replaceState(history.state, "", curUrl.pathname + (cleanSearch ? `?${cleanSearch}` : "") + curUrl.hash);
+      }
+    }
+  } catch {}
+
+  currentAppVersion = await fetchLatestAppVersion();
+  lastVersionCheckAt = Date.now();
+  if (!currentAppVersion) return;
+
+  const checkForUpdate = async () => {
+    if (updatePromptShown || document.hidden) return;
+    const now = Date.now();
+    if (now - lastVersionCheckAt < 15000) return;
+    lastVersionCheckAt = now;
+    const latest = await fetchLatestAppVersion();
+    if (latest && latest !== currentAppVersion) {
+      showUpdateBanner(latest);
+    }
+  };
+
+  setInterval(checkForUpdate, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkForUpdate();
+  });
+  window.addEventListener("focus", checkForUpdate);
+}
+
 bindHomeDashboard();
 bindCollectionBook();
 bindAvatarUpload();
@@ -5451,3 +5530,4 @@ bindCurrencyExchange();
 bindDropGame();
 bindRocketGame();
 init();
+initUpdateChecker();
