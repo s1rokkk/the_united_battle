@@ -52,7 +52,7 @@
           <img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" />
           <span id="ud-amount">0 UD</span>
         </div>
-        <button class="btn btn-sm" id="exchange-btn" type="button" title="Exchange UC / UD">Обмен UC/UD</button>
+        <button class="btn btn-sm" id="exchange-btn" type="button" title="Exchange UC / UD" data-i18n="exchangeBtn">Swap UC/UD</button>
         <button class="btn btn-sm" id="daily-btn" type="button">
           <span data-i18n="dailyBtn">Подарки</span>
           <span id="daily-notif" class="notif-dot"></span>
@@ -93,7 +93,7 @@
           <h1 data-i18n="myPacksTitle">Мои паки</h1>
           <p data-i18n="myPacksSub">Купленные паки хранятся здесь. Нажмите на любой пак, чтобы открыть его.</p>
         </div>
-        <button class="btn btn-gold" data-jump-tab="packs">Перейти в Магазин</button>
+        <button class="btn btn-gold" data-jump-tab="packs" data-i18n="goToShop">Go to Shop</button>
       </div>
       <div id="mypacks-grid" class="packs-grid"></div>
     </section>
@@ -105,16 +105,16 @@
         <h1 id="profile-username">Гость</h1>
         <p id="profile-role-sub" style="margin-bottom:14px">Войдите в аккаунт для сохранения прогресса в облаке.</p>
         <div class="hero-stats" style="margin-bottom:18px">
-          <div class="hero-stat"><span>Коллекция</span><strong id="prof-owned">0/213</strong></div>
-          <div class="hero-stat"><span>Мои паки</span><strong id="prof-packs">0</strong></div>
-          <div class="hero-stat"><span>Рейтинг состава</span><strong id="prof-squad-ovr">0</strong></div>
-          <div class="hero-stat"><span>Победы</span><strong id="prof-wins">0</strong></div>
+          <div class="hero-stat"><span data-i18n="lblCollection">Collection</span><strong id="prof-owned">0/213</strong></div>
+          <div class="hero-stat"><span data-i18n="navMyPacks">My Packs</span><strong id="prof-packs">0</strong></div>
+          <div class="hero-stat"><span data-i18n="squadOvr">Squad Rating</span><strong id="prof-squad-ovr">0</strong></div>
+          <div class="hero-stat"><span data-i18n="lblWins">Wins</span><strong id="prof-wins">0</strong></div>
         </div>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-          <button class="btn btn-primary" id="prof-auth-btn">Аккаунт / Вход</button>
-          <button class="btn" data-jump-tab="squad">Мой состав</button>
-          <button class="btn" data-jump-tab="collection">Коллекция</button>
-          <button class="btn" data-jump-tab="quests">Задания</button>
+          <button class="btn btn-primary" id="prof-auth-btn" data-i18n="profileAuthBtn">Account / Sign In</button>
+          <button class="btn" data-jump-tab="squad" data-i18n="navSquad">Squad</button>
+          <button class="btn" data-jump-tab="collection" data-i18n="navCollection">Collection</button>
+          <button class="btn" data-jump-tab="quests" data-i18n="navQuests">Quests</button>
         </div>
       </div>
     </section>
@@ -247,7 +247,7 @@
 
         <div id="drop-squad-picker" class="drop-squad-picker">
           <div class="drop-squad-picker-head">
-            <span>Выбор песни из вашего состава (подсвечен наивысший OVR):</span>
+            <span data-i18n="dropSquadPickerHead">Pick a song from your squad (highest OVR is highlighted):</span>
           </div>
           <div id="drop-squad-list" class="drop-squad-list"></div>
         </div>
@@ -258,17 +258,17 @@
               <div class="drop-yt-placeholder">Click "Start Performance" to begin</div>
             </div>
             <div class="drop-controls">
-              <button id="drop-start-btn" class="btn btn-gold">Start Performance</button>
-              <button id="drop-mm-btn" class="btn btn-primary">Find Match (20s)</button>
-              <button id="drop-mm-cancel-btn" class="btn btn-danger" style="display:none">Cancel</button>
-              <button id="drop-new-track-btn" class="btn">Random Track</button>
+              <button id="drop-start-btn" class="btn btn-gold" data-i18n="dropStartBtn">Start Performance</button>
+              <button id="drop-mm-btn" class="btn btn-primary" data-i18n="dropFindMatchBtn">Find Match (20s)</button>
+              <button id="drop-mm-cancel-btn" class="btn btn-danger" style="display:none" data-i18n="dropCancelBtn">Cancel</button>
+              <button id="drop-new-track-btn" class="btn" data-i18n="dropRandomTrackBtn">Random Track</button>
             </div>
             <div id="drop-mm-status" class="mm-status-bar" style="display:none"></div>
           </div>
 
           <div class="drop-rhythm-box">
             <div class="drop-hype-wrap">
-              <span>Hype Meter</span>
+              <span data-i18n="dropHypeMeter">Hype Meter</span>
               <div class="quest-bar-track"><div id="drop-hype-bar" class="quest-bar-fill" style="width:50%"></div></div>
             </div>
 
@@ -297,7 +297,7 @@
             <div class="drop-res-item" id="drop-res-rival-box" style="display:none"><span id="drop-res-rival-lbl">Rival</span><strong id="drop-res-rival">0</strong></div>
             <div class="drop-res-item"><span>Reward</span><strong id="drop-res-reward" style="color:#fde047">+0 UC</strong></div>
           </div>
-          <button id="drop-play-again-btn" class="btn btn-gold" style="margin-top:12px">Play Again</button>
+          <button id="drop-play-again-btn" class="btn btn-gold" style="margin-top:12px" data-i18n="dropPlayAgainBtn">Play Again</button>
         </div>
       </div>
 
@@ -313,19 +313,19 @@
           </div>
 
           <div class="rocket-controls">
-            <h3>Rocket Multiplier</h3>
+            <h3 data-i18n="rocketTitle">Rocket Multiplier</h3>
             <p style="color:var(--muted);font-size:0.86rem;margin-bottom:12px">
               Multiplier rises randomly until crash. Cash out before it explodes to multiply your UC or UD.
             </p>
             <div class="form-group">
-              <label>Currency</label>
+              <label data-i18n="rocketCurrencyLbl">Currency</label>
               <select id="rocket-currency" class="select" style="width:100%">
                 <option value="uc">United Coins (UC)</option>
                 <option value="ud">United Dollars (UD) • 1 UD = 100 UC</option>
               </select>
             </div>
             <div class="form-group">
-              <label>Bet Amount</label>
+              <label data-i18n="rocketBetLbl">Bet Amount</label>
               <input id="rocket-bet" class="input" type="number" min="1" value="50" />
               <div class="rocket-quick-bets">
                 <button class="btn btn-sm" type="button" data-quick-bet="10">10</button>
@@ -334,7 +334,7 @@
                 <button class="btn btn-sm" type="button" data-quick-bet="500">500</button>
               </div>
             </div>
-            <button id="rocket-action-btn" class="btn btn-gold" style="width:100%;padding:13px;font-size:1rem">Launch Rocket</button>
+            <button id="rocket-action-btn" class="btn btn-gold" style="width:100%;padding:13px;font-size:1rem" data-i18n="rocketLaunchBtn">Launch Rocket</button>
             <div id="rocket-log" class="battle-log" style="margin-top:12px"></div>
           </div>
         </div>
@@ -600,7 +600,7 @@
   <div id="exchange-modal" class="modal-backdrop">
     <div class="modal-box" style="max-width:440px">
       <button class="modal-close" data-close-modal>X</button>
-      <h2 style="margin-bottom:6px">Currency Exchange</h2>
+      <h2 style="margin-bottom:6px" data-i18n="exchangeTitle">Currency Exchange</h2>
       <p style="color:var(--muted);font-size:0.86rem;margin-bottom:14px">
         Rate: <strong>100 UC = 1 UD</strong>. Swap any amount of coins or dollars.
       </p>
@@ -610,19 +610,19 @@
       </div>
 
       <div class="exchange-block">
-        <label>UC to UD (any amount of UC)</label>
+        <label data-i18n="exUcToUdLbl">UC to UD (any amount of UC)</label>
         <div class="exchange-row">
           <input id="ex-uc-input" class="input" type="number" min="1" step="1" value="100" placeholder="Enter UC..." />
-          <button id="ex-uc-to-ud-btn" class="btn btn-success">Swap to UD</button>
+          <button id="ex-uc-to-ud-btn" class="btn btn-success" data-i18n="exSwapToUdBtn">Swap to UD</button>
         </div>
         <div id="ex-uc-preview" class="exchange-preview">= 1.00 UD</div>
       </div>
 
       <div class="exchange-block">
-        <label>UD to UC (any amount of UD)</label>
+        <label data-i18n="exUdToUcLbl">UD to UC (any amount of UD)</label>
         <div class="exchange-row">
           <input id="ex-ud-input" class="input" type="number" min="0.01" step="0.01" value="1" placeholder="Enter UD..." />
-          <button id="ex-ud-to-uc-btn" class="btn btn-gold">Swap to UC</button>
+          <button id="ex-ud-to-uc-btn" class="btn btn-gold" data-i18n="exSwapToUcBtn">Swap to UC</button>
         </div>
         <div id="ex-ud-preview" class="exchange-preview">= 100 UC</div>
       </div>

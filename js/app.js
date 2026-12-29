@@ -179,13 +179,13 @@ const PACKS = [
 
 // 7-дневная линейка разных ежедневных подарков по МСК (сброс в 00:00 МСК)
 const DAILY_GIFTS = [
-  { day: 1, icon: "🪙", title: "+150 UC", desc: "Стартовый бонус дня", coins: 150 },
+  { day: 1, icon: "🪙", title: "+15 UC", desc: "Стартовый бонус дня", coins: 15 },
   { day: 2, icon: "🟢", title: "Редкий Пак", desc: "3 закрытые карты", packId: "rare" },
-  { day: 3, icon: "🪙", title: "+250 UC", desc: "Поддержка зрителей", coins: 250 },
+  { day: 3, icon: "🪙", title: "+25 UC", desc: "Поддержка зрителей", coins: 25 },
   { day: 4, icon: "🔵", title: "Сверхредкий Пак", desc: "3 карты (до Мифика)", packId: "super_rare" },
-  { day: 5, icon: "💰", title: "+400 UC", desc: "Награда за серию", coins: 400 },
-  { day: 6, icon: "💰", title: "+600 UC", desc: "Почти у финиша!", coins: 600 },
-  { day: 7, icon: "🟣", title: "+1000 UC + Эпик Пак", desc: "Главный приз недели!", coins: 1000, packId: "epic" }
+  { day: 5, icon: "💰", title: "+40 UC", desc: "Награда за серию", coins: 40 },
+  { day: 6, icon: "💰", title: "+60 UC", desc: "Почти у финиша!", coins: 60 },
+  { day: 7, icon: "🟣", title: "+100 UC + Эпик Пак", desc: "Главный приз недели!", coins: 100, packId: "epic" }
 ];
 
 // ============================================================
@@ -217,27 +217,27 @@ const DIFFICULTIES = {
     id: "semi",
     name: "Полуфинал",
     desc: "Сбалансированный соперник (Обычные, Редкие, Сверхредкие)",
-    rewardWin: 110,
-    rewardDraw: 50,
-    rewardLose: 20,
+    rewardWin: 11,
+    rewardDraw: 5,
+    rewardLose: 2,
     filter: c => c.ovr <= 81
   },
   final: {
     id: "final",
     name: "Гранд-финал",
     desc: "Сильные финалисты (Эпические, Мифические и редкие Леги)",
-    rewardWin: 240,
-    rewardDraw: 100,
-    rewardLose: 40,
+    rewardWin: 24,
+    rewardDraw: 10,
+    rewardLose: 4,
     filter: c => c.ovr >= 80
   },
   legends: {
     id: "legends",
     name: "Арена Легенд",
     desc: "Элита TUSC (Мифические и Легендарки) + бонусная Эпик/Мифик карта за победу!",
-    rewardWin: 450,
-    rewardDraw: 180,
-    rewardLose: 70,
+    rewardWin: 45,
+    rewardDraw: 18,
+    rewardLose: 7,
     bonusCard: true,
     filter: c => c.ovr >= 87
   }
@@ -932,9 +932,9 @@ function renderMyPacks() {
   if (!inv.length) {
     grid.innerHTML = `
       <div class="mypacks-empty">
-        <h3 style="margin-bottom:8px;color:#fff">У вас пока нет паков</h3>
-        <p style="margin-bottom:14px">Купите или заберите бесплатный пак в разделе «Магазин» — он появится здесь.</p>
-        <button class="btn btn-gold" id="mypacks-go-shop-btn">Открыть Магазин</button>
+        <h3 style="margin-bottom:8px;color:#fff">${t("myPacksEmptyTitle")}</h3>
+        <p style="margin-bottom:14px">${t("myPacksEmptySub")}</p>
+        <button class="btn btn-gold" id="mypacks-go-shop-btn">${t("openShopBtn")}</button>
       </div>
     `;
     grid.querySelector("#mypacks-go-shop-btn")?.addEventListener("click", () => {
@@ -958,11 +958,11 @@ function renderMyPacks() {
       <div class="pack-foil">
         <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
         <div class="pack-foil-tier">${t(pack.i18nKey)}</div>
-        <div class="pack-foil-bar">В наличии: ×${qty}</div>
+        <div class="pack-foil-bar">${t("inStock")(qty)}</div>
       </div>
-      <h3 class="pack-title">${pack.name} (×${qty})</h3>
+      <h3 class="pack-title">${t(pack.i18nKey) || pack.name} (×${qty})</h3>
       <div class="pack-odds">${pack.oddsLabel}</div>
-      <button class="btn ${btnClass} pack-buy-btn">Открыть пак</button>
+      <button class="btn ${btnClass} pack-buy-btn">${t("openPackBtn")}</button>
     `;
     box.addEventListener("click", () => openPackFromInventory(pack.id));
     frag.appendChild(box);
@@ -999,7 +999,7 @@ function renderDropSquadPicker() {
 
   const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
   if (!squadCards.length) {
-    listEl.innerHTML = `<div style="grid-column:1/-1;font-size:0.82rem;color:var(--muted)">Состав пуст — откройте паки и соберите «Состав», чтобы выбирать песни оттуда (сейчас играют случайные треки).</div>`;
+    listEl.innerHTML = `<div style="grid-column:1/-1;font-size:0.82rem;color:var(--muted)">${t("dropEmptySquad")}</div>`;
     return;
   }
 
@@ -1060,7 +1060,7 @@ function renderPacks() {
       ${pack.isFree ? `<span class="free-limit-pill">MSK Free: ${freeLeft} / ${FREE_DROP_DAILY_LIMIT}</span>` : `<span class="pack-meta-pill">${pack.count} sealed cards</span>`}
       <div class="pack-odds">${pack.oddsLabel}</div>
       <button class="btn ${btnClass} pack-buy-btn" ${pack.isFree && freeLeft <= 0 ? "disabled" : ""}>
-        ${pack.isFree ? (freeLeft > 0 ? `Забрать в Мои паки (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Daily Limit Reached (00:00 MSK)") : `Купить за ${pack.price} ${priceSym}`}
+        ${pack.isFree ? (freeLeft > 0 ? t("claimToMyPacks")(freeLeft, FREE_DROP_DAILY_LIMIT) : t("dailyLimitReached")) : t("buyFor")(pack.price, priceSym)}
       </button>
     `;
     box.querySelector("button").addEventListener("click", () => buyPackToInventory(pack));
@@ -1145,7 +1145,7 @@ function playPackRipSequence(pack, onComplete) {
   const againBtn = document.getElementById("pack-again-btn");
 
   title.textContent = t(pack.i18nKey) || pack.name;
-  subtitle.textContent = "Нажмите на пак или кнопку ниже, чтобы открыть его";
+  subtitle.textContent = t("ripPrompt");
   revealAllBtn.style.display = "none";
   againBtn.style.display = "none";
   doneBtn.style.display = "none";
@@ -1168,8 +1168,8 @@ function playPackRipSequence(pack, onComplete) {
           </div>
         </div>
       </div>
-      <div class="rip-tap-hint">Нажмите на пак, чтобы открыть</div>
-      <button type="button" class="btn btn-gold" id="rip-open-now-btn" style="padding:11px 28px;font-size:0.95rem">Открыть пак</button>
+      <div class="rip-tap-hint">${t("ripTapHint")}</div>
+      <button type="button" class="btn btn-gold" id="rip-open-now-btn" style="padding:11px 28px;font-size:0.95rem">${t("ripOpenNowBtn")}</button>
     </div>
   `;
 
@@ -1935,7 +1935,7 @@ function nextBlitzRound() {
 function renderBlitz(reveal = false) {
   document.getElementById("blitz-streak").textContent = `Серия: ${blitz.streak} 🔥 (Рекорд: ${blitz.bestStreak})`;
   const mult = Math.min(4, 1 + Math.floor(blitz.streak / 3));
-  document.getElementById("blitz-mult").textContent = `Множитель: ×${mult} (+${15 * mult} UC)`;
+  document.getElementById("blitz-mult").textContent = `Множитель: ×${mult} (+${Math.max(1, Math.round(1.5 * mult))} UC)`;
   document.getElementById("blitz-prompt").textContent =
     `У какой заявки выше базовый ${STAT_META[blitz.statKey].label}? Нажмите на карту!`;
 
@@ -1970,7 +1970,7 @@ function pickBlitz(side) {
 
   if (correct) {
     const mult = Math.min(4, 1 + Math.floor(blitz.streak / 3));
-    const reward = 15 * mult;
+    const reward = Math.max(1, Math.round(1.5 * mult));
     blitz.streak++;
     if (blitz.streak > blitz.bestStreak) {
       blitz.bestStreak = blitz.streak;
@@ -2822,6 +2822,9 @@ function applyLanguage(lang) {
     document.getElementById("adm-users-refresh-btn").textContent = t("refreshBtn");
   }
 
+  renderMyPacks();
+  renderProfileSection();
+  renderDropSquadPicker();
   renderPacks();
   renderCollection();
   renderSquad();
@@ -3001,23 +3004,23 @@ function finishDropMatch() {
     activeRoom = null;
   }
 
-  let rewardUc = Math.max(30, Math.round(dropGame.totalScore * 0.35));
+  let rewardUc = Math.max(3, Math.round(dropGame.totalScore * 0.035));
   let badge = "ALL 3 ROUNDS COMPLETE";
   let title = "Grand Final Results";
 
   if (isMatchMode) {
     if (dropGame.totalScore > rivalScore) {
-      rewardUc += 100;
+      rewardUc += 10;
       state.wins++;
-      badge = "VICTORY (+100 UC BONUS)";
+      badge = "VICTORY (+10 UC BONUS)";
       playWin();
     } else if (dropGame.totalScore < rivalScore) {
       state.losses++;
       badge = "DEFEAT";
       playLose();
     } else {
-      rewardUc += 40;
-      badge = "DRAW (+40 UC)";
+      rewardUc += 4;
+      badge = "DRAW (+4 UC)";
       playCoin();
     }
   } else {
