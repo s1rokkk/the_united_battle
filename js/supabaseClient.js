@@ -3,6 +3,10 @@ import { APP_CONFIG } from "./config.js";
 let supabase = null;
 
 export function getSupabaseConfig() {
+  const savedKey = localStorage.getItem("ub_custom_sb_key");
+  if (savedKey === "sb_publishable_4-xq3022Ec6hfw1IXFIv0g_C4tBQ4pQ") {
+    localStorage.removeItem("ub_custom_sb_key");
+  }
   const url = localStorage.getItem("ub_custom_sb_url") || APP_CONFIG.SUPABASE_URL || "";
   const key = localStorage.getItem("ub_custom_sb_key") || APP_CONFIG.SUPABASE_ANON_KEY || "";
   return { url: url.trim(), key: key.trim() };
