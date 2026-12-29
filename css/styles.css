@@ -1087,6 +1087,13 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 .drawer-chevron-btn svg { transition: transform 0.22s ease; }
 .drawer-chevron-btn.open svg { transform: rotate(180deg); }
 
+.topbar-currencies {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
 .topbar-drawer {
   display: none;
   flex-direction: row;
@@ -2870,3 +2877,96 @@ body.auth-locked .auth-gate {
 .home-pack-chip.is-free { background: linear-gradient(155deg, rgba(71, 85, 105, 0.55), rgba(15, 23, 42, 0.85)); }
 .home-pack-chip.is-epic { background: linear-gradient(155deg, rgba(147, 51, 234, 0.5), rgba(46, 16, 101, 0.85)); }
 .home-pack-chip.is-elite { background: linear-gradient(155deg, rgba(14, 165, 233, 0.45), rgba(236, 72, 153, 0.45)); }
+
+
+/* ============================================================
+   v2.2.5: COMPACT MOBILE & TABLET HEADER (LOGO + BATTLE + ARROW ONLY)
+   ============================================================ */
+@media (max-width: 1024px) {
+  .topbar {
+    position: sticky;
+    top: 8px;
+    border-radius: 22px;
+    margin: 8px 10px 0;
+    padding: 10px 14px;
+    gap: 0;
+  }
+
+  .topbar-main {
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .topbar-main .brand {
+    width: auto !important;
+    justify-content: flex-start !important;
+    flex-shrink: 0;
+  }
+
+  .topbar-main .topbar-quick {
+    width: auto !important;
+    justify-content: flex-end !important;
+    flex-shrink: 0;
+  }
+
+  /* Hide nav & currencies from the top bar on phones/tablets until JS moves them into the drawer */
+  .topbar-main > .nav-tabs,
+  .topbar-main .topbar-currencies {
+    display: none !important;
+  }
+
+  /* Expanded drawer layout on phones & tablets */
+  .topbar-drawer {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 12px;
+    max-height: calc(100vh - 86px);
+    overflow-y: auto;
+  }
+
+  .topbar-drawer .topbar-currencies {
+    display: flex !important;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .topbar-drawer .nav-tabs {
+    display: flex !important;
+    width: 100%;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    justify-content: center;
+    gap: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .topbar-drawer .nav-btn {
+    padding: 7px 12px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .topbar-drawer .drawer-row {
+    width: 100%;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .topbar-drawer .lang-menu {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+}
