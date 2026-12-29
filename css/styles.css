@@ -1089,12 +1089,19 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 
 .topbar-drawer {
   display: none;
-  flex-direction: column;
-  gap: 10px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
   animation: drawerSlide 0.18s ease-out;
+}
+.topbar-drawer .nav-btn {
+  padding: 6px 11px;
+  font-size: 0.78rem;
 }
 .topbar-drawer.open { display: flex; }
 @keyframes drawerSlide {
