@@ -1,19 +1,3 @@
-/**
- * UnitedBattle v2.1.7 — Reliable All-213 YouTube Video Preloader
- * Заполняет youtubeId для всех 213 карточек в data/cards.json.
- *
- * Как работает:
- *  1. Обходит страницу согласия YouTube (CONSENT / SOCS cookies).
- *  2. Пробует несколько запросов: "<artist> - <song> official video", затем "<artist> - <song>".
- *  3. Если YouTube временно ограничивает IP дата-центра, автоматически переключается
- *     на зеркала Piped API и Invidious API (и на YouTube Data API v3, если задан YOUTUBE_API_KEY).
- *  4. Делает второй проход (retry) для всех ненайденных треков после паузы.
- *  5. Сохраняет data/cards.json каждые 20 карточек и в конце работы.
- *
- * Запуск локально: node scripts/fetch-all-youtube.mjs
- * Или через GitHub Actions: Actions -> Fetch All YouTube Videos -> Run workflow
- */
-
 import fs from "node:fs";
 import path from "node:path";
 
