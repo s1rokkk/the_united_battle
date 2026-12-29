@@ -35,7 +35,7 @@ export function usernameToInternalEmail(username) {
   }
   const h = (hash >>> 0).toString(16);
   const slug = raw.replace(/[^a-z0-9]+/g, "").slice(0, 20) || "player";
-  return `ub_${slug}_${h}@example.com`;
+  return `ub_${slug}_${h}@unitedbattle.app`;
 }
 
 export async function initSupabase() {
