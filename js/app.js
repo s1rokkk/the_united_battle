@@ -492,6 +492,7 @@ function countUltraLegendaries() {
 }
 
 function upgradeCardRarity(cardId, { silent = false } = {}) {
+  if (!requireAuthenticated()) return false;
   const base = CARD_MAP.get(cardId);
   if (!base) return false;
   const eff = getEffectiveCard(base);
@@ -540,6 +541,7 @@ function upgradeCardRarity(cardId, { silent = false } = {}) {
 }
 
 function upgradeAllAvailableCards() {
+  if (!requireAuthenticated()) return;
   const counts = getCollectionCounts();
   let upgradedCount = 0;
   let latestUltra = null;
@@ -669,6 +671,61 @@ function isSuperAdminName(name) {
 
 function isAdminUser() {
   return Boolean(state.isLoggedIn && (state.isAdmin || isSuperAdminName(state.username)));
+}
+
+function isAuthenticatedPlayer() {
+  if (!state.isLoggedIn || state.isBanned) return false;
+  if (isSupabaseConfigured()) return Boolean(CURRENT_USER);
+  return Boolean(state.username && state.username !== "Guest" && state.username !== "Гость");
+}
+
+function setAuthGateError(msg = "") {
+  const el = document.getElementById("auth-gate-error");
+  if (!el) return;
+  if (msg) {
+    el.textContent = msg;
+    el.style.display = "block";
+  } else {
+    el.textContent = "";
+    el.style.display = "none";
+  }
+}
+
+function syncAuthGateUI({ checking = false } = {}) {
+  const loadingEl = document.getElementById("auth-gate-loading");
+  const formEl = document.getElementById("auth-gate-form-box");
+
+  if (checking) {
+    document.body.classList.add("auth-locked");
+    if (loadingEl) loadingEl.style.display = "flex";
+    if (formEl) formEl.style.display = "none";
+    return;
+  }
+
+  if (isAuthenticatedPlayer()) {
+    document.body.classList.remove("auth-locked");
+    setAuthGateError("");
+  } else {
+    document.body.classList.add("auth-locked");
+    if (loadingEl) loadingEl.style.display = "none";
+    if (formEl) formEl.style.display = "block";
+    // Close any open modals/stages and stop running mini-games when locked
+    document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open"));
+    document.getElementById("pack-stage")?.classList.remove("open");
+    document.getElementById("walkout-overlay")?.classList.remove("active");
+    if (typeof dropGame !== "undefined" && dropGame.running) stopDropGame(false);
+    if (typeof rocket !== "undefined" && rocket.flying) {
+      rocket.flying = false;
+      cancelAnimationFrame(rocket.raf);
+    }
+  }
+}
+
+function requireAuthenticated() {
+  if (isAuthenticatedPlayer()) return true;
+  syncAuthGateUI({ checking: false });
+  toast(t("authRequiredToast"));
+  return false;
 }
 
 function rebuildCardMap() {
@@ -993,6 +1050,7 @@ function updateHeroStats() {
 
 // ---------------- MY PACKS (INVENTORY) & SHOP BUYING (v22) ----------------
 function buyPackToInventory(pack) {
+  if (!requireAuthenticated()) return;
   ensureMskDailyFreshness();
   if (pack.isFree) {
     if (getFreeDropsRemaining() <= 0) {
@@ -1029,6 +1087,7 @@ function buyPackToInventory(pack) {
 }
 
 function openPackFromInventory(packId) {
+  if (!requireAuthenticated()) return;
   if (!Array.isArray(state.packInventory)) state.packInventory = [];
   const idx = state.packInventory.indexOf(packId);
   if (idx === -1) return;
@@ -1277,6 +1336,7 @@ function rollRarity(weights) {
 }
 
 function openPack(pack, { free = false, labelOverride = null } = {}) {
+  if (!requireAuthenticated()) return;
   ensureMskDailyFreshness();
 
   if (pack.isFree && !free) {
@@ -1585,6 +1645,7 @@ function renderQuests() {
       `;
 
       el.querySelector("button")?.addEventListener("click", () => {
+        if (!requireAuthenticated()) return;
         if (isDaily) state.quests.dailyClaimed.push(q.id);
         else state.quests.milestoneClaimed.push(q.id);
         state.coins += q.reward;
@@ -1660,6 +1721,7 @@ function renderDailyGiftsModal() {
 }
 
 function claimDailyGift() {
+  if (!requireAuthenticated()) return;
   const { dateKey } = getMoscowNowParts();
   const { alreadyClaimed, currentDay, nextStreak } = getNextDailyGiftInfo();
   if (alreadyClaimed) {
@@ -1831,6 +1893,7 @@ function renderSquad() {
 }
 
 function openSquadPicker(slotIndex) {
+  if (!requireAuthenticated()) return;
   const modal = document.getElementById("picker-modal");
   const grid = document.getElementById("picker-grid");
   const counts = getCollectionCounts();
@@ -1876,6 +1939,7 @@ function openSquadPicker(slotIndex) {
 }
 
 function autoFillSquad() {
+  if (!requireAuthenticated()) return;
   const uniqueOwned = [...new Set(state.collection)]
     .map(id => getEffectiveCard(CARD_MAP.get(id)))
     .filter(Boolean)
@@ -1920,6 +1984,7 @@ function renderDifficultySelector() {
 }
 
 function startBattle() {
+  if (!requireAuthenticated()) return;
   const playerCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
   if (playerCards.length < 5) {
     toast("Соберите полный состав из 5 карт во вкладке «Состав»!");
@@ -2759,10 +2824,13 @@ function bindModals() {
     renderAuthModalState();
   });
 
-  document.getElementById("auth-login-btn").addEventListener("click", async () => {
-    const username = document.getElementById("auth-username").value.trim();
-    const pass = document.getElementById("auth-pass").value;
-    if (!username || !pass) return toast("Введите никнейм и пароль.");
+  const performLogin = async (username, pass, fromGate = false) => {
+    const showErr = (m) => {
+      if (fromGate) setAuthGateError(m);
+      toast(m);
+    };
+    setAuthGateError("");
+    if (!username || !pass) return showErr("Введите никнейм и пароль.");
 
     await refreshClientIdentity();
 
@@ -2770,11 +2838,16 @@ function bindModals() {
       try {
         const user = await signInUsername(username, pass);
         const ok = await handleCloudUserSignedIn(user);
-        if (!ok) return;
+        if (!ok) {
+          if (fromGate) setAuthGateError("🚫 Ваш аккаунт заблокирован администратором.");
+          syncAuthGateUI({ checking: false });
+          return;
+        }
         document.getElementById("auth-modal").classList.remove("open");
+        syncAuthGateUI({ checking: false });
         toast(`С возвращением, ${state.username}!`);
       } catch (err) {
-        toast(err.message || "Ошибка входа");
+        showErr(err.message || "Ошибка входа");
       }
       return;
     }
@@ -2782,21 +2855,25 @@ function bindModals() {
     const db = loadLocalUsersDB();
     const rec = db[username.toLowerCase()];
     if (!rec || rec.passHash !== simplePassHash(pass)) {
-      return toast("Неверный никнейм или пароль (или сначала нажмите «Регистрация»).");
+      return showErr("Неверный никнейм или пароль (или сначала нажмите «Регистрация»).");
     }
     if (rec.is_banned && !isSuperAdminName(rec.username)) {
-      return toast("🚫 Ваш аккаунт заблокирован администратором.");
+      return showErr("🚫 Ваш аккаунт заблокирован администратором.");
     }
     applyLocalUserRecord(rec);
     document.getElementById("auth-modal").classList.remove("open");
+    syncAuthGateUI({ checking: false });
     toast(isAdminUser() ? `👑 Добро пожаловать, админ ${state.username}!` : `С возвращением, ${state.username}!`);
-  });
+  };
 
-  document.getElementById("auth-register-btn").addEventListener("click", async () => {
-    const username = document.getElementById("auth-username").value.trim();
-    const pass = document.getElementById("auth-pass").value;
-    if (username.length < 2) return toast("Никнейм должен быть от 2 символов.");
-    if (pass.length < 6) return toast("Пароль должен быть минимум 6 символов.");
+  const performRegister = async (username, pass, fromGate = false) => {
+    const showErr = (m) => {
+      if (fromGate) setAuthGateError(m);
+      toast(m);
+    };
+    setAuthGateError("");
+    if (username.length < 2) return showErr("Никнейм должен быть от 2 символов.");
+    if (pass.length < 6) return showErr("Пароль должен быть минимум 6 символов.");
 
     const identity = await refreshClientIdentity();
     const isSuper = isSuperAdminName(username);
@@ -2804,7 +2881,7 @@ function bindModals() {
     // Client-side device lock check (extra layer against alt accounts on the same browser)
     const prevRegUser = localStorage.getItem(REGISTERED_DEVICE_USER_KEY);
     if (!isSuper && prevRegUser && prevRegUser.toLowerCase() !== username.toLowerCase()) {
-      return toast(`Защита от вторых аккаунтов: на этом устройстве уже создан аккаунт (${prevRegUser}). Войдите в него.`);
+      return showErr(`Защита от вторых аккаунтов: на этом устройстве уже создан аккаунт (${prevRegUser}). Войдите в него.`);
     }
 
     if (isSupabaseConfigured()) {
@@ -2812,19 +2889,24 @@ function bindModals() {
         const user = await signUpUsername(username, pass, identity);
         if (user) {
           localStorage.setItem(REGISTERED_DEVICE_USER_KEY, username);
-          await handleCloudUserSignedIn(user);
+          const ok = await handleCloudUserSignedIn(user);
+          if (!ok) {
+            syncAuthGateUI({ checking: false });
+            return;
+          }
         }
         document.getElementById("auth-modal").classList.remove("open");
+        syncAuthGateUI({ checking: false });
         toast(`Аккаунт ${username} создан!`);
       } catch (err) {
-        toast(err.message || "Ошибка регистрации");
+        showErr(err.message || "Ошибка регистрации");
       }
       return;
     }
 
     const db = loadLocalUsersDB();
     const key = username.toLowerCase();
-    if (db[key]) return toast("Этот никнейм уже занят. Нажмите «Войти».");
+    if (db[key]) return showErr("Этот никнейм уже занят. Нажмите «Войти».");
 
     if (!isSuper) {
       const existingAlt = Object.values(db).find(u =>
@@ -2833,7 +2915,7 @@ function bindModals() {
         (identity.ip && (u.last_ip === identity.ip || (Array.isArray(u.known_ips) && u.known_ips.includes(identity.ip))))
       );
       if (existingAlt) {
-        return toast(`Защита от вторых аккаунтов: с этого устройства/IP уже создан аккаунт (${existingAlt.username}).`);
+        return showErr(`Защита от вторых аккаунтов: с этого устройства/IP уже создан аккаунт (${existingAlt.username}).`);
       }
     }
 
@@ -2869,22 +2951,78 @@ function bindModals() {
     localStorage.setItem(REGISTERED_DEVICE_USER_KEY, username);
     applyLocalUserRecord(rec);
     document.getElementById("auth-modal").classList.remove("open");
+    syncAuthGateUI({ checking: false });
     toast(isAdminUser() ? `👑 Аккаунт супер-админа ${username} создан!` : `Аккаунт ${username} создан!`);
+  };
+
+  document.getElementById("auth-login-btn").addEventListener("click", () => {
+    performLogin(
+      document.getElementById("auth-username").value.trim(),
+      document.getElementById("auth-pass").value,
+      false
+    );
+  });
+
+  document.getElementById("auth-register-btn").addEventListener("click", () => {
+    performRegister(
+      document.getElementById("auth-username").value.trim(),
+      document.getElementById("auth-pass").value,
+      false
+    );
+  });
+
+  document.getElementById("gate-login-btn")?.addEventListener("click", () => {
+    performLogin(
+      document.getElementById("gate-username").value.trim(),
+      document.getElementById("gate-pass").value,
+      true
+    );
+  });
+
+  document.getElementById("gate-register-btn")?.addEventListener("click", () => {
+    performRegister(
+      document.getElementById("gate-username").value.trim(),
+      document.getElementById("gate-pass").value,
+      true
+    );
+  });
+
+  document.getElementById("gate-pass")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      performLogin(
+        document.getElementById("gate-username").value.trim(),
+        document.getElementById("gate-pass").value,
+        true
+      );
+    }
+  });
+
+  document.getElementById("auth-pass")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      performLogin(
+        document.getElementById("auth-username").value.trim(),
+        document.getElementById("auth-pass").value,
+        false
+      );
+    }
   });
 
   document.getElementById("auth-logout-btn").addEventListener("click", async () => {
     await signOutUser();
     CURRENT_USER = null;
-    state.username = "Гость";
+    state.username = t("profileGuest");
     state.isLoggedIn = false;
     state.isAdmin = false;
+    state.isBanned = false;
     saveState();
     renderAuthModalState();
+    document.getElementById("auth-modal").classList.remove("open");
     document.getElementById("settings-modal").classList.remove("open");
     if (document.getElementById("sec-admin").classList.contains("active")) {
-      document.querySelector('[data-tab="packs"]').click();
+      navigateToTab("mypacks", { push: true });
     }
-    toast("Вы вышли из аккаунта.");
+    syncAuthGateUI({ checking: false });
+    toast(t("signedOutToast"));
   });
 
   document.getElementById("settings-btn").addEventListener("click", () => {
@@ -3208,6 +3346,13 @@ function applyLanguage(lang) {
     if (typeof t(k) === "string") el.textContent = t(k);
   });
   document.getElementById("filter-search").placeholder = t("searchPlaceholder");
+  const gateUserInp = document.getElementById("gate-username");
+  const gatePassInp = document.getElementById("gate-pass");
+  if (gateUserInp) gateUserInp.placeholder = t("authGateUsernamePh");
+  if (gatePassInp) gatePassInp.placeholder = t("authGatePassPh");
+  document.querySelectorAll("[data-gate-lang]").forEach(b => {
+    b.classList.toggle("active", b.dataset.gateLang === CURRENT_LANG);
+  });
   document.getElementById("auth-title").textContent = t("authTitle");
   document.getElementById("auth-sub").textContent = t("authSub");
   document.getElementById("lbl-username").textContent = t("username");
@@ -3297,6 +3442,9 @@ function bindLanguagePicker() {
       applyLanguage(opt.dataset.lang);
     });
   });
+  document.querySelectorAll("[data-gate-lang]").forEach(btn => {
+    btn.addEventListener("click", () => applyLanguage(btn.dataset.gateLang));
+  });
   document.addEventListener("click", () => menu.classList.remove("open"));
 }
 
@@ -3333,15 +3481,37 @@ function bindLanguagePicker() {
     query: initialQuery
   });
 
+  syncAuthGateUI({ checking: true });
   refreshClientIdentity().catch(() => {});
 
-  const user = await getCurrentUser();
-  if (user) {
-    await handleCloudUserSignedIn(user);
-    if (resolveTabFromLocation() === "admin" && isAdminUser()) {
-      navigateToTab("admin", { push: false });
+  if (isSupabaseConfigured()) {
+    const user = await getCurrentUser();
+    if (user) {
+      const ok = await handleCloudUserSignedIn(user);
+      if (ok && resolveTabFromLocation() === "admin" && isAdminUser()) {
+        navigateToTab("admin", { push: false });
+      }
+    } else {
+      CURRENT_USER = null;
+      state.isLoggedIn = false;
+      state.isAdmin = false;
+      state.isBanned = false;
+      state.username = t("profileGuest");
+      updateTopbar();
+    }
+  } else {
+    // Local fallback mode: verify stored account exists & is not banned
+    const db = loadLocalUsersDB();
+    const rec = state.isLoggedIn ? db[(state.username || "").toLowerCase()] : null;
+    if (!rec || (rec.is_banned && !isSuperAdminName(rec.username))) {
+      state.isLoggedIn = false;
+      state.isAdmin = false;
+      state.username = t("profileGuest");
+      updateTopbar();
     }
   }
+
+  syncAuthGateUI({ checking: false });
 }
 
 
@@ -3375,6 +3545,7 @@ function bindCurrencyExchange() {
   });
 
   document.getElementById("ex-uc-to-ud-btn")?.addEventListener("click", () => {
+    if (!requireAuthenticated()) return;
     const ucAmt = Math.floor(Number(ucInput?.value || 0));
     if (ucAmt < 1) return toast("Enter at least 1 UC.");
     if (state.coins < ucAmt) return toast(`Not enough UC (you have ${state.coins} UC).`);
@@ -3387,6 +3558,7 @@ function bindCurrencyExchange() {
   });
 
   document.getElementById("ex-ud-to-uc-btn")?.addEventListener("click", () => {
+    if (!requireAuthenticated()) return;
     const udAmt = Number(parseFloat(udInput?.value || "0").toFixed(2));
     if (udAmt < 0.01) return toast("Enter at least 0.01 UD.");
     if ((state.ud || 0) + 0.0001 < udAmt) return toast(`Not enough UD (you have ${(state.ud || 0).toFixed(2)} UD).`);
@@ -3662,6 +3834,7 @@ async function startDropRound() {
 }
 
 function startDropGame() {
+  if (!requireAuthenticated()) return;
   if (dropGame.running || dropGame.intermissionTimer) stopDropGame(false);
   const resCard = document.getElementById("drop-results-card");
   if (resCard) resCard.style.display = "none";
@@ -4010,6 +4183,7 @@ function bindRocketGame() {
       return;
     }
 
+    if (!requireAuthenticated()) return;
     const cur = document.getElementById("rocket-currency").value;
     const bet = Math.max(1, parseInt(document.getElementById("rocket-bet").value, 10) || 1);
     const autoCash = parseFloat(document.getElementById("rocket-autocash")?.value || "0") || 0;
@@ -4218,6 +4392,7 @@ function openSetRewardChoiceModal(setObj) {
 }
 
 function claimCollectionSetReward(setObj, choice) {
+  if (!requireAuthenticated()) return;
   if (!setObj) return;
   if (!setObj.complete) {
     toast(t("cbNeedComplete"));
@@ -4248,6 +4423,7 @@ function claimCollectionSetReward(setObj, choice) {
 }
 
 function claimCollectionGrandPrize(tab) {
+  if (!requireAuthenticated()) return;
   const sets = getCollectionSets(tab);
   const allComplete = sets.length > 0 && sets.every((s) => s.complete);
   const grandKey = `grand:${tab}`;
