@@ -67,7 +67,7 @@
         <span class="brand-battle">BATTLE</span>
       </div>
 
-      <nav class="nav-tabs">
+      <nav class="nav-tabs" id="main-nav-tabs">
         <button class="nav-btn active" data-tab="home" data-i18n="navHome">Главная</button>
         <button class="nav-btn" data-tab="mypacks">
           <span data-i18n="navMyPacks">Мои паки</span>
@@ -84,13 +84,15 @@
       </nav>
 
       <div class="topbar-quick">
-        <div class="currency-pill uc-pill" title="United Coins">
-          <img src="./assets/coin-uc.svg" alt="UC" class="cur-icon-uc" />
-          <span id="coin-amount">600 UC</span>
-        </div>
-        <div class="currency-pill ud-pill" title="United Dollars (1 UD = 100 UC)">
-          <img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" />
-          <span id="ud-amount">0 UD</span>
+        <div class="topbar-currencies" id="topbar-currencies">
+          <div class="currency-pill uc-pill" title="United Coins">
+            <img src="./assets/coin-uc.svg" alt="UC" class="cur-icon-uc" />
+            <span id="coin-amount">600 UC</span>
+          </div>
+          <div class="currency-pill ud-pill" title="United Dollars (1 UD = 100 UC)">
+            <img src="./assets/bill-ud.svg" alt="UD" class="cur-icon-ud" />
+            <span id="ud-amount">0 UD</span>
+          </div>
         </div>
         <button class="drawer-chevron-btn" id="drawer-toggle-btn" type="button" aria-expanded="false" title="Меню и настройки">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
