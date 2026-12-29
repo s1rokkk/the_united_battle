@@ -592,6 +592,27 @@ function rebuildCardMap() {
   ALL_CARDS.forEach(c => CARD_MAP.set(c.id, c));
 }
 
+function populateCountryFilter() {
+  const sel = document.getElementById("filter-country");
+  if (!sel) return;
+  const prev = sel.value || "all";
+  const countries = [...new Set(ALL_CARDS.map(c => c.country).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const frag = document.createDocumentFragment();
+  const allOpt = document.createElement("option");
+  allOpt.value = "all";
+  allOpt.textContent = t("allCountries");
+  frag.appendChild(allOpt);
+  countries.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c;
+    opt.textContent = c;
+    frag.appendChild(opt);
+  });
+  sel.innerHTML = "";
+  sel.appendChild(frag);
+  sel.value = countries.includes(prev) ? prev : "all";
+}
+
 function saveAdminCardsLocal() {
   try { localStorage.setItem(CUSTOM_CARDS_KEY, JSON.stringify(ALL_CARDS)); } catch {}
 }
@@ -651,6 +672,8 @@ function saveState() {
   updateHeroStats();
   updateDailyNotificationDot();
   updateQuestsNotificationDot();
+  updateMskClockUI();
+  if (document.getElementById("daily-modal")?.classList.contains("open")) renderDailyGiftsModal();
   renderMyPacks();
   renderProfileSection();
 }
@@ -1428,7 +1451,7 @@ function renderQuests() {
   ensureMskDailyFreshness();
   const { timeStr } = getMoscowNowParts();
   const infoEl = document.getElementById("quests-msk-info");
-  if (infoEl) infoEl.textContent = `🕒 МСК: ${timeStr} • Сброс в 00:00 МСК`;
+  if (infoEl) infoEl.textContent = `🕒 ${t("mskNow")(timeStr)} • ${t("mskReset")}`;
 
   const renderList = (gridId, list, isDaily) => {
     const grid = document.getElementById(gridId);
@@ -1495,8 +1518,8 @@ function updateMskClockUI() {
 
   const nowEl = document.getElementById("msk-clock-now");
   const cdEl = document.getElementById("msk-countdown");
-  if (nowEl) nowEl.textContent = `🕒 Сейчас по МСК: ${timeStr}`;
-  if (cdEl) cdEl.textContent = `До нового дня МСК: ${rh}:${rm}:${rs}`;
+  if (nowEl) nowEl.textContent = `🕒 ${t("mskNow")(timeStr)}`;
+  if (cdEl) cdEl.textContent = t("mskCountdown")(`${rh}:${rm}:${rs}`);
 }
 
 function renderDailyGiftsModal() {
@@ -1593,6 +1616,7 @@ function renderCollection() {
   const search = (document.getElementById("filter-search").value || "").trim().toLowerCase();
   const rarity = document.getElementById("filter-rarity").value;
   const season = document.getElementById("filter-season").value;
+  const country = document.getElementById("filter-country")?.value || "all";
   const onlyOwned = document.getElementById("filter-owned").checked;
   const onlyUpgradable = document.getElementById("filter-upgradable").checked;
 
@@ -1619,6 +1643,7 @@ function renderCollection() {
     if (onlyUpgradable && !canUp) return false;
     if (rarity !== "all" && eff.rarity !== rarity) return false;
     if (season !== "all" && String(eff.season) !== season) return false;
+    if (country !== "all" && eff.country !== country) return false;
     if (search && !`${eff.artist} ${eff.song} ${eff.country}`.toLowerCase().includes(search)) return false;
     return true;
   }).sort((a, b) => b.eff.ovr - a.eff.ovr || a.eff.season - b.eff.season);
@@ -1633,7 +1658,7 @@ function renderCollection() {
   }
 
   const LIMIT = 60;
-  const showAll = Boolean(grid.dataset.showAll === "1" || search || rarity !== "all" || season !== "all" || onlyOwned || onlyUpgradable);
+  const showAll = Boolean(grid.dataset.showAll === "1" || search || rarity !== "all" || season !== "all" || country !== "all" || onlyOwned || onlyUpgradable);
   const visible = showAll ? filtered : filtered.slice(0, LIMIT);
   const frag = document.createDocumentFragment();
   for (let i = 0; i < visible.length; i++) {
@@ -2804,7 +2829,7 @@ function bindNavigation() {
   });
 
   document.getElementById("filter-search").addEventListener("input", debounce(renderCollection, 140));
-  ["filter-rarity", "filter-season", "filter-owned", "filter-upgradable"].forEach(id => {
+  ["filter-rarity", "filter-season", "filter-country", "filter-owned", "filter-upgradable"].forEach(id => {
     document.getElementById(id).addEventListener("change", renderCollection);
   });
 
@@ -2823,6 +2848,7 @@ async function init() {
   ALL_CARDS = savedAdminCards ? JSON.parse(savedAdminCards) : baseCards;
   rebuildCardMap();
   populateAdminCardSelect();
+  populateCountryFilter();
 
 
 function applyLanguage(lang) {
@@ -2867,7 +2893,7 @@ function applyLanguage(lang) {
     lbThs[3].textContent = t("lbBalance");
   }
   const rarSel = document.getElementById("filter-rarity");
-  if (rarSel && rarSel.options.length === 7) {
+  if (rarSel && rarSel.options.length >= 8) {
     rarSel.options[0].textContent = t("allRarities");
     rarSel.options[1].textContent = t("rarityUltra");
     rarSel.options[2].textContent = t("rarityLegendary");
@@ -2875,6 +2901,11 @@ function applyLanguage(lang) {
     rarSel.options[4].textContent = t("rarityEpic");
     rarSel.options[5].textContent = t("raritySuper");
     rarSel.options[6].textContent = t("rarityRare");
+    rarSel.options[7].textContent = t("rarityCommon");
+  }
+  const cntSel = document.getElementById("filter-country");
+  if (cntSel && cntSel.options.length > 0) {
+    cntSel.options[0].textContent = t("allCountries");
   }
   const seaSel = document.getElementById("filter-season");
   if (seaSel && seaSel.options.length === 9) {
