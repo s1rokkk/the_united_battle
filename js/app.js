@@ -399,11 +399,22 @@ function getNextDailyGiftInfo() {
   return { alreadyClaimed: false, currentDay, nextStreak };
 }
 
+function syncDrawerNotifDot() {
+  const drawerDot = document.getElementById("drawer-notif-dot");
+  if (!drawerDot) return;
+  const dailyVis = document.getElementById("daily-notif")?.classList.contains("visible");
+  const questsVis = document.getElementById("quests-notif")?.classList.contains("visible");
+  const isCompact = window.matchMedia && window.matchMedia("(max-width: 1024px)").matches;
+  const colVis = isCompact && document.getElementById("collection-notif")?.classList.contains("visible");
+  drawerDot.classList.toggle("visible", Boolean(dailyVis || questsVis || colVis));
+}
+
 function updateDailyNotificationDot() {
   const dot = document.getElementById("daily-notif");
   if (!dot) return;
   const { alreadyClaimed } = getNextDailyGiftInfo();
   dot.classList.toggle("visible", !alreadyClaimed);
+  syncDrawerNotifDot();
 }
 
 function updateQuestsNotificationDot() {
@@ -417,6 +428,7 @@ function updateQuestsNotificationDot() {
     !state.quests.milestoneClaimed.includes(q.id) && q.getVal() >= q.target
   );
   dot.classList.toggle("visible", hasDaily || hasMilestone);
+  syncDrawerNotifDot();
 }
 
 // ============================================================
@@ -3256,6 +3268,17 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
 function bindNavigation() {
   const drawerBtn = document.getElementById("drawer-toggle-btn");
   const drawerEl = document.getElementById("topbar-drawer");
+  const topbarMain = document.querySelector(".topbar-main");
+  const topbarQuick = document.querySelector(".topbar-quick");
+  const mainNavTabs = document.getElementById("main-nav-tabs");
+  const topbarCurrencies = document.getElementById("topbar-currencies");
+
+  const closeTopbarDrawer = () => {
+    drawerEl?.classList.remove("open");
+    drawerBtn?.classList.remove("open");
+    drawerBtn?.setAttribute("aria-expanded", "false");
+  };
+
   if (drawerBtn && drawerEl) {
     drawerBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3263,6 +3286,44 @@ function bindNavigation() {
       drawerBtn.classList.toggle("open", isOpen);
       drawerBtn.setAttribute("aria-expanded", String(isOpen));
     });
+
+    // Close drawer when tapping outside the header
+    document.addEventListener("click", (e) => {
+      if (!drawerEl.classList.contains("open")) return;
+      if (!e.target.closest(".topbar")) closeTopbarDrawer();
+    });
+
+    // Close drawer when tapping utility modal buttons inside it
+    ["exchange-btn", "daily-btn", "user-btn", "settings-btn"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("click", closeTopbarDrawer);
+    });
+  }
+
+  // Responsive header: on phones & tablets (<=1024px) keep only Logo + BATTLE + Arrow in topbar,
+  // and move all navigation buttons & currency pills into the arrow drawer.
+  if (topbarMain && topbarQuick && drawerEl && mainNavTabs && topbarCurrencies) {
+    const compactMql = window.matchMedia("(max-width: 1024px)");
+    const syncResponsiveHeader = () => {
+      if (compactMql.matches) {
+        if (mainNavTabs.parentElement !== drawerEl) {
+          drawerEl.insertBefore(mainNavTabs, drawerEl.firstChild);
+        }
+        if (topbarCurrencies.parentElement !== drawerEl) {
+          drawerEl.insertBefore(topbarCurrencies, drawerEl.firstChild);
+        }
+      } else {
+        if (mainNavTabs.parentElement !== topbarMain) {
+          topbarMain.insertBefore(mainNavTabs, topbarQuick);
+        }
+        if (topbarCurrencies.parentElement !== topbarQuick) {
+          topbarQuick.insertBefore(topbarCurrencies, drawerBtn);
+        }
+      }
+      syncDrawerNotifDot();
+    };
+    syncResponsiveHeader();
+    if (compactMql.addEventListener) compactMql.addEventListener("change", syncResponsiveHeader);
+    else if (compactMql.addListener) compactMql.addListener(syncResponsiveHeader);
   }
 
   document.querySelectorAll("[data-jump-tab]").forEach(btn => {
@@ -4381,6 +4442,7 @@ function updateCollectionNotifDot() {
     getCollectionSets("countries").some((s) => s.ready) ||
     getCollectionSets("seasons").some((s) => s.ready);
   dot.classList.toggle("visible", anyReady);
+  syncDrawerNotifDot();
 }
 
 function createCollectionFlagHtml(code, country, large = false) {
