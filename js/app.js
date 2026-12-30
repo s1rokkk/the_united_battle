@@ -1033,7 +1033,7 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
     </div>
     ${showEvoBar ? `<div class="evo-mini-bar"><div class="evo-mini-fill" style="width:${evoPct}%"></div></div>` : ""}
     <div class="card-footer-badge">
-      <span>${card.isNationalFinal && card.nfName ? `${card.nfName}${card.nfPlace ? ` #${card.nfPlace}` : ""}` : card.country}</span>
+      <span>${card.isNationalFinal && card.nfName ? `${card.nfName} ${card.nfPlace ? `#${card.nfPlace}` : "NQ"}` : card.country}</span>
       <span>${getRarityLabel(card.rarity)}</span>
     </div>
   `;
@@ -4050,9 +4050,9 @@ function applyLanguage(lang) {
     srcSel.options[2].textContent = t("filterSourceNf");
   }
   const seaSel = document.getElementById("filter-season");
-  if (seaSel && seaSel.options.length === 9) {
+  if (seaSel && seaSel.options.length >= 9) {
     seaSel.options[0].textContent = t("allSeasons");
-    for (let i = 1; i <= 8; i++) seaSel.options[i].textContent = t("seasonN")(i);
+    for (let i = 1; i < seaSel.options.length; i++) seaSel.options[i].textContent = t("seasonN")(i);
   }
   const admSec = document.getElementById("sec-admin");
   if (admSec) {
@@ -5831,7 +5831,7 @@ function renderCollectionSpread(sets, idx) {
       gridEl.className = "cb-nf-group-grid";
       grp.cards.forEach((baseCard) => {
         const cnt = counts[baseCard.id] || 0;
-        const pTag = baseCard.nfPlace ? `#${baseCard.nfPlace}` : "NF";
+        const pTag = baseCard.nfPlace ? `#${baseCard.nfPlace}` : "NQ";
         gridEl.appendChild(createSpreadSlotElement(baseCard, cnt, {
           captionText: `${grp.nfName} • ${pTag}`,
           mysteryCode: `${grp.nfName} ${pTag}`,
