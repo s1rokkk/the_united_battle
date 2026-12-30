@@ -1015,7 +1015,7 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
       <div class="card-rating-col">
         <div class="card-ovr">${hideStats ? "??" : card.ovr}</div>
         <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${card.country}" loading="lazy" decoding="async" />
-        <span class="card-season-tag">S${card.season}</span>
+        <span class="card-season-tag ${card.isNationalFinal ? "is-nf" : ""}">${card.isNationalFinal ? `NF • S${card.season}` : `S${card.season}`}</span>
       </div>
       <div class="card-thumb-wrap">
         <img class="card-thumb" src="${imgSrc}" alt="${card.song}" loading="lazy" decoding="async" />
@@ -1033,7 +1033,7 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
     </div>
     ${showEvoBar ? `<div class="evo-mini-bar"><div class="evo-mini-fill" style="width:${evoPct}%"></div></div>` : ""}
     <div class="card-footer-badge">
-      <span>${card.country}</span>
+      <span>${card.isNationalFinal && card.nfName ? `${card.nfName}${card.nfPlace ? ` #${card.nfPlace}` : ""}` : card.country}</span>
       <span>${getRarityLabel(card.rarity)}</span>
     </div>
   `;
@@ -1871,6 +1871,7 @@ function renderCollection() {
   const rarity = document.getElementById("filter-rarity").value;
   const season = document.getElementById("filter-season").value;
   const country = document.getElementById("filter-country")?.value || "all";
+  const source = document.getElementById("filter-source")?.value || "all";
   const onlyOwned = document.getElementById("filter-owned").checked;
   const onlyUpgradable = document.getElementById("filter-upgradable").checked;
 
@@ -1898,7 +1899,9 @@ function renderCollection() {
     if (rarity !== "all" && eff.rarity !== rarity) return false;
     if (season !== "all" && String(eff.season) !== season) return false;
     if (country !== "all" && eff.country !== country) return false;
-    if (search && !`${eff.artist} ${eff.song} ${eff.country}`.toLowerCase().includes(search)) return false;
+    if (source === "main" && eff.isNationalFinal) return false;
+    if (source === "nf" && !eff.isNationalFinal) return false;
+    if (search && !`${eff.artist} ${eff.song} ${eff.country} ${eff.nfName || ""}`.toLowerCase().includes(search)) return false;
     return true;
   }).sort((a, b) => b.eff.ovr - a.eff.ovr || a.eff.season - b.eff.season);
 
@@ -1912,7 +1915,7 @@ function renderCollection() {
   }
 
   const LIMIT = 60;
-  const showAll = Boolean(grid.dataset.showAll === "1" || search || rarity !== "all" || season !== "all" || country !== "all" || onlyOwned || onlyUpgradable);
+  const showAll = Boolean(grid.dataset.showAll === "1" || search || rarity !== "all" || season !== "all" || country !== "all" || source !== "all" || onlyOwned || onlyUpgradable);
   const visible = showAll ? filtered : filtered.slice(0, LIMIT);
   const frag = document.createDocumentFragment();
   for (let i = 0; i < visible.length; i++) {
@@ -3158,6 +3161,10 @@ function openAdminEditCard(card) {
   document.getElementById("adm-ins").value = card.ins;
   document.getElementById("adm-rarity").value = card.baseRarity || card.rarity;
   document.getElementById("adm-yt").value = getCachedVideoId(card) || "";
+  const nfNameEl = document.getElementById("adm-nf-name");
+  const nfPlaceEl = document.getElementById("adm-nf-place");
+  if (nfNameEl) nfNameEl.value = card.nfName || "";
+  if (nfPlaceEl) nfPlaceEl.value = card.nfPlace || "";
   toast(`Карта ${card.id} загружена в редактор`);
 }
 
@@ -3214,7 +3221,7 @@ function bindAdminPanel() {
     renderCollection();
     renderSquad();
     playGoldWalkout();
-    toast("🌈 Все 213 карточек прокачаны до максимальной редкости (включая Сверхлегендарные >100)!");
+    toast(`🌈 Все ${ALL_CARDS.length} карточек прокачаны до максимальной редкости (включая Сверхлегендарные >100)!`);
   });
 
   document.getElementById("adm-reset-daily-btn").addEventListener("click", () => {
@@ -3297,18 +3304,23 @@ function bindAdminPanel() {
     const ovr = Math.round((mel + lyr + ins) / 3);
     const rarity = document.getElementById("adm-rarity").value;
     const yt = document.getElementById("adm-yt").value.trim();
+    const nfName = (document.getElementById("adm-nf-name")?.value || "").trim();
+    const nfPlaceRaw = parseInt(document.getElementById("adm-nf-place")?.value || "", 10);
+    const nfPlace = Number.isFinite(nfPlaceRaw) && nfPlaceRaw > 0 ? nfPlaceRaw : null;
+    const isNationalFinal = Boolean(nfName);
 
     const existingIdx = ALL_CARDS.findIndex(c => c.id === id);
     const existing = existingIdx >= 0 ? ALL_CARDS[existingIdx] : null;
     const updated = {
       id, season, country, code, artist, song,
       youtubeQuery: `${artist} - ${song}`,
-      place: existing?.place ?? null,
+      place: isNationalFinal ? null : (existing?.place ?? null),
       points: existing?.points ?? 0,
       mel, lyr, ins, ovr, rarity, baseRarity: rarity,
-      status: existing?.status || "Полуфинал (NQ)",
+      status: isNationalFinal ? `${nfName}${nfPlace ? ` • #${nfPlace}` : ""}` : (existing?.status || "Полуфинал (NQ)"),
       youtubeId: yt,
-      needsSync: false
+      needsSync: false,
+      ...(isNationalFinal ? { isNationalFinal: true, nfName, nfPlace } : {})
     };
 
     if (yt) setCachedVideoId(id, yt);
@@ -3763,6 +3775,10 @@ function resolveTabFromLocation() {
   if (lower === "/shop") return "packs";
   if (lower === "/profile") return "profile";
   if (lower === "/collection") return "collection";
+  if (lower === "/nationalfinalspage" || lower === "/nationalfinals" || lower === "/nf" || lower === "/selections" || lower === "/vidbir") {
+    cbState.tab = "selections";
+    return "collection";
+  }
   if (lower === "/inventory") return "inventory";
   if (lower === "/mypacks") return "mypacks";
   if (lower === "/games" || lower === "/minigames") return "battle";
@@ -3884,6 +3900,12 @@ function bindNavigation() {
     });
   });
 
+  document.getElementById("nav-nf-btn")?.addEventListener("click", () => {
+    cbState.tab = "selections";
+    cbState.openSetKey = null;
+    navigateToTab("collection", { push: true, query: "?tab=selections" });
+  });
+
   document.getElementById("prof-auth-btn")?.addEventListener("click", () => {
     document.getElementById("auth-modal")?.classList.add("open");
     renderAuthModalState();
@@ -3900,7 +3922,7 @@ function bindNavigation() {
     if (tab === "collection") {
       const sp = new URLSearchParams(window.location.search);
       const subTab = sp.get("tab");
-      if (subTab === "countries" || subTab === "seasons") cbState.tab = subTab;
+      if (subTab === "countries" || subTab === "seasons" || subTab === "selections") cbState.tab = subTab;
       cbState.openSetKey = sp.get("set") || null;
     }
     navigateToTab(tab, { push: false });
@@ -3922,7 +3944,7 @@ function bindNavigation() {
   });
 
   document.getElementById("filter-search").addEventListener("input", debounce(renderCollection, 140));
-  ["filter-rarity", "filter-season", "filter-country", "filter-owned", "filter-upgradable"].forEach(id => {
+  ["filter-rarity", "filter-season", "filter-country", "filter-source", "filter-owned", "filter-upgradable"].forEach(id => {
     document.getElementById(id).addEventListener("change", renderCollection);
   });
 
@@ -3941,8 +3963,13 @@ async function init() {
   if (savedAdminCards) {
     const cached = JSON.parse(savedAdminCards);
     const freshYtMap = new Map(baseCards.filter(c => c.youtubeId).map(c => [c.id, c.youtubeId]));
+    const cachedIds = new Set(cached.map(c => c.id));
     cached.forEach(c => {
       if (!c.youtubeId && freshYtMap.has(c.id)) c.youtubeId = freshYtMap.get(c.id);
+    });
+    // Merge any newly added official / National Final cards from data/cards.json
+    baseCards.forEach(bc => {
+      if (!cachedIds.has(bc.id)) cached.push(bc);
     });
     ALL_CARDS = cached;
   } else {
@@ -4015,6 +4042,12 @@ function applyLanguage(lang) {
   const cntSel = document.getElementById("filter-country");
   if (cntSel && cntSel.options.length > 0) {
     cntSel.options[0].textContent = t("allCountries");
+  }
+  const srcSel = document.getElementById("filter-source");
+  if (srcSel && srcSel.options.length >= 3) {
+    srcSel.options[0].textContent = t("filterSourceAll");
+    srcSel.options[1].textContent = t("filterSourceMain");
+    srcSel.options[2].textContent = t("filterSourceNf");
   }
   const seaSel = document.getElementById("filter-season");
   if (seaSel && seaSel.options.length === 9) {
@@ -4091,7 +4124,7 @@ function bindLanguagePicker() {
 
   // Apply initial clean URL route (/ShopPage, /MyProfilePage, /CollectionPage, /InventoryPage, etc.)
   const initialSp = new URLSearchParams(window.location.search);
-  if (initialSp.get("tab") === "seasons" || initialSp.get("tab") === "countries") {
+  if (initialSp.get("tab") === "seasons" || initialSp.get("tab") === "countries" || initialSp.get("tab") === "selections") {
     cbState.tab = initialSp.get("tab");
   }
   if (initialSp.get("set")) {
@@ -5264,7 +5297,7 @@ function getCollectionSets(tab = cbState.tab) {
   if (tab === "seasons") {
     return SEASONS_META.map((sm) => {
       const cards = ALL_CARDS
-        .filter((c) => c.season === sm.num)
+        .filter((c) => !c.isNationalFinal && c.season === sm.num)
         .sort((a, b) => (a.place || 999) - (b.place || 999) || b.ovr - a.ovr);
       const ownedCount = cards.filter((c) => ownedSet.has(c.id)).length;
       const total = cards.length;
@@ -5294,10 +5327,55 @@ function getCollectionSets(tab = cbState.tab) {
     });
   }
 
-  // Countries tab
+  if (tab === "selections") {
+    const byCountry = new Map();
+    ALL_CARDS.forEach((c) => {
+      if (!c.isNationalFinal || !c.country) return;
+      if (!byCountry.has(c.country)) byCountry.set(c.country, []);
+      byCountry.get(c.country).push(c);
+    });
+
+    return [...byCountry.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([country, list]) => {
+        const cards = [...list].sort(
+          (a, b) => (a.season - b.season) || ((a.nfPlace || 99) - (b.nfPlace || 99)) || a.artist.localeCompare(b.artist)
+        );
+        const ownedCount = cards.filter((c) => ownedSet.has(c.id)).length;
+        const total = cards.length;
+        const key = `nf:${country}`;
+        const claimed = claimedMap[key] || null;
+        const complete = total > 0 && ownedCount >= total;
+        const ready = complete && !claimed;
+        const selectionsList = [];
+        cards.forEach((c) => {
+          const n = c.nfName || `S${c.season}`;
+          if (!selectionsList.includes(n)) selectionsList.push(n);
+        });
+        return {
+          key,
+          type: "selection",
+          id: country,
+          name: country,
+          fullTitle: `${country} (${t("cbTabSelections")})`,
+          country,
+          code: cards[0]?.code || "eu",
+          selectionsList,
+          cards,
+          ownedCount,
+          total,
+          pct: total ? Math.round((ownedCount / total) * 100) : 0,
+          complete,
+          claimed,
+          ready
+        };
+      });
+  }
+
+  // Countries tab (main contest entries only — winners are here!)
   const byCountry = new Map();
   ALL_CARDS.forEach((c) => {
-    if (!c.country) return;
+    if (c.isNationalFinal || !c.country) return;
     if (!byCountry.has(c.country)) byCountry.set(c.country, []);
     byCountry.get(c.country).push(c);
   });
@@ -5338,7 +5416,8 @@ function updateCollectionNotifDot() {
   if (!dot || !ALL_CARDS.length) return;
   const anyReady =
     getCollectionSets("countries").some((s) => s.ready) ||
-    getCollectionSets("seasons").some((s) => s.ready);
+    getCollectionSets("seasons").some((s) => s.ready) ||
+    getCollectionSets("selections").some((s) => s.ready);
   dot.classList.toggle("visible", anyReady);
   syncDrawerNotifDot();
 }
@@ -5437,8 +5516,12 @@ function renderCollectionBook() {
   overviewEl.style.display = "block";
   spreadEl.style.display = "none";
 
-  const ownedUnique = new Set(state.collection).size;
-  const totalCards = ALL_CARDS.length;
+  const ownedSet = new Set(state.collection);
+  const tabPool = cbState.tab === "selections"
+    ? ALL_CARDS.filter((c) => c.isNationalFinal)
+    : ALL_CARDS.filter((c) => !c.isNationalFinal);
+  const ownedUnique = tabPool.filter((c) => ownedSet.has(c.id)).length;
+  const totalCards = tabPool.length;
   const overallPct = totalCards ? Math.round((ownedUnique / totalCards) * 100) : 0;
   const completedCount = sets.filter((s) => s.complete).length;
   const readyCount = sets.filter((s) => s.ready).length;
@@ -5452,21 +5535,38 @@ function renderCollectionBook() {
   if (ringPct) ringPct.textContent = `${overallPct}%`;
 
   const mainTitle = document.getElementById("cb-main-title");
-  if (mainTitle) mainTitle.textContent = cbState.tab === "seasons" ? t("cbTabSeasons") : t("cbTabCountries");
+  if (mainTitle) {
+    mainTitle.textContent =
+      cbState.tab === "seasons" ? t("cbTabSeasons")
+      : cbState.tab === "selections" ? t("cbTabSelections")
+      : t("cbTabCountries");
+  }
 
   const songsEl = document.getElementById("cb-stat-songs");
+  const songsLbl = document.getElementById("cb-stat-songs-lbl");
   const setsEl = document.getElementById("cb-stat-sets");
   const setsLbl = document.getElementById("cb-stat-sets-lbl");
   const readyEl = document.getElementById("cb-stat-ready");
   if (songsEl) songsEl.textContent = `${ownedUnique}/${totalCards}`;
+  if (songsLbl) songsLbl.textContent = cbState.tab === "selections" ? t("cbNfSongsCollected") : t("cbSongsCollected");
   if (setsEl) setsEl.textContent = `${completedCount}/${sets.length}`;
-  if (setsLbl) setsLbl.textContent = cbState.tab === "seasons" ? t("cbSeasonsComplete") : t("cbCountriesComplete");
+  if (setsLbl) {
+    setsLbl.textContent =
+      cbState.tab === "seasons" ? t("cbSeasonsComplete")
+      : cbState.tab === "selections" ? t("cbSelectionsComplete")
+      : t("cbCountriesComplete");
+  }
   if (readyEl) readyEl.textContent = String(readyCount);
 
   const grandSub = document.getElementById("cb-grand-sub");
   const grandCount = document.getElementById("cb-grand-count");
   const grandBtn = document.getElementById("cb-grand-claim-btn");
-  if (grandSub) grandSub.textContent = cbState.tab === "seasons" ? t("cbGrandSubSeasons") : t("cbGrandSubCountries");
+  if (grandSub) {
+    grandSub.textContent =
+      cbState.tab === "seasons" ? t("cbGrandSubSeasons")
+      : cbState.tab === "selections" ? t("cbGrandSubSelections")
+      : t("cbGrandSubCountries");
+  }
   if (grandCount) grandCount.textContent = `${completedCount}/${sets.length}`;
   const grandKey = `grand:${cbState.tab}`;
   const grandClaimed = Boolean(state.claimedCollectionSets?.[grandKey]);
@@ -5514,9 +5614,21 @@ function renderCollectionBook() {
         ? `<span class="cb-set-badge badge-claimed">${t("cbClaimedBadge")}</span>`
         : "";
 
-    const artHtml = s.type === "country"
-      ? `<div class="cb-set-art">${badgeHtml}${createCollectionFlagHtml(s.code, s.country, false)}</div>`
-      : `<div class="cb-set-art cb-season-art ${s.grad}">
+    let artHtml = "";
+    if (s.type === "country") {
+      artHtml = `<div class="cb-set-art">${badgeHtml}${createCollectionFlagHtml(s.code, s.country, false)}</div>`;
+    } else if (s.type === "selection") {
+      const selCountTxt = typeof t("cbNfCountBadge") === "function"
+        ? t("cbNfCountBadge")(s.selectionsList.length)
+        : `${s.selectionsList.length} NF`;
+      artHtml = `
+        <div class="cb-set-art">
+          ${badgeHtml}
+          ${createCollectionFlagHtml(s.code, s.country, false)}
+          <span class="cb-nf-pill">🎤 ${escapeHtml(selCountTxt)}</span>
+        </div>`;
+    } else {
+      artHtml = `<div class="cb-set-art cb-season-art ${s.grad}">
            ${badgeHtml}
            <div class="cb-season-num">${s.numStr}</div>
            <div class="cb-season-city">${s.city}</div>
@@ -5525,6 +5637,7 @@ function renderCollectionBook() {
              <img src="${getFlagUrl(s.code)}" onerror="window.__ubFlagFallback(this,'${s.code}')" alt="${s.country}" loading="lazy" decoding="async" />
            </div>
          </div>`;
+    }
 
     const footerRight = s.ready
       ? `<button type="button" class="cb-claim-mini" data-cb-claim="${s.key}">${t("cbClaimBtn")}</button>`
@@ -5567,6 +5680,29 @@ function renderCollectionBook() {
   grid.appendChild(frag);
 }
 
+function createSpreadSlotElement(baseCard, cnt, { captionText, mysteryCode, mysterySub }) {
+  const slotWrap = document.createElement("div");
+  slotWrap.className = "cb-slot-wrap";
+  if (cnt > 0) {
+    const eff = getEffectiveCard(baseCard);
+    slotWrap.appendChild(createCardElement(eff, { count: cnt, autoFetch: false, applyUpgrade: false }));
+  } else {
+    const mystery = document.createElement("div");
+    mystery.className = "cb-mystery-slot";
+    mystery.innerHTML = `
+      <div class="cb-mystery-q">???</div>
+      <div class="cb-mystery-code">${escapeHtml(mysteryCode)}</div>
+      <div style="font-size:0.7rem;opacity:0.7">${escapeHtml(mysterySub)}</div>
+    `;
+    slotWrap.appendChild(mystery);
+  }
+  const cap = document.createElement("div");
+  cap.className = "cb-slot-caption";
+  cap.textContent = captionText;
+  slotWrap.appendChild(cap);
+  return slotWrap;
+}
+
 function renderCollectionSpread(sets, idx) {
   const s = sets[idx];
   const counts = getCollectionCounts();
@@ -5583,15 +5719,21 @@ function renderCollectionSpread(sets, idx) {
   const cardsWrap = document.getElementById("cb-spread-cards");
 
   if (emblemEl) {
-    emblemEl.innerHTML = s.type === "country"
+    emblemEl.innerHTML = (s.type === "country" || s.type === "selection")
       ? createCollectionFlagHtml(s.code, s.country, true)
       : `<div class="cb-spread-season-pill ${s.grad}">${s.numStr}</div>`;
   }
-  if (titleEl) titleEl.textContent = s.type === "country" ? s.country : `${s.numStr} • ${s.city}`;
+  if (titleEl) {
+    titleEl.textContent = (s.type === "country" || s.type === "selection")
+      ? s.country
+      : `${s.numStr} • ${s.city}`;
+  }
   if (metaEl) {
     if (s.type === "country") {
       const bestTxt = s.bestCard ? ` • best: #${s.bestCard.place} (S${s.bestCard.season})` : "";
       metaEl.textContent = `${s.total} entries${bestTxt}`;
+    } else if (s.type === "selection") {
+      metaEl.textContent = `${s.total} entries • ${s.selectionsList.join(", ")}`;
     } else {
       metaEl.textContent = `${s.country}, ${s.city} • ${s.total} entries`;
     }
@@ -5615,9 +5757,11 @@ function renderCollectionSpread(sets, idx) {
     }
   }
 
+  const showNav = sets.length > 1;
   const prevSet = sets[(idx - 1 + sets.length) % sets.length];
   const nextSet = sets[(idx + 1) % sets.length];
   if (prevBtn) {
+    prevBtn.style.visibility = showNav ? "visible" : "hidden";
     prevBtn.textContent = `← ${prevSet.name}`;
     prevBtn.onclick = () => {
       cbState.openSetKey = prevSet.key;
@@ -5628,6 +5772,7 @@ function renderCollectionSpread(sets, idx) {
     };
   }
   if (nextBtn) {
+    nextBtn.style.visibility = showNav ? "visible" : "hidden";
     nextBtn.textContent = `${nextSet.name} →`;
     nextBtn.onclick = () => {
       cbState.openSetKey = nextSet.key;
@@ -5638,38 +5783,86 @@ function renderCollectionSpread(sets, idx) {
     };
   }
 
+  cardsWrap.innerHTML = "";
+
+  if (s.type === "selection") {
+    cardsWrap.classList.add("is-grouped");
+    const groupsMap = new Map();
+    s.cards.forEach((c) => {
+      const gKey = `${c.season}__${c.nfName || `S${c.season}`}`;
+      if (!groupsMap.has(gKey)) {
+        groupsMap.set(gKey, {
+          season: c.season,
+          nfName: c.nfName || `S${c.season}`,
+          cards: []
+        });
+      }
+      groupsMap.get(gKey).cards.push(c);
+    });
+
+    const frag = document.createDocumentFragment();
+    groupsMap.forEach((grp) => {
+      const groupEl = document.createElement("div");
+      groupEl.className = "cb-nf-group";
+
+      const grpOwned = grp.cards.filter((c) => (counts[c.id] || 0) > 0).length;
+      const mainWinner = ALL_CARDS.find(
+        (c) => !c.isNationalFinal && c.country === s.country && c.season === grp.season
+      );
+
+      const headEl = document.createElement("div");
+      headEl.className = "cb-nf-group-head";
+      headEl.innerHTML = `
+        <div class="cb-nf-group-title-wrap">
+          <span class="cb-nf-group-title">🎤 ${escapeHtml(grp.nfName)}</span>
+          <span class="cb-nf-season-chip">S${grp.season}</span>
+          <span class="cb-nf-frac-chip">${grpOwned}/${grp.cards.length}</span>
+        </div>
+        ${mainWinner ? `<button type="button" class="cb-nf-winner-chip" title="${escapeHtml(t("cbNfWinnerLabel"))}">🏆 #1 ${escapeHtml(mainWinner.artist)} — ${escapeHtml(mainWinner.song)} (${getRarityLabel(mainWinner.baseRarity || mainWinner.rarity)})</button>` : ""}
+      `;
+
+      if (mainWinner) {
+        headEl.querySelector(".cb-nf-winner-chip")?.addEventListener("click", () => {
+          openCardDetailModal(mainWinner);
+        });
+      }
+
+      const gridEl = document.createElement("div");
+      gridEl.className = "cb-nf-group-grid";
+      grp.cards.forEach((baseCard) => {
+        const cnt = counts[baseCard.id] || 0;
+        const pTag = baseCard.nfPlace ? `#${baseCard.nfPlace}` : "NF";
+        gridEl.appendChild(createSpreadSlotElement(baseCard, cnt, {
+          captionText: `${grp.nfName} • ${pTag}`,
+          mysteryCode: `${grp.nfName} ${pTag}`,
+          mysterySub: `${getRarityLabel(baseCard.baseRarity || baseCard.rarity)} • S${baseCard.season}`
+        }));
+      });
+
+      groupEl.appendChild(headEl);
+      groupEl.appendChild(gridEl);
+      frag.appendChild(groupEl);
+    });
+
+    cardsWrap.appendChild(frag);
+    return;
+  }
+
+  cardsWrap.classList.remove("is-grouped");
   const frag = document.createDocumentFragment();
   s.cards.forEach((baseCard, slotIdx) => {
     const cnt = counts[baseCard.id] || 0;
-    const slotWrap = document.createElement("div");
-    slotWrap.className = "cb-slot-wrap";
     const placeTag = baseCard.place ? `#${baseCard.place}` : "NQ";
     const captionText = s.type === "country"
       ? `S${baseCard.season} • ${placeTag}`
       : `${baseCard.country} • ${placeTag}`;
-
-    if (cnt > 0) {
-      const eff = getEffectiveCard(baseCard);
-      slotWrap.appendChild(createCardElement(eff, { count: cnt, autoFetch: false, applyUpgrade: false }));
-    } else {
-      const mystery = document.createElement("div");
-      mystery.className = "cb-mystery-slot";
-      mystery.innerHTML = `
-        <div class="cb-mystery-q">???</div>
-        <div class="cb-mystery-code">${s.type === "country" ? `${baseCard.code.toUpperCase()} ${String(slotIdx + 1).padStart(2, "0")}` : baseCard.country}</div>
-        <div style="font-size:0.7rem;opacity:0.7">S${baseCard.season} • ${placeTag}</div>
-      `;
-      slotWrap.appendChild(mystery);
-    }
-
-    const cap = document.createElement("div");
-    cap.className = "cb-slot-caption";
-    cap.textContent = captionText;
-    slotWrap.appendChild(cap);
-    frag.appendChild(slotWrap);
+    frag.appendChild(createSpreadSlotElement(baseCard, cnt, {
+      captionText,
+      mysteryCode: s.type === "country" ? `${baseCard.code.toUpperCase()} ${String(slotIdx + 1).padStart(2, "0")}` : baseCard.country,
+      mysterySub: `S${baseCard.season} • ${placeTag}`
+    }));
   });
 
-  cardsWrap.innerHTML = "";
   cardsWrap.appendChild(frag);
 }
 
@@ -5856,7 +6049,8 @@ function renderHomeDashboard({ refreshLeaderboard = false } = {}) {
     const sSets = getCollectionSets("seasons");
     const cDone = cSets.filter(s => s.complete).length;
     const sDone = sSets.filter(s => s.complete).length;
-    const readyTotal = cSets.filter(s => s.ready).length + sSets.filter(s => s.ready).length;
+    const nfSets = getCollectionSets("selections");
+    const readyTotal = cSets.filter(s => s.ready).length + sSets.filter(s => s.ready).length + nfSets.filter(s => s.ready).length;
 
     const elSongs = document.getElementById("home-col-songs");
     const elCountries = document.getElementById("home-col-countries");

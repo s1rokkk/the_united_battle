@@ -108,6 +108,7 @@
     <!-- Collapsible Chevron Drawer -->
     <div class="topbar-drawer" id="topbar-drawer">
       <div class="drawer-row">
+        <button class="nav-btn" id="nav-nf-btn" type="button" data-i18n="navNationalFinals">Нацотборы</button>
         <button class="nav-btn" data-tab="squad" data-i18n="navSquad">Состав</button>
         <button class="nav-btn" data-tab="quests"><span data-i18n="navQuests">Задания</span><span id="quests-notif" class="notif-dot"></span></button>
         <button class="nav-btn" id="nav-admin-btn" data-tab="admin" style="display:none" data-i18n="navAdmin">Админ</button>
@@ -250,7 +251,7 @@
           <div class="home-card-body">
             <div class="home-col-stats">
               <div class="home-mini-stat">
-                <strong id="home-col-songs">0/213</strong>
+                <strong id="home-col-songs">0/231</strong>
                 <span data-i18n="homeSongsLbl">Песен</span>
               </div>
               <div class="home-mini-stat">
@@ -492,7 +493,7 @@
         <h1 id="profile-username">Гость</h1>
         <p id="profile-role-sub" style="margin-bottom:14px">Войдите в аккаунт для сохранения прогресса в облаке.</p>
         <div class="hero-stats" style="margin-bottom:18px">
-          <div class="hero-stat"><span data-i18n="lblCollection">Collection</span><strong id="prof-owned">0/213</strong></div>
+          <div class="hero-stat"><span data-i18n="lblCollection">Collection</span><strong id="prof-owned">0/231</strong></div>
           <div class="hero-stat"><span data-i18n="navMyPacks">My Packs</span><strong id="prof-packs">0</strong></div>
           <div class="hero-stat"><span data-i18n="squadOvr">Squad Rating</span><strong id="prof-squad-ovr">0</strong></div>
           <div class="hero-stat"><span data-i18n="lblWins">Wins</span><strong id="prof-wins">0</strong></div>
@@ -515,7 +516,7 @@
         <h1 data-i18n="heroTitle">UnitedBattle Booster Shop</h1>
         <p data-i18n="heroSub">Open packs in a compact grid, evolve 5 duplicates up to Ultra Legendary, and complete quests.</p>
         <div class="hero-stats">
-          <div class="hero-stat"><span data-i18n="lblCollection">Collection</span><strong id="hero-owned">0/213</strong></div>
+          <div class="hero-stat"><span data-i18n="lblCollection">Collection</span><strong id="hero-owned">0/231</strong></div>
           <div class="hero-stat"><span data-i18n="lblLegUltra">Legend / Ultra</span><strong id="hero-golds">0</strong></div>
           <div class="hero-stat"><span data-i18n="lblFreeLeft">Free Left</span><strong id="hero-free-left">50/50</strong></div>
           <div class="hero-stat"><span data-i18n="lblWins">Wins</span><strong id="hero-wins">0</strong></div>
@@ -547,6 +548,7 @@
       <div class="cb-folder-tabs">
         <button class="cb-folder-tab active" data-cb-tab="countries" data-i18n="cbTabCountries">COUNTRIES</button>
         <button class="cb-folder-tab" data-cb-tab="seasons" data-i18n="cbTabSeasons">SEASONS</button>
+        <button class="cb-folder-tab" data-cb-tab="selections" data-i18n="cbTabSelections">NATIONAL FINALS</button>
       </div>
 
       <div class="cb-book">
@@ -595,8 +597,8 @@
 
           <div class="cb-metrics-row">
             <div class="cb-metric">
-              <strong id="cb-stat-songs">0/213</strong>
-              <span data-i18n="cbSongsCollected">SONGS COLLECTED</span>
+              <strong id="cb-stat-songs">0/231</strong>
+              <span id="cb-stat-songs-lbl" data-i18n="cbSongsCollected">SONGS COLLECTED</span>
             </div>
             <div class="cb-metric">
               <strong id="cb-stat-sets">0/51</strong>
@@ -707,6 +709,11 @@
         </select>
         <select id="filter-country" class="select">
           <option value="all">All Countries</option>
+        </select>
+        <select id="filter-source" class="select">
+          <option value="all">All Cards</option>
+          <option value="main">Main Contest</option>
+          <option value="nf">National Finals</option>
         </select>
         <label class="filter-check">
           <input id="filter-owned" type="checkbox" /> <span data-i18n="ownedOnly">Owned Only</span>
@@ -938,7 +945,7 @@
             <button id="adm-set-coins-btn" class="btn">Set Balance</button>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px">
-            <button id="adm-unlock-all-btn" class="btn btn-sm">All 213 Cards</button>
+            <button id="adm-unlock-all-btn" class="btn btn-sm">All Cards</button>
             <button id="adm-unlock-golds-btn" class="btn btn-gold btn-sm">All 9 Legs (x6 Ultra)</button>
             <button id="adm-max-all-btn" class="btn btn-ultra btn-sm">Max All Cards</button>
             <button id="adm-reset-daily-btn" class="btn btn-sm">Reset MSK Timers</button>
@@ -968,7 +975,7 @@
             <button id="adm-yt-all-btn" class="btn btn-gold">Prefetch All Videos</button>
           </div>
           <div id="adm-yt-progress-wrap" class="yt-progress-wrap" style="display:none">
-            <div id="adm-yt-progress-text" class="yt-progress-text">0 / 213</div>
+            <div id="adm-yt-progress-text" class="yt-progress-text">0 / 231</div>
             <div class="quest-bar-track"><div id="adm-yt-progress-bar" class="quest-bar-fill" style="width:0%"></div></div>
           </div>
         </div>
@@ -999,6 +1006,10 @@
               <option value="legendary">Legendary</option>
             </select>
             <input id="adm-yt" class="input" placeholder="YouTube ID (optional)" />
+          </div>
+          <div class="admin-row">
+            <input id="adm-nf-name" class="input" placeholder="Отбор (напр. Vidbir 08, пусто = основной)" />
+            <input id="adm-nf-place" class="input" type="number" min="2" max="50" placeholder="Место в отборе" />
           </div>
           <button id="adm-save-card-btn" class="btn btn-primary" style="width:100%">Save Card</button>
         </div>
@@ -1251,6 +1262,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v2.7</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v2.8</div>
 </body>
 </html>

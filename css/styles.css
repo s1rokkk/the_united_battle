@@ -3728,3 +3728,114 @@ body.auth-locked .auth-gate {
 .adm-ny-controls .btn.is-active-mode {
   box-shadow: 0 0 0 2px #fde047;
 }
+
+
+/* ============================================================
+   v2.8: NATIONAL FINALS (НАЦОТБОРЫ) TAB & CARD STYLES
+   ============================================================ */
+.cb-folder-tabs {
+  flex-wrap: wrap;
+}
+
+.card-season-tag.is-nf {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.34), rgba(168, 85, 247, 0.42));
+  border: 1px solid rgba(125, 211, 252, 0.6);
+  color: #e0f2fe;
+  font-size: 0.56rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.cb-nf-pill {
+  margin-top: 8px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  color: #bae6fd;
+}
+
+.cb-spread-cards.is-grouped {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.cb-nf-group {
+  width: 100%;
+  border-radius: 16px;
+  background: rgba(11, 6, 22, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 14px;
+}
+
+.cb-nf-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.cb-nf-group-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-nf-group-title {
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: #fff;
+}
+
+.cb-nf-season-chip {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(124, 58, 237, 0.34);
+  border: 1px solid rgba(192, 132, 252, 0.48);
+  color: #e9d5ff;
+}
+
+.cb-nf-frac-chip {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.cb-nf-winner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+.cb-nf-winner-chip:hover {
+  background: rgba(250, 204, 21, 0.25);
+  transform: translateY(-1px);
+}
+
+.cb-nf-group-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 14px;
+  justify-items: center;
+}
