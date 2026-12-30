@@ -1,6 +1,6 @@
 import { APP_CONFIG } from "./config.js";
 import { findMatchOrBot, joinMatchRoom } from "./multiplayer.js";
-import { I18N, LANG_META } from "./i18n.js";
+import { I18N, LANG_META, getLangFlagUrl } from "./i18n.js";
 import { collectClientIdentity, mergeKnownIps } from "./security.js";
 import {
   getCachedVideoId,
@@ -3861,7 +3861,7 @@ function bindNavigation() {
     });
 
     // Close drawer when tapping utility modal buttons inside it
-    ["exchange-btn", "daily-btn", "user-btn", "settings-btn"].forEach((id) => {
+    ["theme-drawer-btn", "exchange-btn", "daily-btn", "user-btn", "settings-btn"].forEach((id) => {
       document.getElementById(id)?.addEventListener("click", closeTopbarDrawer);
     });
   }
@@ -3985,9 +3985,10 @@ function applyLanguage(lang) {
   localStorage.setItem(LANG_KEY, CURRENT_LANG);
   document.documentElement.lang = CURRENT_LANG;
   const meta = LANG_META.find(m => m.code === CURRENT_LANG) || LANG_META[0];
+  document.documentElement.dir = meta.rtl ? "rtl" : "ltr";
   const flagEl = document.getElementById("lang-current-flag");
   const lblEl = document.getElementById("lang-current-label");
-  if (flagEl) { flagEl.src = `https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/${meta.flag}.svg`; flagEl.alt = meta.flag; }
+  if (flagEl) { flagEl.src = getLangFlagUrl(meta); flagEl.alt = meta.flag; }
   if (lblEl) lblEl.textContent = meta.label;
 
   document.querySelectorAll("[data-i18n]").forEach(el => {
@@ -3999,9 +4000,12 @@ function applyLanguage(lang) {
   const gatePassInp = document.getElementById("gate-pass");
   if (gateUserInp) gateUserInp.placeholder = t("authGateUsernamePh");
   if (gatePassInp) gatePassInp.placeholder = t("authGatePassPh");
-  document.querySelectorAll("[data-gate-lang]").forEach(b => {
-    b.classList.toggle("active", b.dataset.gateLang === CURRENT_LANG);
+  const gateLangSel = document.getElementById("gate-lang-select");
+  if (gateLangSel) gateLangSel.value = CURRENT_LANG;
+  document.querySelectorAll("#lang-menu .lang-option").forEach(opt => {
+    opt.classList.toggle("active", opt.dataset.lang === CURRENT_LANG);
   });
+  if (typeof renderThemePresets === "function") renderThemePresets();
   document.getElementById("auth-title").textContent = t("authTitle");
   document.getElementById("auth-sub").textContent = t("authSub");
   document.getElementById("lbl-username").textContent = t("username");
@@ -4086,6 +4090,23 @@ function applyLanguage(lang) {
 function bindLanguagePicker() {
   const toggle = document.getElementById("lang-toggle");
   const menu = document.getElementById("lang-menu");
+  const gateSel = document.getElementById("gate-lang-select");
+
+  if (menu) {
+    menu.innerHTML = LANG_META.map(m => `
+      <button class="lang-option ${m.code === CURRENT_LANG ? "active" : ""}" type="button" data-lang="${m.code}">
+        <img class="lang-flag" src="${getLangFlagUrl(m)}" alt="${m.flag}" />
+        <span>${m.label}</span>
+      </button>
+    `).join("");
+  }
+
+  if (gateSel) {
+    gateSel.innerHTML = LANG_META.map(m => `<option value="${m.code}">${m.label}</option>`).join("");
+    gateSel.value = CURRENT_LANG;
+    gateSel.addEventListener("change", () => applyLanguage(gateSel.value));
+  }
+
   if (!toggle || !menu) return;
   toggle.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -4095,13 +4116,14 @@ function bindLanguagePicker() {
   menu.querySelectorAll(".lang-option").forEach(opt => {
     opt.addEventListener("click", () => {
       menu.classList.remove("open");
+      toggle.setAttribute("aria-expanded", "false");
       applyLanguage(opt.dataset.lang);
     });
   });
-  document.querySelectorAll("[data-gate-lang]").forEach(btn => {
-    btn.addEventListener("click", () => applyLanguage(btn.dataset.gateLang));
+  document.addEventListener("click", () => {
+    menu.classList.remove("open");
+    toggle.setAttribute("aria-expanded", "false");
   });
-  document.addEventListener("click", () => menu.classList.remove("open"));
 }
 
   bindLanguagePicker();
@@ -6854,6 +6876,235 @@ function bindNewYearEvent() {
   }
 }
 
+
+// ============================================================
+// SITE COLOR & THEME CUSTOMIZER (v3.0 — Keeps Inerta Font)
+// ============================================================
+const THEME_STORAGE_KEY = "ub_theme_colors_v3";
+
+const THEME_PRESETS = [
+  {
+    id: "carbon",
+    i18nKey: "presetCarbon",
+    bg: "#0d0f12",
+    surface: "#15181e",
+    accent: "#ff4d2e",
+    accent2: "#e5b842",
+    text: "#f3f4f6"
+  },
+  {
+    id: "cobalt",
+    i18nKey: "presetCobalt",
+    bg: "#0b111b",
+    surface: "#121b2b",
+    accent: "#38bdf8",
+    accent2: "#f59e0b",
+    text: "#f1f5f9"
+  },
+  {
+    id: "emerald",
+    i18nKey: "presetEmerald",
+    bg: "#0b120f",
+    surface: "#121d18",
+    accent: "#10b981",
+    accent2: "#eab308",
+    text: "#ecfdf5"
+  },
+  {
+    id: "bordeaux",
+    i18nKey: "presetBordeaux",
+    bg: "#140c10",
+    surface: "#201319",
+    accent: "#e11d48",
+    accent2: "#f59e0b",
+    text: "#fdf2f8"
+  },
+  {
+    id: "monochrome",
+    i18nKey: "presetMono",
+    bg: "#0a0a0b",
+    surface: "#141416",
+    accent: "#ffffff",
+    accent2: "#a1a1aa",
+    text: "#fafafa"
+  },
+  {
+    id: "paper",
+    i18nKey: "presetPaper",
+    bg: "#f2f0ea",
+    surface: "#ffffff",
+    accent: "#d9381e",
+    accent2: "#b45309",
+    text: "#14161a"
+  }
+];
+
+let currentTheme = { ...THEME_PRESETS[0] };
+
+function hexToRgb(hex) {
+  const clean = String(hex || "").replace("#", "").trim();
+  const full = clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean.padEnd(6, "0").slice(0, 6);
+  const n = parseInt(full, 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function rgbToHex({ r, g, b }) {
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return "#" + [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, "0")).join("");
+}
+
+function mixHex(hexA, hexB, weightB = 0.5) {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  const w = Math.max(0, Math.min(1, weightB));
+  return rgbToHex({
+    r: a.r * (1 - w) + b.r * w,
+    g: a.g * (1 - w) + b.g * w,
+    b: a.b * (1 - w) + b.b * w
+  });
+}
+
+function relativeLuminance(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const lin = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function applyThemeColors(theme, { persist = true } = {}) {
+  const merged = {
+    id: theme.id || "custom",
+    bg: theme.bg || THEME_PRESETS[0].bg,
+    surface: theme.surface || THEME_PRESETS[0].surface,
+    accent: theme.accent || THEME_PRESETS[0].accent,
+    accent2: theme.accent2 || THEME_PRESETS[0].accent2,
+    text: theme.text || THEME_PRESETS[0].text
+  };
+  currentTheme = merged;
+
+  const isLight = relativeLuminance(merged.bg) > 0.42;
+  const root = document.documentElement;
+  root.setAttribute("data-theme-mode", isLight ? "light" : "dark");
+
+  const surface2 = isLight ? mixHex(merged.surface, "#000000", 0.055) : mixHex(merged.surface, "#ffffff", 0.06);
+  const surfaceSolid = isLight ? merged.surface : mixHex(merged.bg, merged.surface, 0.55);
+  const inputBg = isLight ? mixHex(merged.surface, "#000000", 0.04) : mixHex(merged.bg, "#000000", 0.22);
+  const navRgb = hexToRgb(merged.surface);
+  const accRgb = hexToRgb(merged.accent);
+  const muted = mixHex(merged.text, merged.bg, isLight ? 0.48 : 0.38);
+  const accentContrast = relativeLuminance(merged.accent) > 0.48 ? "#0f1115" : "#ffffff";
+
+  root.style.setProperty("--bg", merged.bg);
+  root.style.setProperty("--surface", merged.surface);
+  root.style.setProperty("--surface-2", surface2);
+  root.style.setProperty("--surface-solid", surfaceSolid);
+  root.style.setProperty("--nav-bg", `rgba(${navRgb.r}, ${navRgb.g}, ${navRgb.b}, 0.94)`);
+  root.style.setProperty("--input-bg", inputBg);
+  root.style.setProperty("--text", merged.text);
+  root.style.setProperty("--muted", muted);
+  root.style.setProperty("--accent", merged.accent);
+  root.style.setProperty("--accent-contrast", accentContrast);
+  root.style.setProperty("--accent-soft", `rgba(${accRgb.r}, ${accRgb.g}, ${accRgb.b}, 0.14)`);
+  root.style.setProperty("--accent-2", merged.accent2);
+  root.style.setProperty("--border", isLight ? "rgba(15, 23, 42, 0.13)" : "rgba(255, 255, 255, 0.11)");
+  root.style.setProperty("--border-strong", isLight ? "rgba(15, 23, 42, 0.26)" : "rgba(255, 255, 255, 0.24)");
+
+  if (persist) {
+    try { localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(merged)); } catch {}
+  }
+  syncThemeModalInputs();
+}
+
+function syncThemeModalInputs() {
+  const fields = [
+    ["thm-bg", "thm-bg-hex", currentTheme.bg],
+    ["thm-surface", "thm-surface-hex", currentTheme.surface],
+    ["thm-accent", "thm-accent-hex", currentTheme.accent],
+    ["thm-accent2", "thm-accent2-hex", currentTheme.accent2],
+    ["thm-text", "thm-text-hex", currentTheme.text]
+  ];
+  fields.forEach(([inpId, hexId, val]) => {
+    const inp = document.getElementById(inpId);
+    const hexEl = document.getElementById(hexId);
+    if (inp && val) inp.value = val;
+    if (hexEl && val) hexEl.textContent = String(val).toUpperCase();
+  });
+  document.querySelectorAll("#theme-presets-grid .theme-preset-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.presetId === currentTheme.id);
+  });
+}
+
+function renderThemePresets() {
+  const grid = document.getElementById("theme-presets-grid");
+  if (!grid) return;
+  grid.innerHTML = THEME_PRESETS.map(p => `
+    <button class="theme-preset-btn ${currentTheme.id === p.id ? "active" : ""}" type="button" data-preset-id="${p.id}">
+      <div class="theme-swatches">
+        <span class="theme-swatch" style="background:${p.bg}"></span>
+        <span class="theme-swatch" style="background:${p.surface}"></span>
+        <span class="theme-swatch" style="background:${p.accent}"></span>
+        <span class="theme-swatch" style="background:${p.accent2}"></span>
+      </div>
+      <span>${escapeHtml(t(p.i18nKey))}</span>
+    </button>
+  `).join("");
+
+  grid.querySelectorAll(".theme-preset-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const preset = THEME_PRESETS.find(p => p.id === btn.dataset.presetId);
+      if (preset) applyThemeColors({ ...preset });
+    });
+  });
+}
+
+function loadSavedTheme() {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.bg) {
+        applyThemeColors(parsed, { persist: false });
+        return;
+      }
+    }
+  } catch {}
+  applyThemeColors(THEME_PRESETS[0], { persist: false });
+}
+
+function bindThemeCustomizer() {
+  loadSavedTheme();
+  renderThemePresets();
+
+  const modal = document.getElementById("theme-modal");
+  const openModal = () => {
+    renderThemePresets();
+    syncThemeModalInputs();
+    modal?.classList.add("open");
+  };
+
+  document.getElementById("theme-btn")?.addEventListener("click", openModal);
+  document.getElementById("theme-drawer-btn")?.addEventListener("click", openModal);
+
+  const wirePicker = (inpId, key) => {
+    document.getElementById(inpId)?.addEventListener("input", (e) => {
+      applyThemeColors({ ...currentTheme, id: "custom", [key]: e.target.value });
+    });
+  };
+  wirePicker("thm-bg", "bg");
+  wirePicker("thm-surface", "surface");
+  wirePicker("thm-accent", "accent");
+  wirePicker("thm-accent2", "accent2");
+  wirePicker("thm-text", "text");
+
+  document.getElementById("theme-reset-btn")?.addEventListener("click", () => {
+    applyThemeColors({ ...THEME_PRESETS[0] });
+    toast(t("themeResetToast"));
+  });
+}
+
+bindThemeCustomizer();
 bindHomeDashboard();
 bindNewYearEvent();
 bindCollectionBook();
