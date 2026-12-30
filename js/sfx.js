@@ -65,3 +65,13 @@ export function playCoin() {
   tone(987.77, 0.09, "sine", 0.06, 0);
   tone(1318.51, 0.18, "sine", 0.07, 0.07);
 }
+
+if (typeof window !== "undefined") {
+  const unlockSfxOnce = () => {
+    if (!muted) getCtx();
+    window.removeEventListener("pointerdown", unlockSfxOnce, true);
+    window.removeEventListener("keydown", unlockSfxOnce, true);
+  };
+  window.addEventListener("pointerdown", unlockSfxOnce, true);
+  window.addEventListener("keydown", unlockSfxOnce, true);
+}

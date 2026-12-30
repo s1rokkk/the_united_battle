@@ -1369,6 +1369,7 @@ function renderDropSquadPicker() {
         toast("Дождитесь 10-секундного перерыва, чтобы выбрать карту на следующий раунд.");
         return;
       }
+      primeDropAudioInGesture?.();
       dropGame.track = card;
       const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
       const titleEl = document.getElementById("drop-track-title");
@@ -2481,15 +2482,27 @@ async function openCardDetailModal(baseCard) {
 
   const ytWrap = document.getElementById("detail-yt-wrap");
   const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(card.youtubeQuery || (card.artist + " " + card.song))}`;
-  ytWrap.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:var(--muted);padding:16px;text-align:center">Поиск клипа на YouTube...</div>`;
+  const originParam = (window.location.origin && window.location.origin !== "null")
+    ? `&origin=${encodeURIComponent(window.location.origin)}`
+    : "";
+  const mountDetailIframe = (vid) => {
+    ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&mute=0&playsinline=1&rel=0${originParam}" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+  };
+  const cachedVid = getCachedVideoId(baseCard);
   modal.classList.add("open");
+  if (cachedVid) {
+    // Mount synchronously inside the click gesture so sound starts immediately without waiting
+    mountDetailIframe(cachedVid);
+    return;
+  }
 
+  ytWrap.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:var(--muted);padding:16px;text-align:center">Поиск клипа на YouTube...</div>`;
   const videoId = await resolveCardYouTubeId(baseCard);
   if (videoId) {
     document.querySelectorAll(`.tusc-card[data-card-id="${card.id}"] .card-thumb`).forEach(img => {
       img.src = getThumbnailUrl(videoId);
     });
-    ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${videoId}?autoplay=1" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+    mountDetailIframe(videoId);
   } else {
     ytWrap.innerHTML = `
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:10px;padding:18px;text-align:center">
@@ -3848,7 +3861,7 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (tab === "packs") renderPacks();
   if (tab === "collection") renderCollectionBook();
   if (tab === "inventory") renderCollection();
-  if (tab === "battle") { renderDropSquadPicker(); renderDifficultySelector(); }
+  if (tab === "battle") { renderDropSquadPicker(); renderDifficultySelector(); prewarmDropYtPlayer?.(); }
   if (tab === "quests") renderQuests();
   if (tab === "squad") renderSquad();
   if (tab === "event") { renderNewYearEventPage(); refreshGlobalEventFromCloud().catch(() => {}); }
@@ -3971,6 +3984,8 @@ function bindNavigation() {
         const el = document.getElementById(`mode-${m}`);
         if (el) el.style.display = mode === m ? "block" : "none";
       });
+      if (mode === "drop") prewarmDropYtPlayer?.();
+      if (mode === "blind") prewarmBlindYtPlayer?.();
       if (mode === "leaderboard") renderLeaderboard();
       if (mode === "rocket") setTimeout(() => drawRocketCanvas(0, "idle"), 40);
     });
@@ -4352,10 +4367,141 @@ function autoPickDefaultCardForRound() {
   return null;
 }
 
+let dropYtPlayer = null;
+let dropYtReady = false;
+let dropYtPriming = false;
+let dropYtPrimeTimer = null;
+let dropYtPending = null;
+let dropYtLoadedId = "";
+
+function buildYtEmbedUrl(videoId, { autoplay = 0, mute = 0, start = 0, controls = 0 } = {}) {
+  const originParam = (window.location.origin && window.location.origin !== "null")
+    ? `&origin=${encodeURIComponent(window.location.origin)}`
+    : "";
+  const startParam = start > 0 ? `&start=${Math.floor(start)}` : "";
+  return `https://www.youtube.com/embed/${videoId}?enablejsapi=1&autoplay=${autoplay}&mute=${mute}&playsinline=1&controls=${controls}&disablekb=1&fs=0&rel=0&iv_load_policy=3&modestbranding=1${startParam}${originParam}`;
+}
+
+function getSeedVideoId() {
+  const c = ALL_CARDS.find(x => Boolean(getCachedVideoId(x)));
+  return c ? getCachedVideoId(c) : "NLG2X-f4Xqs";
+}
+
+function mountDropYtIframe(videoId, { autoplay = 0, start = 0 } = {}) {
+  const slot = document.getElementById("drop-yt-slot");
+  if (!slot) return null;
+  dropYtReady = false;
+  dropYtPlayer = null;
+  dropYtLoadedId = videoId;
+  const iframe = document.createElement("iframe");
+  iframe.id = "drop-yt-iframe";
+  iframe.setAttribute("allow", "autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+  iframe.setAttribute("allowfullscreen", "");
+  iframe.src = buildYtEmbedUrl(videoId, { autoplay, mute: 0, start, controls: 1 });
+  slot.innerHTML = "";
+  slot.appendChild(iframe);
+
+  ensureBlindYtApi().then((ok) => {
+    if (!ok || !document.getElementById("drop-yt-iframe")) return;
+    try {
+      dropYtPlayer = new window.YT.Player("drop-yt-iframe", {
+        events: {
+          onReady: (ev) => {
+            dropYtReady = true;
+            const req = dropYtPending;
+            dropYtPending = null;
+            if (dropGame.running && dropGame.phase === "playing" && req) {
+              try {
+                ev.target.unMute();
+                ev.target.setVolume(100);
+                if (req.videoId !== dropYtLoadedId) {
+                  dropYtLoadedId = req.videoId;
+                  ev.target.loadVideoById({ videoId: req.videoId, startSeconds: req.startSec });
+                }
+                ev.target.playVideo();
+              } catch {}
+            }
+          },
+          onStateChange: (ev) => {
+            if (dropYtPriming && ev.data === 1 && !dropGame.running) {
+              dropYtPriming = false;
+              clearTimeout(dropYtPrimeTimer);
+              try {
+                ev.target.pauseVideo();
+                ev.target.setVolume(100);
+              } catch {}
+            }
+          }
+        }
+      });
+    } catch {}
+  });
+  return iframe;
+}
+
+function prewarmDropYtPlayer() {
+  const sec = document.getElementById("sec-battle");
+  const modeEl = document.getElementById("mode-drop");
+  if (!sec?.classList.contains("active") || modeEl?.style.display === "none") return;
+  if (document.getElementById("drop-yt-iframe")) return;
+  const seed = getSeedVideoId();
+  if (seed) mountDropYtIframe(seed, { autoplay: 0, start: 0 });
+}
+
+function primeDropAudioInGesture() {
+  if (dropYtPlayer && dropYtReady) {
+    try {
+      dropYtPriming = true;
+      dropYtPlayer.setVolume(0);
+      dropYtPlayer.unMute();
+      dropYtPlayer.playVideo();
+      clearTimeout(dropYtPrimeTimer);
+      dropYtPrimeTimer = setTimeout(() => {
+        dropYtPriming = false;
+        if (!dropGame.running && dropYtPlayer && dropYtReady) {
+          try {
+            dropYtPlayer.pauseVideo();
+            dropYtPlayer.setVolume(100);
+          } catch {}
+        }
+      }, 220);
+    } catch {
+      dropYtPriming = false;
+    }
+  } else {
+    prewarmDropYtPlayer();
+  }
+}
+
+function playDropTrack(vid, startSec = 35) {
+  const overlay = document.getElementById("drop-yt-overlay");
+  if (overlay) overlay.style.display = "none";
+  dropYtPriming = false;
+  clearTimeout(dropYtPrimeTimer);
+
+  if (dropYtPlayer && dropYtReady) {
+    try {
+      dropYtLoadedId = vid;
+      dropYtPlayer.unMute();
+      dropYtPlayer.setVolume(100);
+      dropYtPlayer.loadVideoById({ videoId: vid, startSeconds: startSec });
+      dropYtPlayer.playVideo();
+      return;
+    } catch {}
+  }
+  dropYtPending = { videoId: vid, startSec };
+  mountDropYtIframe(vid, { autoplay: 1, start: startSec });
+}
+
 function stopDropVideo(customMsg = null) {
-  const ytWrap = document.getElementById("drop-yt-wrap");
-  if (ytWrap) {
-    ytWrap.innerHTML = `<div class="drop-yt-placeholder">${customMsg || escapeHtml(t("dropIdlePlaceholder"))}</div>`;
+  dropYtPending = null;
+  if (dropYtPlayer && dropYtReady && !dropYtPriming) {
+    try { dropYtPlayer.pauseVideo(); } catch {}
+  }
+  const overlay = document.getElementById("drop-yt-overlay");
+  if (overlay) {
+    overlay.innerHTML = customMsg || escapeHtml(t("dropIdlePlaceholder"));
+    overlay.style.display = "grid";
   }
 }
 
@@ -4726,16 +4872,15 @@ async function startDropRound() {
   updateDropControlsUI();
   renderDropSquadPicker();
 
-  // Auto-start clip for the chosen card
-  const ytWrap = document.getElementById("drop-yt-wrap");
-  if (dropGame.track && ytWrap) {
-    ytWrap.innerHTML = `<div class="drop-yt-placeholder">Загрузка клипа: ${escapeHtml(dropGame.track.artist)} — ${escapeHtml(dropGame.track.song)}...</div>`;
-    const vid = await resolveCardYouTubeId(dropGame.track);
+  // Auto-start clip for the chosen card on the persistent unlocked YouTube player
+  if (dropGame.track) {
+    const cachedVid = getCachedVideoId(dropGame.track);
+    const vid = cachedVid || await resolveCardYouTubeId(dropGame.track);
     if (dropGame.running && dropGame.phase === "playing") {
       if (vid) {
-        ytWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&start=35&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+        playDropTrack(vid, 35);
       } else {
-        ytWrap.innerHTML = `<div class="drop-yt-placeholder">${escapeHtml(dropGame.track.artist)} — ${escapeHtml(dropGame.track.song)} (ритм-режим)</div>`;
+        stopDropVideo(`${escapeHtml(dropGame.track.artist)} — ${escapeHtml(dropGame.track.song)} (ритм-режим)`);
       }
     }
   }
@@ -5039,7 +5184,7 @@ function startOnlineMatchmaking() {
 function bindDropGame() {
   document.getElementById("adm-yt-all-btn")?.addEventListener("click", prefetchAllVideos);
 
-  document.getElementById("drop-mm-btn")?.addEventListener("click", startOnlineMatchmaking);
+  document.getElementById("drop-mm-btn")?.addEventListener("click", () => { primeDropAudioInGesture(); startOnlineMatchmaking(); });
 
   document.getElementById("drop-mm-cancel-btn")?.addEventListener("click", async () => {
     await mmSession?.cancel();
@@ -5058,6 +5203,7 @@ function bindDropGame() {
   });
 
   document.getElementById("drop-play-again-btn")?.addEventListener("click", () => {
+    primeDropAudioInGesture();
     startOnlineMatchmaking();
   });
 
@@ -5089,7 +5235,9 @@ let blindYtApiPromise = null;
 let blindYtPlayer = null;
 let blindYtReady = false;
 let blindYtPending = null;
-let blindYtUsingFallbackIframe = false;
+let blindYtLoadedId = "";
+let blindYtPriming = false;
+let blindYtPrimeTimer = null;
 
 function ensureBlindYtApi() {
   if (window.YT && window.YT.Player) return Promise.resolve(true);
@@ -5102,7 +5250,7 @@ function ensureBlindYtApi() {
       clearTimeout(guard);
       resolve(ok);
     };
-    const guard = setTimeout(() => finish(Boolean(window.YT && window.YT.Player)), 4000);
+    const guard = setTimeout(() => finish(Boolean(window.YT && window.YT.Player)), 4500);
     const prevReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       try { prevReady?.(); } catch {}
@@ -5193,26 +5341,183 @@ function unlockBlindPlayerAudio() {
 function stopBlindAudioPlayback() {
   blindYtPending = null;
   setBlindUnmuteVisible(false);
-  if (blindYtPlayer && blindYtReady) {
-    try { blindYtPlayer.stopVideo(); } catch {}
-  }
-  if (blindYtUsingFallbackIframe) {
-    blindYtUsingFallbackIframe = false;
-    const ytSlot = document.getElementById("blind-yt-slot");
-    if (ytSlot) ytSlot.innerHTML = '<div id="blind-yt-player-host"></div>';
+  if (blindYtPlayer && blindYtReady && !blindYtPriming) {
+    try { blindYtPlayer.pauseVideo(); } catch {}
   }
 }
 
-function renderBlindFallbackIframe(videoId, startSec) {
+function armBlindAutoplayWatchdog() {
+  clearTimeout(blindGame.autoplayWatchTimeout);
+  blindGame.autoplayWatchTimeout = setTimeout(() => {
+    if (!blindGame.active || !blindYtPlayer || !blindYtReady) return;
+    try {
+      const st = blindYtPlayer.getPlayerState?.();
+      const mutedNow = blindYtPlayer.isMuted?.();
+      // Never nag while actively playing (1) unmuted or still buffering (3)
+      if (st === 1 && !mutedNow) {
+        setBlindUnmuteVisible(false);
+        return;
+      }
+      if (st === 3 && !mutedNow) {
+        // Still buffering — check once more in 1.4s
+        blindGame.autoplayWatchTimeout = setTimeout(() => {
+          if (!blindGame.active || !blindYtPlayer || !blindYtReady) return;
+          try {
+            const stB = blindYtPlayer.getPlayerState?.();
+            const mB = blindYtPlayer.isMuted?.();
+            if (stB !== 1 && stB !== 3) setBlindUnmuteVisible(true);
+            else if (mB) {
+              blindYtPlayer.unMute?.();
+              blindYtPlayer.setVolume?.(100);
+              if (blindYtPlayer.isMuted?.()) setBlindUnmuteVisible(true);
+            }
+          } catch {}
+        }, 1400);
+        return;
+      }
+      // Try one automatic unmute + play before ever showing the manual button
+      blindYtPlayer.unMute?.();
+      blindYtPlayer.setVolume?.(100);
+      blindYtPlayer.playVideo?.();
+      setTimeout(() => {
+        if (!blindGame.active || !blindYtPlayer) return;
+        try {
+          const st2 = blindYtPlayer.getPlayerState?.();
+          const muted2 = blindYtPlayer.isMuted?.();
+          if ((st2 !== 1 && st2 !== 3) || muted2) {
+            setBlindUnmuteVisible(true);
+          }
+        } catch {}
+      }, 650);
+    } catch {}
+  }, 1900);
+}
+
+function mountBlindYtIframe(videoId, { autoplay = 0, startSec = 0 } = {}) {
   const ytSlot = document.getElementById("blind-yt-slot");
-  if (!ytSlot || !videoId) return;
-  blindYtUsingFallbackIframe = true;
-  blindYtPlayer = null;
+  if (!ytSlot || !videoId) return null;
+
   blindYtReady = false;
-  const originParam = (window.location.origin && window.location.origin !== "null")
-    ? `&origin=${encodeURIComponent(window.location.origin)}`
-    : "";
-  ytSlot.innerHTML = `<iframe src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&mute=0&enablejsapi=1&start=${startSec}&controls=0&rel=0&iv_load_policy=3&modestbranding=1${originParam}" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>`;
+  blindYtPlayer = null;
+  blindYtLoadedId = videoId;
+
+  // Create iframe OURSELVES with allow="autoplay" BEFORE src loads (fixes Permissions Policy!)
+  const iframe = document.createElement("iframe");
+  iframe.id = "blind-yt-iframe";
+  iframe.setAttribute("allow", "autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+  iframe.src = buildYtEmbedUrl(videoId, { autoplay, mute: 0, start: startSec, controls: 0 });
+  ytSlot.innerHTML = "";
+  ytSlot.appendChild(iframe);
+
+  ensureBlindYtApi().then((ok) => {
+    if (!ok || !document.getElementById("blind-yt-iframe")) return;
+    try {
+      blindYtPlayer = new window.YT.Player("blind-yt-iframe", {
+        events: {
+          onReady: (ev) => {
+            blindYtReady = true;
+            if (!blindGame.active) {
+              if (!blindYtPriming) {
+                try { ev.target.pauseVideo(); } catch {}
+              }
+              return;
+            }
+            const req = blindYtPending;
+            blindYtPending = null;
+            try {
+              ev.target.unMute();
+              ev.target.setVolume(100);
+              if (req && req.videoId !== blindYtLoadedId) {
+                blindYtLoadedId = req.videoId;
+                ev.target.loadVideoById({ videoId: req.videoId, startSeconds: req.startSec });
+                ev.target.playVideo();
+              } else {
+                const st = ev.target.getPlayerState?.();
+                if (st !== 1 && st !== 3) ev.target.playVideo();
+              }
+            } catch {}
+            armBlindAutoplayWatchdog();
+          },
+          onStateChange: (ev) => {
+            if (blindYtPriming && ev.data === 1 && !blindGame.active) {
+              blindYtPriming = false;
+              clearTimeout(blindYtPrimeTimer);
+              try {
+                ev.target.pauseVideo();
+                ev.target.setVolume(100);
+              } catch {}
+              return;
+            }
+            if (!blindGame.active) return;
+            if (ev.data === 1) {
+              try {
+                ev.target.unMute();
+                ev.target.setVolume(100);
+                setBlindUnmuteVisible(Boolean(ev.target.isMuted?.()));
+              } catch {
+                setBlindUnmuteVisible(false);
+              }
+              beginBlindRoundClock();
+            } else if (ev.data === 0) {
+              try {
+                ev.target.seekTo(blindGame.currentStartSec || 35, true);
+                ev.target.playVideo();
+              } catch {}
+            }
+          },
+          onAutoplayBlocked: () => {
+            if (blindGame.active) setBlindUnmuteVisible(true);
+          },
+          onError: () => {
+            if (blindGame.active && !blindGame.online && !blindGame.myAnsweredRound && blindGame.errorRetries < 3) {
+              replaceBrokenBlindRoundCard();
+            } else if (blindGame.active) {
+              beginBlindRoundClock();
+            }
+          }
+        }
+      });
+    } catch {
+      blindYtPlayer = null;
+      blindYtReady = false;
+    }
+  });
+
+  return iframe;
+}
+
+function prewarmBlindYtPlayer() {
+  const sec = document.getElementById("sec-battle");
+  const modeEl = document.getElementById("mode-blind");
+  if (!sec?.classList.contains("active") || modeEl?.style.display === "none") return;
+  if (document.getElementById("blind-yt-iframe")) return;
+  const seed = getSeedVideoId();
+  if (seed) mountBlindYtIframe(seed, { autoplay: 0, startSec: 35 });
+}
+
+function primeBlindAudioInGesture() {
+  if (blindYtPlayer && blindYtReady) {
+    try {
+      blindYtPriming = true;
+      blindYtPlayer.setVolume(0);
+      blindYtPlayer.unMute();
+      blindYtPlayer.playVideo();
+      clearTimeout(blindYtPrimeTimer);
+      blindYtPrimeTimer = setTimeout(() => {
+        blindYtPriming = false;
+        if (!blindGame.active && blindYtPlayer && blindYtReady) {
+          try {
+            blindYtPlayer.pauseVideo();
+            blindYtPlayer.setVolume(100);
+          } catch {}
+        }
+      }, 220);
+    } catch {
+      blindYtPriming = false;
+    }
+  } else {
+    prewarmBlindYtPlayer();
+  }
 }
 
 function beginBlindRoundClock() {
@@ -5266,153 +5571,36 @@ function replaceBrokenBlindRoundCard() {
 function playBlindTrack(videoId, startSec) {
   clearTimeout(blindGame.autoplayWatchTimeout);
   clearTimeout(blindGame.clockGraceTimeout);
+  clearTimeout(blindYtPrimeTimer);
+  blindYtPriming = false;
   setBlindUnmuteVisible(false);
 
   // Safety grace timer so the round clock always starts even if video buffers slowly
   blindGame.clockGraceTimeout = setTimeout(() => {
     beginBlindRoundClock();
-  }, 2200);
+  }, 2400);
 
   if (!videoId) {
     beginBlindRoundClock();
     return;
   }
 
-  const armAutoplayWatchdog = () => {
-    clearTimeout(blindGame.autoplayWatchTimeout);
-    blindGame.autoplayWatchTimeout = setTimeout(() => {
-      if (!blindGame.active || !blindYtPlayer || !blindYtReady) return;
-      try {
-        const st = blindYtPlayer.getPlayerState?.();
-        const mutedNow = blindYtPlayer.isMuted?.();
-        if (st !== 1 || mutedNow) {
-          blindYtPlayer.unMute?.();
-          blindYtPlayer.setVolume?.(100);
-          blindYtPlayer.playVideo?.();
-          setTimeout(() => {
-            if (!blindGame.active || !blindYtPlayer) return;
-            try {
-              const st2 = blindYtPlayer.getPlayerState?.();
-              const muted2 = blindYtPlayer.isMuted?.();
-              if (st2 !== 1 || muted2) setBlindUnmuteVisible(true);
-            } catch {}
-          }, 550);
-        }
-      } catch {}
-    }, 1500);
-  };
-
-  if (blindYtPlayer && blindYtReady && !blindYtUsingFallbackIframe) {
+  // Fast synchronous path: pre-warmed player is already ready inside the user click gesture!
+  if (blindYtPlayer && blindYtReady) {
     try {
+      blindYtLoadedId = videoId;
       blindYtPlayer.unMute();
       blindYtPlayer.setVolume(100);
       blindYtPlayer.loadVideoById({ videoId, startSeconds: startSec });
       blindYtPlayer.playVideo();
-      armAutoplayWatchdog();
+      armBlindAutoplayWatchdog();
       return;
     } catch {}
   }
 
-  if (window.YT && window.YT.Player) {
-    if (blindYtPlayer && !blindYtReady) {
-      blindYtPending = { videoId, startSec };
-      return;
-    }
-
-    const ytSlot = document.getElementById("blind-yt-slot");
-    if (ytSlot) {
-      ytSlot.innerHTML = '<div id="blind-yt-player-host"></div>';
-    }
-    blindYtUsingFallbackIframe = false;
-    blindYtReady = false;
-    blindYtPending = { videoId, startSec };
-
-    const pVars = {
-      autoplay: 1,
-      controls: 0,
-      disablekb: 1,
-      fs: 0,
-      iv_load_policy: 3,
-      modestbranding: 1,
-      playsinline: 1,
-      rel: 0,
-      start: startSec
-    };
-    if (window.location.origin && window.location.origin !== "null") {
-      pVars.origin = window.location.origin;
-    }
-
-    try {
-      blindYtPlayer = new window.YT.Player("blind-yt-player-host", {
-        width: "100%",
-        height: "100%",
-        videoId,
-        playerVars: pVars,
-        events: {
-          onReady: (ev) => {
-            blindYtReady = true;
-            try {
-              const iframe = ev.target.getIframe?.();
-              if (iframe) {
-                iframe.setAttribute("allow", "autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture");
-              }
-            } catch {}
-            if (!blindGame.active) {
-              try { ev.target.stopVideo(); } catch {}
-              return;
-            }
-            const req = blindYtPending;
-            blindYtPending = null;
-            try {
-              ev.target.unMute();
-              ev.target.setVolume(100);
-              if (req && req.videoId !== videoId) {
-                ev.target.loadVideoById({ videoId: req.videoId, startSeconds: req.startSec });
-              }
-              ev.target.playVideo();
-            } catch {}
-            armAutoplayWatchdog();
-          },
-          onStateChange: (ev) => {
-            if (!blindGame.active) return;
-            if (ev.data === 1) {
-              try {
-                ev.target.unMute();
-                ev.target.setVolume(100);
-                setBlindUnmuteVisible(Boolean(ev.target.isMuted?.()));
-              } catch {
-                setBlindUnmuteVisible(false);
-              }
-              beginBlindRoundClock();
-            } else if (ev.data === 0) {
-              try {
-                ev.target.seekTo(blindGame.currentStartSec || 35, true);
-                ev.target.playVideo();
-              } catch {}
-            }
-          },
-          onAutoplayBlocked: () => {
-            if (blindGame.active) setBlindUnmuteVisible(true);
-          },
-          onError: () => {
-            if (blindGame.active && !blindGame.online && !blindGame.myAnsweredRound && blindGame.errorRetries < 3) {
-              replaceBrokenBlindRoundCard();
-            } else {
-              beginBlindRoundClock();
-            }
-          }
-        }
-      });
-      return;
-    } catch {
-      blindYtPlayer = null;
-      blindYtReady = false;
-    }
-  }
-
-  // Fallback if YouTube IFrame API script hasn't finished loading or is blocked
-  renderBlindFallbackIframe(videoId, startSec);
-  ensureBlindYtApi().catch(() => {});
+  // Synchronous iframe mount with allow="autoplay" + autoplay=1&mute=0 inside the user click gesture
+  blindYtPending = { videoId, startSec };
+  mountBlindYtIframe(videoId, { autoplay: 1, startSec });
 }
 
 function updateBlindOnlineUI() {
@@ -5838,6 +6026,7 @@ function startBlindOnlineMatchmaking() {
   if (blindMmSession || blindGame.searching) return;
   ensureBlindYtApi().catch(() => {});
   stopBlindStage({ leaveOnline: true });
+  primeBlindAudioInGesture();
 
   blindGame.searching = true;
   blindGame.online = true;
