@@ -13,7 +13,7 @@ create table if not exists public.profiles (
   is_banned boolean not null default false,
   coins integer not null default 600,
   ud numeric(12,2) not null default 0,
-  pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0,"new_year":0}'::jsonb,
+  pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0,"ultra":0,"new_year":0}'::jsonb,
   total_packs integer not null default 0,
   collection jsonb not null default '[]'::jsonb,
   card_upgrades jsonb not null default '{}'::jsonb,
@@ -39,7 +39,7 @@ create table if not exists public.profiles (
 alter table public.profiles add column if not exists is_admin boolean not null default false;
 alter table public.profiles add column if not exists is_banned boolean not null default false;
 alter table public.profiles add column if not exists ud numeric(12,2) not null default 0;
-alter table public.profiles add column if not exists pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0,"new_year":0}'::jsonb;
+alter table public.profiles add column if not exists pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0,"ultra":0,"new_year":0}'::jsonb;
 alter table public.profiles add column if not exists total_packs integer not null default 0;
 alter table public.profiles add column if not exists card_upgrades jsonb not null default '{}'::jsonb;
 alter table public.profiles add column if not exists last_daily_msk text;
@@ -66,6 +66,7 @@ set
     'mythic',     coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'mythic'), 0),
     'legendary',  coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'legendary'), 0),
     'elite',      coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'elite'), 0),
+    'ultra',      coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'ultra'), 0),
     'new_year',   coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'new_year'), 0)
   ),
   total_packs = case
@@ -518,6 +519,7 @@ create or replace view public.player_inventory_summary as
     coalesce((p.pack_counts->>'mythic')::int, 0) as mythic_packs,
     coalesce((p.pack_counts->>'legendary')::int, 0) as legendary_packs,
     coalesce((p.pack_counts->>'elite')::int, 0) as elite_packs,
+    coalesce((p.pack_counts->>'ultra')::int, 0) as ultra_packs,
     coalesce((p.pack_counts->>'new_year')::int, 0) as new_year_packs,
     coalesce((select sum(g.coins_delta)::int from public.admin_grants g where g.target_user_id = p.id and g.claimed = false), 0) as pending_uc,
     coalesce((select sum(g.ud_delta) from public.admin_grants g where g.target_user_id = p.id and g.claimed = false), 0) as pending_ud,

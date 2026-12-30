@@ -78,6 +78,11 @@
       </nav>
 
       <div class="topbar-quick">
+        <div class="online-pill" id="online-counter-pill" title="Online now">
+          <span class="online-dot" aria-hidden="true"></span>
+          <strong data-online-count>1</strong>
+          <span class="online-pill-lbl" data-i18n="onlineLbl">онлайн</span>
+        </div>
         <div class="topbar-currencies" id="topbar-currencies">
           <div class="currency-pill uc-pill" title="United Coins">
             <img src="./assets/coin-uc.svg" alt="UC" class="cur-icon-uc" />
@@ -155,7 +160,10 @@
             <span id="home-avatar-fallback"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
           </div>
           <div class="home-hero-text">
-            <span class="cb-kicker" data-i18n="homeKicker">MAIN HUB • S1–S8</span>
+            <div class="home-kicker-row">
+              <span class="cb-kicker" data-i18n="homeKicker">MAIN HUB • S1–S8</span>
+              <span class="online-pill is-inline"><span class="online-dot" aria-hidden="true"></span><strong data-online-count>1</strong> <span data-i18n="onlineLbl">онлайн</span></span>
+            </div>
             <h1 id="home-welcome-title">Welcome back!</h1>
             <p id="home-welcome-sub" data-i18n="homeSub">Your daily rewards, squad, collection, mini-games, leaderboard &amp; shop at a glance.</p>
           </div>
@@ -541,7 +549,21 @@
         </div>
       </div>
 
+      <div class="shop-category-head">
+        <div>
+          <h2 data-i18n="shopCatPacks">Паки</h2>
+          <p data-i18n="shopCatPacksSub">Коллекционные паки от Бесплатного до Ультра (10 карт)</p>
+        </div>
+      </div>
       <div id="packs-grid" class="packs-grid"></div>
+
+      <div class="shop-category-head shop-cat-ud">
+        <div>
+          <h2 data-i18n="shopCatUdBundles">Наборы UD — Акции</h2>
+          <p data-i18n="shopCatUdBundlesSub">Выгодная покупка United Dollars за UC со скидкой относительно курса 100 UC = 1 UD</p>
+        </div>
+      </div>
+      <div id="ud-bundles-grid" class="ud-bundles-grid"></div>
     </section>
 
     <!-- QUESTS -->
@@ -555,6 +577,19 @@
       </div>
 
       <h3 class="quests-group-title" data-i18n="dailyQuests">Daily Quests (MSK)</h3>
+      <div id="daily-all-bonus-box" class="daily-all-bonus-box">
+        <div class="daily-all-bonus-left">
+          <div class="daily-all-bonus-title-row">
+            <span class="daily-all-bonus-tag" data-i18n="dailyAllBonusTag">БОНУС ДНЯ</span>
+            <h4 data-i18n="dailyAllBonusTitle">Выполните все ежедневные задания → +1 Эпический пак!</h4>
+          </div>
+          <p id="daily-all-bonus-sub" class="daily-all-bonus-sub">0 / 12 выполнено сегодня</p>
+          <div class="quest-bar-track" style="margin-top:8px"><div id="daily-all-bonus-bar" class="quest-bar-fill" style="width:0%"></div></div>
+        </div>
+        <div class="daily-all-bonus-right">
+          <button id="daily-all-bonus-btn" class="btn btn-ultra" type="button" disabled data-i18n="dailyAllBonusBtn">Забрать +1 Эпический пак</button>
+        </div>
+      </div>
       <div id="daily-quests-grid" class="quests-grid"></div>
 
       <h3 class="quests-group-title" data-i18n="milestones">Permanent Milestones</h3>
@@ -706,7 +741,8 @@
         <input id="filter-search" class="input" type="search" placeholder="Search artist, song, country..." />
         <select id="filter-rarity" class="select">
           <option value="all">All Rarities</option>
-          <option value="ultra_legendary">Ultra Legendary (&gt;100)</option>
+          <option value="ultra">ULTRA (115–125)</option>
+          <option value="ultra_legendary">Super Legendary (&gt;100)</option>
           <option value="legendary">Legendary</option>
           <option value="mythic">Mythic</option>
           <option value="epic">Epic</option>
@@ -915,9 +951,9 @@
               <div id="blind-timer-fill" class="blind-timer-fill" style="width:100%"></div>
             </div>
             <div class="blind-hints-row">
-              <button id="blind-hint-50" class="btn btn-sm" type="button" disabled data-i18n="blindHint50">50/50 (15 UC)</button>
-              <button id="blind-hint-flash" class="btn btn-sm" type="button" disabled data-i18n="blindHintFlash">Frame Flash (25 UC)</button>
-              <button id="blind-hint-info" class="btn btn-sm" type="button" disabled data-i18n="blindHintInfo">Season &amp; Status (10 UC)</button>
+              <button id="blind-hint-50" class="btn btn-sm" type="button" disabled data-i18n="blindHint50">50/50 (60 UC)</button>
+              <button id="blind-hint-flash" class="btn btn-sm" type="button" disabled data-i18n="blindHintFlash">Frame Flash (100 UC)</button>
+              <button id="blind-hint-info" class="btn btn-sm" type="button" disabled data-i18n="blindHintInfo">Season &amp; Status (40 UC)</button>
             </div>
           </div>
 
@@ -1157,6 +1193,7 @@
             <button id="adm-max-all-btn" class="btn btn-ultra btn-sm">Max All Cards</button>
             <button id="adm-reset-daily-btn" class="btn btn-sm">Reset MSK Timers</button>
             <button id="adm-test-walkout-btn" class="btn btn-sm">Test Walkout</button>
+            <button id="adm-test-ultra-walkout-btn" class="btn btn-obsidian btn-sm">Test ULTRA Walkout</button>
             <button id="adm-clear-col-btn" class="btn btn-danger btn-sm">Reset Collection</button>
           </div>
           <div style="font-size:0.78rem;color:var(--muted);margin-bottom:6px;font-weight:600">Free Pack Rip:</div>
@@ -1168,6 +1205,7 @@
             <button class="btn btn-sm" data-adm-free-pack="mythic">Mythic</button>
             <button class="btn btn-gold btn-sm" data-adm-free-pack="legendary">Legendary</button>
             <button class="btn btn-ultra btn-sm" data-adm-free-pack="elite">Elite</button>
+            <button class="btn btn-obsidian btn-sm" data-adm-free-pack="ultra">ULTRA (10)</button>
             <button class="btn btn-gold btn-sm" data-adm-free-pack="new_year">🎄 New Year</button>
           </div>
           <div style="font-size:0.78rem;color:var(--muted);margin-bottom:6px;font-weight:600">Grant Specific Card:</div>
@@ -1345,6 +1383,57 @@
     <div id="walkout-card-slot" class="walkout-card-slot"></div>
     <p id="walkout-sub" style="position:relative;z-index:2;margin:18px 0;color:#fde68a;font-weight:600;text-align:center"></p>
     <button id="walkout-continue" class="btn btn-gold" style="position:relative;z-index:2;padding:11px 28px">Continue</button>
+  </div>
+
+  <!-- SPECIAL CHOREOGRAPHED ULTRA WALKOUT OVERLAY (v3.5) -->
+  <div id="ultra-walkout-overlay" class="ultra-walkout-overlay" role="dialog" aria-modal="true">
+    <div class="ultra-wk-bg" aria-hidden="true"></div>
+    <div class="ultra-wk-flash" id="ultra-wk-flash" aria-hidden="true"></div>
+    <button id="ultra-wk-skip" class="btn btn-sm ultra-wk-skip" type="button" data-i18n="ultraSkipBtn">Пропустить</button>
+
+    <div class="ultra-wk-stage">
+      <div id="ultra-wk-headline" class="ultra-wk-headline">ULTRA</div>
+
+      <!-- Choreographed Card Reveal Shell (Phases 2 -> 4) -->
+      <div id="ultra-wk-shell" class="ultra-wk-shell">
+        <div class="ultra-wk-shell-sheen"></div>
+        <div class="ultra-wk-shell-top">
+          <span class="ultra-wk-shell-tag">ULTRA • 115–125</span>
+          <span id="ultra-wk-season" class="ultra-wk-shell-season">S1</span>
+        </div>
+
+        <div id="ultra-wk-country-block" class="ultra-wk-country-block">
+          <img id="ultra-wk-flag" class="ultra-wk-flag" src="" alt="" />
+          <div id="ultra-wk-country" class="ultra-wk-country">COUNTRY</div>
+        </div>
+
+        <div id="ultra-wk-stats-block" class="ultra-wk-stats-block">
+          <div class="ultra-wk-ovr-row">
+            <span class="ultra-wk-ovr-lbl">OVR</span>
+            <strong id="ultra-wk-ovr" class="ultra-wk-ovr-val">0</strong>
+          </div>
+          <div class="ultra-wk-cats-grid">
+            <div class="ultra-wk-cat-box">
+              <strong id="ultra-wk-mel">0</strong>
+              <span data-i18n="catMelody">Melody</span>
+            </div>
+            <div class="ultra-wk-cat-box">
+              <strong id="ultra-wk-lyr">0</strong>
+              <span data-i18n="catLyrics">Lyrics</span>
+            </div>
+            <div class="ultra-wk-cat-box">
+              <strong id="ultra-wk-ins">0</strong>
+              <span data-i18n="catStaging">Staging</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Final Unlocked Full ULTRA Card (Phase 5) -->
+      <div id="ultra-wk-full-slot" class="ultra-wk-full-slot"></div>
+      <p id="ultra-wk-sub" class="ultra-wk-sub"></p>
+      <button id="ultra-wk-continue" class="btn btn-obsidian ultra-wk-continue" type="button" data-i18n="continueBtn">Continue</button>
+    </div>
   </div>
 
   <!-- CARD DETAIL MODAL -->
@@ -1617,6 +1706,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.1.4</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.5</div>
 </body>
 </html>

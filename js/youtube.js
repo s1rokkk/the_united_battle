@@ -37,7 +37,7 @@ export function setCustomYouTubeKey(key) {
 
 export function getThumbnailUrl(videoId) {
   if (!videoId) return null;
-  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 }
 
 export function getCachedVideoId(card) {
@@ -157,7 +157,8 @@ export function getFallbackArtwork(card) {
     epic:            ["#220b3d", "#9333ea", "#e9d5ff"],
     mythic:          ["#3b0816", "#e11d48", "#fecdd3"],
     legendary:       ["#382400", "#eab308", "#fef08a"],
-    ultra_legendary: ["#12092e", "#06b6d4", "#f472b6"]
+    ultra_legendary: ["#12092e", "#06b6d4", "#f472b6"],
+    ultra:           ["#07080a", "#3f444f", "#f8fafc"]
   };
   const [c1, c2, c3] = palettes[card.rarity] || palettes.common;
   const initials = (card.artist || card.country || "?")

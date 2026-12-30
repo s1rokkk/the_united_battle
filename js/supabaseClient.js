@@ -2,7 +2,7 @@ import { APP_CONFIG } from "./config.js";
 
 let supabase = null;
 
-export const PACK_KEYS = ["free", "rare", "super_rare", "epic", "mythic", "legendary", "elite", "new_year"];
+export const PACK_KEYS = ["free", "rare", "super_rare", "epic", "mythic", "legendary", "elite", "ultra", "new_year"];
 
 export function computePackCounts(packInventory) {
   const counts = {
@@ -13,6 +13,7 @@ export function computePackCounts(packInventory) {
     mythic: 0,
     legendary: 0,
     elite: 0,
+    ultra: 0,
     new_year: 0
   };
   if (Array.isArray(packInventory)) {
@@ -796,4 +797,65 @@ export async function changeCloudUsername(userId, newUsername, lastChangedIso = 
   }
 
   throw error;
+}
+
+
+// ============================================================
+// LIVE SITE ONLINE PLAYERS PRESENCE (Supabase Realtime)
+// ============================================================
+export async function joinSitePresence({ key, userId = null, username = "Guest", onCountChange = null } = {}) {
+  const client = await initSupabase();
+  if (!client) {
+    onCountChange?.(1);
+    return {
+      updateMeta: async () => {},
+      leave: async () => {}
+    };
+  }
+
+  const presenceKey = key || `tab_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+  const channel = client.channel("ub_site_presence", {
+    config: { presence: { key: presenceKey } }
+  });
+
+  const emitCount = () => {
+    try {
+      const state = channel.presenceState() || {};
+      const count = Math.max(1, Object.keys(state).length);
+      onCountChange?.(count);
+    } catch {
+      onCountChange?.(1);
+    }
+  };
+
+  channel
+    .on("presence", { event: "sync" }, emitCount)
+    .on("presence", { event: "join" }, emitCount)
+    .on("presence", { event: "leave" }, emitCount);
+
+  let subscribed = false;
+  let currentMeta = { userId, username, at: Date.now() };
+
+  channel.subscribe(async (status) => {
+    if (status === "SUBSCRIBED") {
+      subscribed = true;
+      try {
+        await channel.track(currentMeta);
+      } catch {}
+      emitCount();
+    }
+  });
+
+  return {
+    updateMeta: async (meta = {}) => {
+      currentMeta = { ...currentMeta, ...meta, at: Date.now() };
+      if (subscribed) {
+        try { await channel.track(currentMeta); } catch {}
+      }
+    },
+    leave: async () => {
+      try { await channel.untrack(); } catch {}
+      try { await channel.unsubscribe(); } catch {}
+    }
+  };
 }

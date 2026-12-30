@@ -75,3 +75,15 @@ if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", unlockSfxOnce, true);
   window.addEventListener("keydown", unlockSfxOnce, true);
 }
+
+export function playUltraWalkout() {
+  // Deep sub impact + dramatic rising obsidian harmonic fanfare
+  tone(82.41, 0.75, "sawtooth", 0.08, 0.0);
+  tone(110.0, 0.65, "triangle", 0.09, 0.08);
+  tone(220.0, 0.45, "triangle", 0.07, 1.05);
+  tone(329.63, 0.45, "sine", 0.08, 2.05);
+  tone(440.0, 0.45, "triangle", 0.08, 3.10);
+  tone(554.37, 0.50, "triangle", 0.08, 3.55);
+  tone(659.25, 0.55, "triangle", 0.09, 4.00);
+  tone(880.0, 0.90, "sine", 0.10, 4.45);
+}

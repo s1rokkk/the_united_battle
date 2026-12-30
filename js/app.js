@@ -39,7 +39,8 @@ import {
   fetchRocketConfigCloud,
   saveRocketConfigCloud,
   subscribeToRocketConfig,
-  changeCloudUsername
+  changeCloudUsername,
+  joinSitePresence
 } from "./supabaseClient.js";
 import {
   isMuted,
@@ -48,7 +49,8 @@ import {
   playGoldWalkout,
   playWin,
   playLose,
-  playCoin
+  playCoin,
+  playUltraWalkout
 } from "./sfx.js";
 
 const LOCAL_STATE_KEY = "ub_local_state_v20";
@@ -71,31 +73,37 @@ const RARITY_ORDER = [
   "epic",
   "mythic",
   "legendary",
-  "ultra_legendary"
+  "ultra_legendary",
+  "ultra"
 ];
 
 const RARITY_META = {
-  common:          { label: "Common",            icon: "", sell: 15  },
-  rare:            { label: "Rare",              icon: "", sell: 35  },
-  super_rare:      { label: "Super Rare",        icon: "", sell: 75  },
-  epic:            { label: "Epic",              icon: "", sell: 160 },
-  mythic:          { label: "Mythic",            icon: "", sell: 350 },
-  legendary:       { label: "Legendary",         icon: "", sell: 900 },
-  ultra_legendary: { label: "Ultra Legendary",   icon: "", sell: 1800 }
+  common:          { label: "Common",            icon: "", sell: 15   },
+  rare:            { label: "Rare",              icon: "", sell: 35   },
+  super_rare:      { label: "Super Rare",        icon: "", sell: 75   },
+  epic:            { label: "Epic",              icon: "", sell: 160  },
+  mythic:          { label: "Mythic",            icon: "", sell: 350  },
+  legendary:       { label: "Legendary",         icon: "", sell: 900  },
+  ultra_legendary: { label: "Super Legendary",   icon: "", sell: 1800 },
+  ultra:           { label: "ULTRA",             icon: "", sell: 4000 }
 };
 
-// Лимиты эволюции по базовой редкости:
-// Обычные и Редкие -> максимум Мифическая
-// Сверхредкие, Эпические, Мифические -> максимум Легендарная
-// Легендарные -> Сверхлегендарная (показатели > 100!)
+// Лимиты эволюции строго +2 к изначальной редкости (v3.5):
+// common -> rare -> super_rare
+// rare -> super_rare -> epic
+// super_rare -> epic -> mythic
+// epic -> mythic -> legendary
+// mythic -> legendary -> ultra_legendary (Сверхлегендарный)
+// legendary -> ultra_legendary -> ultra (УЛЬТРА, 115-125!)
 const MAX_RARITY_BY_BASE = {
-  common: "mythic",
-  rare: "mythic",
-  super_rare: "legendary",
+  common: "super_rare",
+  rare: "epic",
+  super_rare: "mythic",
   epic: "legendary",
-  mythic: "legendary",
-  legendary: "ultra_legendary",
-  ultra_legendary: "ultra_legendary"
+  mythic: "ultra_legendary",
+  legendary: "ultra",
+  ultra_legendary: "ultra",
+  ultra: "ultra"
 };
 
 // Прибавка к каждому показателю (МЕЛ / ТКС / ИНС) при переходе на следующую редкость
@@ -105,7 +113,8 @@ const STEP_BOOST_INTO = {
   epic: 5,
   mythic: 5,
   legendary: 6,
-  ultra_legendary: 10 // > 100 stats!
+  ultra_legendary: 10, // > 100 stats
+  ultra: 16            // 115-125 ULTRA stats!
 };
 
 // ============================================================
@@ -189,8 +198,22 @@ const PACKS = [
     price: 100,
     currency: "ud",
     count: 3,
-    oddsLabel: "50% Mythic • 35% Legendary • 15% Ultra Legendary!",
-    weights: { mythic: 50, legendary: 35, ultra_legendary: 15 }
+    oddsLabel: "48% Mythic • 35% Legendary • 15% Super Leg • 2% ULTRA!",
+    weights: { mythic: 48, legendary: 35, ultra_legendary: 15, ultra: 2 }
+  },
+  {
+    id: "ultra",
+    i18nKey: "packUltra",
+    name: "Ultra Pack",
+    shortName: "ULTRA",
+    starIcon: "🖤",
+    price: 200,
+    currency: "ud",
+    altPrice: 20000,
+    altCurrency: "uc",
+    count: 10,
+    oddsLabel: "10 CARDS: 42% Epic • 35% Mythic • 15% Legendary • 6% Super Leg • 2% ULTRA!",
+    weights: { epic: 42, mythic: 35, legendary: 15, ultra_legendary: 6, ultra: 2 }
   },
   {
     id: "new_year",
@@ -201,9 +224,17 @@ const PACKS = [
     price: 900,
     count: 3,
     eventOnly: "ny_2027",
-    oddsLabel: "ВСЕ РЕДКОСТИ: 32% Common • 26% Rare • 18% S.Rare • 12% Epic • 7% Mythic • 4% Leg • 1% Ultra!",
+    oddsLabel: "32% Common • 26% Rare • 18% S.Rare • 12% Epic • 7% Mythic • 4% Leg • 1% Super Leg!",
     weights: { common: 32, rare: 26, super_rare: 18, epic: 12, mythic: 7, legendary: 4, ultra_legendary: 1 }
   }
+];
+
+// Акционные наборы UD за UC (v3.5)
+const UD_BUNDLES = [
+  { id: "ud_5",   ud: 5,   ucCost: 450,  normalUc: 500,   discountPct: 10, tagKey: null },
+  { id: "ud_10",  ud: 10,  ucCost: 900,  normalUc: 1000,  discountPct: 10, tagKey: null },
+  { id: "ud_45",  ud: 45,  ucCost: 4000, normalUc: 4500,  discountPct: 11, tagKey: "udBundlePopular", featured: true },
+  { id: "ud_100", ud: 100, ucCost: 9500, normalUc: 10000, discountPct: 5,  tagKey: "udBundleBest",    featured: true }
 ];
 
 // 7-дневная линейка разных ежедневных подарков по МСК (сброс в 00:00 МСК)
@@ -221,25 +252,35 @@ const DAILY_GIFTS = [
 // QUESTS SYSTEM (DAILY BY MSK + PERMANENT MILESTONES)
 // ============================================================
 const DAILY_QUESTS = [
-  { id: "d_free5",       title: "Первые паки",          desc: "Забери 5 бесплатных паков сегодня",                      key: "freeDrops",     target: 5,  reward: 90 },
-  { id: "d_free25",      title: "Мастер паков",         desc: "Забери 25 бесплатных паков сегодня",                     key: "freeDrops",     target: 25, reward: 220 },
-  { id: "d_paid1",       title: "Премиум-пак",          desc: "Купи 1 платный пак в магазине сегодня",                  key: "paidDrops",     target: 1,  reward: 180 },
-  { id: "d_drop1",       title: "Выход на сцену",       desc: "Сыграй 1 матч в 12 Points Drop (3 раунда)",              key: "dropPlayed",    target: 1,  reward: 150 },
-  { id: "d_drop_win2",   title: "Триумфатор сцены",     desc: "Одержи 2 победы в 12 Points Drop",                       key: "dropWon",       target: 2,  reward: 300 },
-  { id: "d_drop_hits30", title: "Чувство ритма",        desc: "Попади 30 раз по нотам в 12 Points Drop",                key: "dropHits",      target: 30, reward: 170 },
-  { id: "d_rocket_win2", title: "Космический профит",   desc: "Забери выигрыш в Ракетке 2 раза (с плюсом)",             key: "rocketWon",     target: 2,  reward: 200 },
-  { id: "d_evo1",        title: "Эволюция редкости",    desc: "Повысь редкость любой карты за 5 повторок",              key: "upgradesToday", target: 1,  reward: 350 }
+  { id: "d_free5",       titleKey: "q_d_free5_t",       descKey: "q_d_free5_d",       key: "freeDrops",     target: 5,  reward: 90 },
+  { id: "d_free25",      titleKey: "q_d_free25_t",      descKey: "q_d_free25_d",      key: "freeDrops",     target: 25, reward: 220 },
+  { id: "d_paid1",       titleKey: "q_d_paid1_t",       descKey: "q_d_paid1_d",       key: "paidDrops",     target: 1,  reward: 180 },
+  { id: "d_drop1",       titleKey: "q_d_drop1_t",       descKey: "q_d_drop1_d",       key: "dropPlayed",    target: 1,  reward: 150 },
+  { id: "d_drop_win2",   titleKey: "q_d_drop_win2_t",   descKey: "q_d_drop_win2_d",   key: "dropWon",       target: 2,  reward: 300 },
+  { id: "d_drop_hits30", titleKey: "q_d_drop_hits30_t", descKey: "q_d_drop_hits30_d", key: "dropHits",      target: 30, reward: 170 },
+  { id: "d_blind1",      titleKey: "q_d_blind1_t",      descKey: "q_d_blind1_d",      key: "blindPlayed",   target: 1,  reward: 160 },
+  { id: "d_blind_win1",  titleKey: "q_d_blind_win1_t",  descKey: "q_d_blind_win1_d",  key: "blindWon",      target: 1,  reward: 260 },
+  { id: "d_draft1",      titleKey: "q_d_draft1_t",      descKey: "q_d_draft1_d",      key: "draftPlayed",   target: 1,  reward: 160 },
+  { id: "d_draft_win1",  titleKey: "q_d_draft_win1_t",  descKey: "q_d_draft_win1_d",  key: "draftWon",      target: 1,  reward: 280 },
+  { id: "d_rocket_win2", titleKey: "q_d_rocket_win2_t", descKey: "q_d_rocket_win2_d", key: "rocketWon",     target: 2,  reward: 200 },
+  { id: "d_evo1",        titleKey: "q_d_evo1_t",        descKey: "q_d_evo1_d",        key: "upgradesToday", target: 1,  reward: 350 }
 ];
 
 const MILESTONE_QUESTS = [
-  { id: "m_col25",   title: "Коллекционер I",       desc: "Собери 25 уникальных карточек",                    getVal: () => new Set(state.collection).size, target: 25,  reward: 300 },
-  { id: "m_col75",   title: "Коллекционер II",      desc: "Собери 75 уникальных карточек",                    getVal: () => new Set(state.collection).size, target: 75,  reward: 800 },
-  { id: "m_col150",  title: "Коллекционер III",     desc: "Собери 150 уникальных карточек",                   getVal: () => new Set(state.collection).size, target: 150, reward: 1800 },
-  { id: "m_squad5",  title: "Полная пятёрка",       desc: "Собери полный состав из 5 карточек",               getVal: () => state.squad.filter(Boolean).length, target: 5, reward: 200 },
-  { id: "m_evo1",    title: "Первая прокачка",      desc: "Улучши любую карточку через 5 повторок",           getVal: () => Object.values(state.cardUpgrades || {}).reduce((a, b) => a + b, 0), target: 1, reward: 250 },
-  { id: "m_ultra1",  title: "Сверхлегенда (>100)",  desc: "Прокачай Легендарную карту в Сверхлегендарную",    getVal: () => countUltraLegendaries(), target: 1, reward: 2500 },
-  { id: "m_wins10",  title: "Ветеран сцены",        desc: "Одержи 10 побед в 12 Points Drop",                 getVal: () => state.wins || 0, target: 10, reward: 1000 },
-  { id: "m_wins50",  title: "Легенда сцены",        desc: "Одержи 50 побед в 12 Points Drop",                 getVal: () => state.wins || 0, target: 50, reward: 3000 }
+  { id: "m_col25",       titleKey: "q_m_col25_t",       descKey: "q_m_col25_d",       getVal: () => new Set(state.collection).size, target: 25,  reward: 300 },
+  { id: "m_col75",       titleKey: "q_m_col75_t",       descKey: "q_m_col75_d",       getVal: () => new Set(state.collection).size, target: 75,  reward: 800 },
+  { id: "m_col150",      titleKey: "q_m_col150_t",      descKey: "q_m_col150_d",      getVal: () => new Set(state.collection).size, target: 150, reward: 1800 },
+  { id: "m_col250",      titleKey: "q_m_col250_t",      descKey: "q_m_col250_d",      getVal: () => new Set(state.collection).size, target: 250, reward: 4000 },
+  { id: "m_squad5",      titleKey: "q_m_squad5_t",      descKey: "q_m_squad5_d",      getVal: () => state.squad.filter(Boolean).length, target: 5, reward: 200 },
+  { id: "m_evo1",        titleKey: "q_m_evo1_t",        descKey: "q_m_evo1_d",        getVal: () => Object.values(state.cardUpgrades || {}).reduce((a, b) => a + b, 0), target: 1, reward: 250 },
+  { id: "m_evo10",       titleKey: "q_m_evo10_t",       descKey: "q_m_evo10_d",       getVal: () => Object.values(state.cardUpgrades || {}).reduce((a, b) => a + b, 0), target: 10, reward: 1500 },
+  { id: "m_superleg1",   titleKey: "q_m_superleg1_t",   descKey: "q_m_superleg1_d",   getVal: () => countUltraLegendaries(), target: 1, reward: 2500 },
+  { id: "m_ultra1",      titleKey: "q_m_ultra1_t",      descKey: "q_m_ultra1_d",      getVal: () => countUltraCards(), target: 1, reward: 5000 },
+  { id: "m_blind_wins5", titleKey: "q_m_blind_wins5_t", descKey: "q_m_blind_wins5_d", getVal: () => state.quests?.blindWinsTotal || 0, target: 5, reward: 750 },
+  { id: "m_draft_wins5", titleKey: "q_m_draft_wins5_t", descKey: "q_m_draft_wins5_d", getVal: () => state.quests?.draftWinsTotal || 0, target: 5, reward: 900 },
+  { id: "m_wins10",      titleKey: "q_m_wins10_t",      descKey: "q_m_wins10_d",      getVal: () => state.wins || 0, target: 10, reward: 1000 },
+  { id: "m_wins50",      titleKey: "q_m_wins50_t",      descKey: "q_m_wins50_d",      getVal: () => state.wins || 0, target: 50, reward: 3000 },
+  { id: "m_wins100",     titleKey: "q_m_wins100_t",     descKey: "q_m_wins100_d",     getVal: () => state.wins || 0, target: 100, reward: 6000 }
 ];
 
 const DIFFICULTIES = {
@@ -403,6 +444,7 @@ function ensureMskDailyFreshness() {
     state.quests.dailyDateMsk = dateKey;
     state.quests.dailyProgress = {};
     state.quests.dailyClaimed = [];
+    state.quests.dailyAllBonusClaimed = false;
   }
   if (!Array.isArray(state.quests.dailyClaimed)) state.quests.dailyClaimed = [];
   if (!Array.isArray(state.quests.milestoneClaimed)) state.quests.milestoneClaimed = [];
@@ -462,7 +504,9 @@ function updateQuestsNotificationDot() {
   const hasMilestone = MILESTONE_QUESTS.some(q =>
     !state.quests.milestoneClaimed.includes(q.id) && q.getVal() >= q.target
   );
-  dot.classList.toggle("visible", hasDaily || hasMilestone);
+  const allDailyDone = DAILY_QUESTS.every(q => (state.quests.dailyProgress[q.key] || 0) >= q.target);
+  const hasDailyAllBonus = allDailyDone && !state.quests.dailyAllBonusClaimed;
+  dot.classList.toggle("visible", hasDaily || hasMilestone || hasDailyAllBonus);
   syncDrawerNotifDot();
 }
 
@@ -498,8 +542,13 @@ function getEffectiveCard(baseCard, { usePlayerUpgrade = true } = {}) {
   for (let s = 1; s <= steps; s++) {
     const stepRarity = RARITY_ORDER[baseIdx + s];
     const boost = STEP_BOOST_INTO[stepRarity] || 5;
-    if (stepRarity === "ultra_legendary") {
-      // Сверхлегендарная может пробивать 100!
+    if (stepRarity === "ultra") {
+      // УЛЬТРА: строго показатели 115–125!
+      mel = Math.max(115, Math.min(125, mel + boost));
+      lyr = Math.max(115, Math.min(125, lyr + boost));
+      ins = Math.max(115, Math.min(125, ins + boost));
+    } else if (stepRarity === "ultra_legendary") {
+      // Сверхлегендарная пробивает 100!
       mel += boost;
       lyr += boost;
       ins += boost;
@@ -533,7 +582,18 @@ function countUltraLegendaries() {
     const base = CARD_MAP.get(id);
     if (!base) continue;
     const eff = getEffectiveCard(base);
-    if (eff.rarity === "ultra_legendary") n++;
+    if (eff.rarity === "ultra_legendary" || eff.rarity === "ultra") n++;
+  }
+  return n;
+}
+
+function countUltraCards() {
+  let n = 0;
+  for (const id of Object.keys(state.cardUpgrades || {})) {
+    const base = CARD_MAP.get(id);
+    if (!base) continue;
+    const eff = getEffectiveCard(base);
+    if (eff.rarity === "ultra") n++;
   }
   return n;
 }
@@ -574,14 +634,16 @@ function upgradeCardRarity(cardId, { silent = false } = {}) {
   if (!silent) {
     renderCollection();
     renderSquad();
-    if (upgraded.rarity === "ultra_legendary" || upgraded.rarity === "legendary") {
+    if (upgraded.rarity === "ultra") {
+      triggerUltraWalkout(upgraded, { subtitlePrefix: t("ultraWalkoutEvo") });
+    } else if (upgraded.rarity === "ultra_legendary" || upgraded.rarity === "legendary") {
       triggerWalkout(upgraded, {
-        title: upgraded.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ КАРТА! 🌈" : "🌟 ЭВОЛЮЦИЯ В ЛЕГЕНДАРНУЮ! 🌟",
+        title: upgraded.rarity === "ultra_legendary" ? t("walkoutEvoUltra") : t("walkoutEvoLeg"),
         ultra: upgraded.rarity === "ultra_legendary"
       });
     } else {
       playWin();
-      toast(`⬆️ ${upgraded.artist} повышен до «${RARITY_META[upgraded.rarity].label}» (${upgraded.ovr} OVR)!`);
+      toast(`⬆️ ${upgraded.artist} → ${getRarityLabel(upgraded.rarity)} (${upgraded.ovr} OVR)!`);
     }
   }
   return true;
@@ -591,7 +653,8 @@ function upgradeAllAvailableCards() {
   if (!requireAuthenticated()) return;
   const counts = getCollectionCounts();
   let upgradedCount = 0;
-  let latestUltra = null;
+  let latestUltraTier = null;
+  let latestSuperLeg = null;
 
   for (const card of ALL_CARDS) {
     let safety = 0;
@@ -602,7 +665,8 @@ function upgradeAllAvailableCards() {
         if (upgradeCardRarity(card.id, { silent: true })) {
           upgradedCount++;
           const after = getEffectiveCard(card);
-          if (after.rarity === "ultra_legendary") latestUltra = after;
+          if (after.rarity === "ultra") latestUltraTier = after;
+          else if (after.rarity === "ultra_legendary") latestSuperLeg = after;
         }
       } else {
         break;
@@ -613,8 +677,10 @@ function upgradeAllAvailableCards() {
   if (!upgradedCount) return toast("Нет карточек с 5+ повторками для прокачки.");
   renderCollection();
   renderSquad();
-  if (latestUltra) {
-    triggerWalkout(latestUltra, { title: "🌈 СВЕРХЛЕГЕНДАРНАЯ КАРТА! 🌈", ultra: true });
+  if (latestUltraTier) {
+    triggerUltraWalkout(latestUltraTier, { subtitlePrefix: t("ultraWalkoutEvo") });
+  } else if (latestSuperLeg) {
+    triggerWalkout(latestSuperLeg, { title: t("walkoutEvoUltra"), ultra: true });
   } else {
     playWin();
   }
@@ -944,6 +1010,8 @@ window.__ubFlagFallback = function(img, code) {
 };
 
 function getRarityLabel(r) {
+  if (r === "ultra") return t("rarityUltraLabel");
+  if (r === "ultra_legendary") return t("raritySuperLegLabel");
   return RARITY_META[r]?.label || r;
 }
 
@@ -1005,10 +1073,12 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
   const canUpgrade = count > 0 && !card.isMaxed && dupes >= DUPES_PER_UPGRADE;
 
   let badgeHtml = "";
-  if (card.rarity === "ultra_legendary") {
-    badgeHtml = `<span class="dup-badge is-max">🌈 ULTRA</span>`;
+  if (card.rarity === "ultra") {
+    badgeHtml = `<span class="dup-badge is-ultra-tier">◆ ULTRA${dupes > 0 ? ` +${dupes}` : ""}</span>`;
   } else if (canUpgrade) {
     badgeHtml = `<span class="dup-badge can-upgrade">⬆️ ${dupes}/5</span>`;
+  } else if (card.rarity === "ultra_legendary") {
+    badgeHtml = `<span class="dup-badge is-max">${card.isMaxed ? `🌈 MAX${dupes > 0 ? ` +${dupes}` : ""}` : `🌈 ${dupes}/5`}</span>`;
   } else if (card.isMaxed && count > 0) {
     badgeHtml = `<span class="dup-badge">MAX${dupes > 0 ? ` +${dupes}` : ""}</span>`;
   } else if (dupes > 0) {
@@ -1019,14 +1089,16 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
   const showEvoBar = count > 0 && !hideStats;
 
   div.innerHTML = `
-    ${badgeHtml}
     <div class="card-top">
       <div class="card-rating-col">
-        <div class="card-ovr">${hideStats ? "??" : card.ovr}</div>
-        <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${card.country}" loading="lazy" decoding="async" />
+        <div class="card-rating-left">
+          <div class="card-ovr">${hideStats ? "??" : card.ovr}</div>
+          <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${card.country}" loading="lazy" decoding="async" />
+        </div>
         <span class="card-season-tag ${card.isNationalFinal ? "is-nf" : ""}">${card.isNationalFinal ? `NF • S${card.season}` : `S${card.season}`}</span>
       </div>
       <div class="card-thumb-wrap">
+        ${badgeHtml}
         <img class="card-thumb" src="${imgSrc}" alt="${card.song}" loading="lazy" decoding="async" />
         <span class="card-play-badge">PLAY</span>
       </div>
@@ -1105,7 +1177,7 @@ function updateHeroStats() {
   const uniqueIds = [...new Set(state.collection)];
   const legOwned = uniqueIds
     .map(id => getEffectiveCard(CARD_MAP.get(id)))
-    .filter(c => c && (c.rarity === "legendary" || c.rarity === "ultra_legendary")).length;
+    .filter(c => c && (c.rarity === "legendary" || c.rarity === "ultra_legendary" || c.rarity === "ultra")).length;
   document.getElementById("hero-owned").textContent = `${uniqueIds.length}/${ALL_CARDS.length}`;
   document.getElementById("hero-golds").textContent = legOwned;
   document.getElementById("hero-free-left").textContent = `${getFreeDropsRemaining()}/${FREE_DROP_DAILY_LIMIT}`;
@@ -1114,30 +1186,34 @@ function updateHeroStats() {
 
 
 // ---------------- MY PACKS (INVENTORY) & SHOP BUYING (v22) ----------------
-function buyPackToInventory(pack) {
+function buyPackToInventory(pack, { currencyOverride = null } = {}) {
   if (!requireAuthenticated()) return;
   ensureMskDailyFreshness();
   if (pack.isFree) {
     if (getFreeDropsRemaining() <= 0) {
-      toast("Лимит 50 бесплатных паков на сегодня исчерпан! Сброс в 00:00 МСК.");
+      toast(t("freeLimitToast"));
       renderPacks();
       return;
     }
     state.freeDropsUsed = (state.freeDropsUsed || 0) + 1;
     addDailyQuestProgress("freeDrops", 1);
   } else {
-    if (pack.currency === "ud") {
-      if ((state.ud || 0) < pack.price) {
-        toast(`Нужно ${pack.price} UD! Обменяйте UC на UD в шторке меню.`);
+    const useAlt = currencyOverride && pack.altCurrency && currencyOverride === pack.altCurrency;
+    const payCur = useAlt ? pack.altCurrency : (pack.currency || "uc");
+    const payPrice = useAlt ? pack.altPrice : pack.price;
+
+    if (payCur === "ud") {
+      if ((state.ud || 0) < payPrice) {
+        toast(t("notEnoughCoins")(`${payPrice} UD`));
         return;
       }
-      state.ud = Number(((state.ud || 0) - pack.price).toFixed(2));
+      state.ud = Number(((state.ud || 0) - payPrice).toFixed(2));
     } else {
-      if (state.coins < pack.price) {
-        toast(`Недостаточно ${APP_CONFIG.CURRENCY_NAME}!`);
+      if (state.coins < payPrice) {
+        toast(t("notEnoughCoins")(`${payPrice} ${APP_CONFIG.CURRENCY_SYMBOL}`));
         return;
       }
-      state.coins -= pack.price;
+      state.coins -= payPrice;
     }
     addDailyQuestProgress("paidDrops", 1);
   }
@@ -1204,7 +1280,7 @@ function renderMyPacks() {
     const box = document.createElement("div");
     box.className = `pack-box pack-${pack.id}`;
     box.style.cursor = "pointer";
-    const btnClass = pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : "btn-primary";
+    const btnClass = pack.id === "ultra" ? "btn-obsidian" : pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : "btn-primary";
     box.innerHTML = `
       <div class="pack-foil">
         <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
@@ -1395,6 +1471,58 @@ function renderDropSquadPicker() {
 }
 
 // ---------------- UNITED PACKS STORE ----------------
+function buyUdBundle(bundle) {
+  if (!requireAuthenticated()) return;
+  if (!bundle) return;
+  if (state.coins < bundle.ucCost) {
+    toast(t("notEnoughCoins")(`${bundle.ucCost} ${APP_CONFIG.CURRENCY_SYMBOL}`));
+    return;
+  }
+  state.coins -= bundle.ucCost;
+  state.ud = Number(((state.ud || 0) + bundle.ud).toFixed(2));
+  saveState();
+  playCoin();
+  renderUdBundles();
+  toast(t("udBundleBoughtToast")(bundle.ud, bundle.ucCost));
+}
+
+function renderUdBundles() {
+  const grid = document.getElementById("ud-bundles-grid");
+  if (!grid) return;
+  const frag = document.createDocumentFragment();
+
+  UD_BUNDLES.forEach(bundle => {
+    const card = document.createElement("article");
+    card.className = `ud-bundle-card ${bundle.featured ? "is-featured" : ""}`;
+    const saved = bundle.normalUc - bundle.ucCost;
+    const tagHtml = bundle.tagKey ? `<span class="ud-tag-pill">${escapeHtml(t(bundle.tagKey))}</span>` : "";
+
+    card.innerHTML = `
+      <div class="ud-bundle-badges">
+        <span class="ud-discount-pill">-${bundle.discountPct}%</span>
+        ${tagHtml}
+      </div>
+      <div class="ud-bundle-visual">
+        <img src="./assets/bill-ud.svg" alt="UD" class="ud-bundle-bill" />
+        <span class="ud-bundle-amount">+${bundle.ud} UD</span>
+      </div>
+      <div class="ud-bundle-price-row">
+        <span class="ud-bundle-old-price">${bundle.normalUc.toLocaleString()} UC</span>
+        <span class="ud-bundle-new-price">${bundle.ucCost.toLocaleString()} UC</span>
+      </div>
+      <div class="ud-bundle-save">${escapeHtml(t("udBundleSave")(saved.toLocaleString()))}</div>
+      <button class="btn ${bundle.featured ? "btn-gold" : "btn-success"} pack-buy-btn" type="button">
+        ${escapeHtml(t("buyFor")(bundle.ucCost.toLocaleString(), APP_CONFIG.CURRENCY_SYMBOL))}
+      </button>
+    `;
+    card.querySelector("button").addEventListener("click", () => buyUdBundle(bundle));
+    frag.appendChild(card);
+  });
+
+  grid.innerHTML = "";
+  grid.appendChild(frag);
+}
+
 function renderPacks() {
   const grid = document.getElementById("packs-grid");
   const frag = document.createDocumentFragment();
@@ -1404,11 +1532,21 @@ function renderPacks() {
     if (pack.eventOnly === "ny_2027" && !isNewYearEventActive()) return;
     const box = document.createElement("div");
     box.className = `pack-box pack-${pack.id}`;
-    const btnClass = pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : pack.isFree ? "btn-success" : "btn-primary";
+    const btnClass = pack.id === "ultra" ? "btn-obsidian" : pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : pack.isFree ? "btn-success" : "btn-primary";
     const priceSym = pack.currency === "ud" ? "UD" : APP_CONFIG.CURRENCY_SYMBOL;
-    const btnLabel = pack.isFree
-      ? (freeLeft > 0 ? `Открыть БЕСПЛАТНО (${freeLeft}/${FREE_DROP_DAILY_LIMIT})` : "Лимит 50/50 на сегодня (до 00:00 МСК)")
-      : `Открыть за ${pack.price} ${APP_CONFIG.CURRENCY_SYMBOL}`;
+
+    const actionsHtml = pack.altPrice
+      ? `
+        <div class="pack-dual-buy">
+          <button class="btn ${btnClass}" type="button" data-buy-cur="${pack.currency}">${pack.price} UD</button>
+          <button class="btn btn-gold" type="button" data-buy-cur="${pack.altCurrency}">${pack.altPrice.toLocaleString()} UC</button>
+        </div>
+      `
+      : `
+        <button class="btn ${btnClass} pack-buy-btn" type="button" ${pack.isFree && freeLeft <= 0 ? "disabled" : ""}>
+          ${pack.isFree ? (freeLeft > 0 ? t("claimToMyPacks")(freeLeft, FREE_DROP_DAILY_LIMIT) : t("dailyLimitReached")) : t("buyFor")(pack.price, priceSym)}
+        </button>
+      `;
 
     box.innerHTML = `
       <div class="pack-foil">
@@ -1416,19 +1554,25 @@ function renderPacks() {
         <div class="pack-foil-tier">${t(pack.i18nKey)}</div>
         <div class="pack-foil-bar">${t("cardsInside")(pack.count)}</div>
       </div>
-      <h3 class="pack-title">${pack.name}</h3>
-      ${pack.isFree ? `<span class="free-limit-pill">MSK Free: ${freeLeft} / ${FREE_DROP_DAILY_LIMIT}</span>` : `<span class="pack-meta-pill">${pack.count} sealed cards</span>`}
+      <h3 class="pack-title">${t(pack.i18nKey) || pack.name}</h3>
+      ${pack.isFree ? `<span class="free-limit-pill">${t("mskFreeBadge")(freeLeft, FREE_DROP_DAILY_LIMIT)}</span>` : `<span class="pack-meta-pill">${t("sealedCards")(pack.count)}</span>`}
       <div class="pack-odds">${pack.oddsLabel}</div>
-      <button class="btn ${btnClass} pack-buy-btn" ${pack.isFree && freeLeft <= 0 ? "disabled" : ""}>
-        ${pack.isFree ? (freeLeft > 0 ? t("claimToMyPacks")(freeLeft, FREE_DROP_DAILY_LIMIT) : t("dailyLimitReached")) : t("buyFor")(pack.price, priceSym)}
-      </button>
+      ${actionsHtml}
     `;
-    box.querySelector("button").addEventListener("click", () => buyPackToInventory(pack));
+
+    if (pack.altPrice) {
+      box.querySelectorAll("[data-buy-cur]").forEach(b => {
+        b.addEventListener("click", () => buyPackToInventory(pack, { currencyOverride: b.dataset.buyCur }));
+      });
+    } else {
+      box.querySelector("button").addEventListener("click", () => buyPackToInventory(pack));
+    }
     frag.appendChild(box);
   });
 
   grid.innerHTML = "";
   grid.appendChild(frag);
+  renderUdBundles();
 }
 
 function rollRarity(weights) {
@@ -1475,19 +1619,25 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
   const pulled = [];
   for (let i = 0; i < pack.count; i++) {
     const targetRarity = rollRarity(pack.weights);
-    let pool = targetRarity === "ultra_legendary"
+    let pool = (targetRarity === "ultra_legendary" || targetRarity === "ultra")
       ? ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary")
       : ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRarity);
     if (!pool.length) pool = ALL_CARDS;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     const prevCount = state.collection.filter(id => id === picked.id).length;
     state.collection.push(picked.id);
-    if (targetRarity === "ultra_legendary") {
+    if (targetRarity === "ultra") {
       if (!state.cardUpgrades) state.cardUpgrades = {};
       const baseEff = getEffectiveCard(picked, { usePlayerUpgrade: false });
       state.cardUpgrades[picked.id] = baseEff.maxSteps;
+    } else if (targetRarity === "ultra_legendary") {
+      if (!state.cardUpgrades) state.cardUpgrades = {};
+      const baseEff = getEffectiveCard(picked, { usePlayerUpgrade: false });
+      const curStep = state.cardUpgrades[picked.id] || 0;
+      const ulStep = Math.max(0, RARITY_ORDER.indexOf("ultra_legendary") - RARITY_ORDER.indexOf(baseEff.baseRarity));
+      state.cardUpgrades[picked.id] = Math.max(curStep, Math.min(baseEff.maxSteps, ulStep));
     }
-    pulled.push({ card: picked, isDuplicate: prevCount > 0, newCount: prevCount + 1 });
+    pulled.push({ card: picked, pulledRarity: targetRarity, isDuplicate: prevCount > 0, newCount: prevCount + 1 });
   }
 
   if (pack.id === "new_year") {
@@ -1579,6 +1729,7 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
     ? t("packStageSingle")
     : t("packStageMulti");
   row.innerHTML = "";
+  row.classList.toggle("is-large-pack", pulledItems.length > 5);
   doneBtn.disabled = true;
   revealAllBtn.style.display = pulledItems.length > 1 ? "inline-block" : "none";
   againBtn.style.display = "none";
@@ -1620,7 +1771,7 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
     inner.className = "flip-card-inner";
 
     const back = document.createElement("div");
-    back.className = `flip-face flip-back hint-${card.rarity}`;
+    back.className = `flip-face flip-back hint-${effCard.rarity}`;
     back.innerHTML = `
       <img src="./assets/logo.png" alt="the united" class="flip-back-logo" />
       <div class="flip-back-tap">Нажмите, чтобы открыть</div>
@@ -1650,11 +1801,15 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
       if (frontCardEl) {
         setTimeout(() => animateCardNumbers(frontCardEl, effCard, { duration: 720 }), 170);
       }
-      if ((card.rarity === "legendary" || effCard.rarity === "ultra_legendary") && !skipWalkout) {
-        setTimeout(() => triggerWalkout(effCard, {
-          title: effCard.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ! 🌈" : "🌟 ЛЕГЕНДАРНЫЙ ПАК! 🌟",
-          ultra: effCard.rarity === "ultra_legendary"
-        }), 300);
+      if (!skipWalkout) {
+        if (effCard.rarity === "ultra") {
+          setTimeout(() => triggerUltraWalkout(effCard), 260);
+        } else if (card.rarity === "legendary" || effCard.rarity === "ultra_legendary") {
+          setTimeout(() => triggerWalkout(effCard, {
+            title: effCard.rarity === "ultra_legendary" ? t("walkoutUltra") : t("walkoutLegendary"),
+            ultra: effCard.rarity === "ultra_legendary"
+          }), 300);
+        }
       }
       checkAllFlipped();
     };
@@ -1666,18 +1821,27 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
   });
 
   revealAllBtn.onclick = () => {
-    let legToShow = null;
+    let bestToShow = null;
+    const rankOf = (r) => r === "ultra" ? 3 : r === "ultra_legendary" ? 2 : r === "legendary" ? 1 : 0;
+    const stagger = wraps.length > 5 ? 95 : 140;
     wraps.forEach(({ wrap, card, effCard }, i) => {
       if (!wrap.classList.contains("flipped")) {
-        if ((card.rarity === "legendary" || effCard.rarity === "ultra_legendary") && !legToShow) legToShow = effCard;
-        setTimeout(() => wrap.__flip({ skipWalkout: true }), i * 140);
+        const r = Math.max(rankOf(effCard.rarity), rankOf(card.rarity));
+        if (r > 0 && (!bestToShow || r > rankOf(bestToShow.rarity))) bestToShow = effCard;
+        setTimeout(() => wrap.__flip({ skipWalkout: true }), i * stagger);
       }
     });
-    if (legToShow) {
-      setTimeout(() => triggerWalkout(legToShow, {
-        title: legToShow.rarity === "ultra_legendary" ? "🌈 СВЕРХЛЕГЕНДАРНАЯ! 🌈" : "🌟 ЛЕГЕНДАРНЫЙ ПАК! 🌟",
-        ultra: legToShow.rarity === "ultra_legendary"
-      }), wraps.length * 140 + 200);
+    if (bestToShow) {
+      setTimeout(() => {
+        if (bestToShow.rarity === "ultra") {
+          triggerUltraWalkout(bestToShow);
+        } else {
+          triggerWalkout(bestToShow, {
+            title: bestToShow.rarity === "ultra_legendary" ? t("walkoutUltra") : t("walkoutLegendary"),
+            ultra: bestToShow.rarity === "ultra_legendary"
+          });
+        }
+      }, wraps.length * stagger + 220);
     }
   };
 
@@ -1712,6 +1876,114 @@ function triggerWalkout(card, { title = "🌟 ЛЕГЕНДАРНАЯ КАРТА 
   };
 }
 
+let ultraWalkoutTimers = [];
+function clearUltraWalkoutTimers() {
+  ultraWalkoutTimers.forEach(id => clearTimeout(id));
+  ultraWalkoutTimers = [];
+}
+
+function triggerUltraWalkout(card, { subtitlePrefix = "" } = {}, onDone = null) {
+  const overlay = document.getElementById("ultra-walkout-overlay");
+  if (!overlay || !card) {
+    return triggerWalkout(card, { title: "ULTRA", ultra: true }, onDone);
+  }
+  clearUltraWalkoutTimers();
+  playUltraWalkout();
+
+  const flashEl = document.getElementById("ultra-wk-flash");
+  const seasonEl = document.getElementById("ultra-wk-season");
+  const flagEl = document.getElementById("ultra-wk-flag");
+  const countryEl = document.getElementById("ultra-wk-country");
+  const ovrEl = document.getElementById("ultra-wk-ovr");
+  const melEl = document.getElementById("ultra-wk-mel");
+  const lyrEl = document.getElementById("ultra-wk-lyr");
+  const insEl = document.getElementById("ultra-wk-ins");
+  const fullSlot = document.getElementById("ultra-wk-full-slot");
+  const subEl = document.getElementById("ultra-wk-sub");
+  const skipBtn = document.getElementById("ultra-wk-skip");
+  const contBtn = document.getElementById("ultra-wk-continue");
+
+  // Reset state
+  overlay.classList.remove("phase-1", "phase-2", "phase-3", "phase-4", "phase-5");
+  if (flashEl) flashEl.classList.remove("burst");
+  if (seasonEl) seasonEl.textContent = card.isNationalFinal ? `NF • S${card.season}` : `S${card.season}`;
+  if (flagEl) {
+    flagEl.src = getFlagUrl(card.code);
+    flagEl.alt = card.country || "";
+    flagEl.onerror = () => window.__ubFlagFallback(flagEl, card.code);
+  }
+  if (countryEl) countryEl.textContent = card.country || "";
+  if (ovrEl) ovrEl.textContent = "0";
+  if (melEl) melEl.textContent = "0";
+  if (lyrEl) lyrEl.textContent = "0";
+  if (insEl) insEl.textContent = "0";
+  if (fullSlot) fullSlot.innerHTML = "";
+
+  const prefixTxt = subtitlePrefix ? `${subtitlePrefix} • ` : "";
+  if (subEl) {
+    subEl.textContent = `${prefixTxt}${card.country} • TUSC #${card.season} • ${card.artist} — ${card.song} (${card.ovr} OVR)`;
+  }
+
+  const showFinalCard = () => {
+    clearUltraWalkoutTimers();
+    overlay.classList.remove("phase-1", "phase-2", "phase-3", "phase-4");
+    overlay.classList.add("phase-5");
+    if (flashEl) {
+      flashEl.classList.remove("burst");
+      void flashEl.offsetWidth;
+      flashEl.classList.add("burst");
+    }
+    if (fullSlot) {
+      fullSlot.innerHTML = "";
+      const fullCardEl = createCardElement(card, { applyUpgrade: false, onClick: () => {} });
+      fullSlot.appendChild(fullCardEl);
+      animateCardNumbers(fullCardEl, card, { duration: 780 });
+    }
+  };
+
+  overlay.classList.add("active");
+  // Phase 1: Giant ULTRA title
+  requestAnimationFrame(() => overlay.classList.add("phase-1"));
+
+  // Phase 2: Black & dark-gray Card Base appears
+  ultraWalkoutTimers.push(setTimeout(() => {
+    overlay.classList.remove("phase-1");
+    overlay.classList.add("phase-2");
+    playFlip();
+  }, 1050));
+
+  // Phase 3: Flag & Country Name reveal
+  ultraWalkoutTimers.push(setTimeout(() => {
+    overlay.classList.remove("phase-2");
+    overlay.classList.add("phase-3");
+    playFlip();
+  }, 2050));
+
+  // Phase 4: Category numbers roll up (115-125)
+  ultraWalkoutTimers.push(setTimeout(() => {
+    overlay.classList.remove("phase-3");
+    overlay.classList.add("phase-4");
+    animateNumberEl(ovrEl, card.ovr, { duration: 900, delay: 40 });
+    animateNumberEl(melEl, card.mel, { duration: 800, delay: 140 });
+    animateNumberEl(lyrEl, card.lyr, { duration: 800, delay: 280 });
+    animateNumberEl(insEl, card.ins, { duration: 800, delay: 420 });
+  }, 3050));
+
+  // Phase 5: Flash + Full ULTRA card unlock
+  ultraWalkoutTimers.push(setTimeout(() => {
+    showFinalCard();
+  }, 4450));
+
+  if (skipBtn) skipBtn.onclick = () => showFinalCard();
+  if (contBtn) {
+    contBtn.onclick = () => {
+      clearUltraWalkoutTimers();
+      overlay.classList.remove("active", "phase-1", "phase-2", "phase-3", "phase-4", "phase-5");
+      if (onDone) onDone();
+    };
+  }
+}
+
 // ---------------- QUESTS RENDERING & CLAIMING ----------------
 function renderQuests() {
   ensureMskDailyFreshness();
@@ -1719,11 +1991,50 @@ function renderQuests() {
   const infoEl = document.getElementById("quests-msk-info");
   if (infoEl) infoEl.textContent = `🕒 ${t("mskNow")(timeStr)} • ${t("mskReset")}`;
 
+  // All Daily Quests Completion Bonus (+1 Epic Pack)
+  const dailyDoneCount = DAILY_QUESTS.filter(q => (state.quests.dailyProgress[q.key] || 0) >= q.target).length;
+  const dailyTotal = DAILY_QUESTS.length;
+  const bonusClaimed = Boolean(state.quests.dailyAllBonusClaimed);
+  const bonusReady = dailyDoneCount >= dailyTotal && !bonusClaimed;
+  const bonusBox = document.getElementById("daily-all-bonus-box");
+  const bonusSub = document.getElementById("daily-all-bonus-sub");
+  const bonusBar = document.getElementById("daily-all-bonus-bar");
+  const bonusBtn = document.getElementById("daily-all-bonus-btn");
+
+  if (bonusBox) {
+    bonusBox.classList.toggle("is-ready", bonusReady);
+    bonusBox.classList.toggle("is-claimed", bonusClaimed);
+  }
+  if (bonusSub) {
+    const fmt = t("dailyAllBonusProg");
+    bonusSub.textContent = typeof fmt === "function" ? fmt(dailyDoneCount, dailyTotal) : `${dailyDoneCount} / ${dailyTotal}`;
+  }
+  if (bonusBar) {
+    bonusBar.style.width = `${Math.round((dailyDoneCount / Math.max(1, dailyTotal)) * 100)}%`;
+  }
+  if (bonusBtn) {
+    bonusBtn.disabled = !bonusReady;
+    bonusBtn.textContent = bonusClaimed ? t("dailyAllBonusClaimed") : t("dailyAllBonusBtn");
+    bonusBtn.onclick = () => {
+      if (!requireAuthenticated() || !bonusReady) return;
+      state.quests.dailyAllBonusClaimed = true;
+      if (!Array.isArray(state.packInventory)) state.packInventory = [];
+      state.packInventory.push("epic");
+      saveState();
+      playWin();
+      renderQuests();
+      toast(t("dailyAllBonusToast"));
+    };
+  }
+
   const renderList = (gridId, list, isDaily) => {
     const grid = document.getElementById(gridId);
+    if (!grid) return;
     const frag = document.createDocumentFragment();
 
     list.forEach(q => {
+      const qTitle = q.titleKey ? t(q.titleKey) : q.title;
+      const qDesc = q.descKey ? t(q.descKey) : q.desc;
       const current = isDaily ? (state.quests.dailyProgress[q.key] || 0) : q.getVal();
       const clamped = Math.min(q.target, current);
       const claimed = isDaily
@@ -1737,19 +2048,19 @@ function renderQuests() {
       el.innerHTML = `
         <div class="quest-top">
           <div>
-            <div class="quest-title">${q.title}</div>
-            <div class="quest-desc">${q.desc}</div>
+            <div class="quest-title">${escapeHtml(qTitle)}</div>
+            <div class="quest-desc">${escapeHtml(qDesc)}</div>
           </div>
           <span class="quest-reward">+${q.reward} UC</span>
         </div>
         <div class="quest-bar-track"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
         <div class="quest-footer">
-          <span>Прогресс: <strong>${clamped} / ${q.target}</strong></span>
+          <span>${escapeHtml(t("questProgress"))}: <strong>${clamped} / ${q.target}</strong></span>
           ${claimed
-            ? `<span style="color:#86efac;font-weight:800">✓ Выполнено</span>`
+            ? `<span style="color:#86efac;font-weight:800">✓ ${escapeHtml(t("questClaimed"))}</span>`
             : ready
-              ? `<button class="btn btn-sm btn-success">Забрать +${q.reward} UC</button>`
-              : `<span>В процессе</span>`}
+              ? `<button class="btn btn-sm btn-success">${escapeHtml(t("questClaimBtn")(q.reward))}</button>`
+              : `<span>${escapeHtml(t("questInProgress"))}</span>`}
         </div>
       `;
 
@@ -1761,7 +2072,7 @@ function renderQuests() {
         saveState();
         playCoin();
         renderQuests();
-        toast(`📋 Задание «${q.title}» выполнено! Начислено +${q.reward} UC!`);
+        toast(t("questToast")(qTitle, q.reward));
       });
 
       frag.appendChild(el);
@@ -2428,17 +2739,18 @@ async function openCardDetailModal(baseCard) {
       evoBar.style.width = "100%";
       upBtn.style.display = "none";
     } else {
-      const nextMeta = RARITY_META[card.nextRarity];
+      const nextLabel = getRarityLabel(card.nextRarity);
       const boost = STEP_BOOST_INTO[card.nextRarity] || 5;
-      evoTitle.textContent = `Эволюция → ${nextMeta.icon} ${nextMeta.label} (+${boost} ко всем статам${card.nextRarity === "ultra_legendary" ? ", >100!" : ""})`;
-      evoDesc.textContent = `Повторки: ${dupes} / ${DUPES_PER_UPGRADE} (лимит этой карты: ${RARITY_META[card.maxRarity].icon} ${getRarityLabel(card.maxRarity)})`;
+      const extraTag = card.nextRarity === "ultra" ? " (115–125!)" : card.nextRarity === "ultra_legendary" ? " (>100!)" : "";
+      evoTitle.textContent = `${t("evolveTo")(nextLabel, boost)}${extraTag}`;
+      evoDesc.textContent = t("evolveDesc")(dupes, getRarityLabel(card.maxRarity));
       evoBar.style.width = `${Math.min(100, Math.round((dupes / DUPES_PER_UPGRADE) * 100))}%`;
       upBtn.style.display = "inline-block";
       upBtn.disabled = dupes < DUPES_PER_UPGRADE;
-      upBtn.className = `btn ${card.nextRarity === "ultra_legendary" ? "btn-ultra" : "btn-success"}`;
+      upBtn.className = `btn ${card.nextRarity === "ultra" ? "btn-obsidian" : card.nextRarity === "ultra_legendary" ? "btn-ultra" : "btn-success"}`;
       upBtn.textContent = dupes >= DUPES_PER_UPGRADE
-        ? `⬆️ Повысить до ${nextMeta.label} (-5 повторок)`
-        : `Нужно ещё ${DUPES_PER_UPGRADE - dupes} повт.`;
+        ? t("evolveBtn")(nextLabel)
+        : t("needMoreDupes")(DUPES_PER_UPGRADE - dupes);
       upBtn.onclick = () => {
         if (upgradeCardRarity(card.id)) {
           openCardDetailModal(baseCard);
@@ -2554,6 +2866,7 @@ function formatPackShortName(packId) {
     mythic: "Mythic",
     legendary: "Leg",
     elite: "Elite",
+    ultra: "🖤 ULTRA",
     new_year: "🎄 NY"
   };
   return map[packId] || packId;
@@ -2610,7 +2923,7 @@ function exportAdminEconomyCsv() {
   const headers = [
     "username", "coins_uc", "ud", "cards_count", "total_packs",
     "free_packs", "rare_packs", "super_rare_packs", "epic_packs",
-    "mythic_packs", "legendary_packs", "elite_packs", "new_year_packs",
+    "mythic_packs", "legendary_packs", "elite_packs", "ultra_packs", "new_year_packs",
     "pending_uc", "pending_packs", "wins", "losses", "last_ip"
   ];
   const pendingByUser = new Map();
@@ -2634,7 +2947,7 @@ function exportAdminEconomyCsv() {
       Number(u.ud || 0).toFixed(2),
       Array.isArray(u.collection) ? u.collection.length : 0,
       totalP,
-      pc.free, pc.rare, pc.super_rare, pc.epic, pc.mythic, pc.legendary, pc.elite, pc.new_year,
+      pc.free, pc.rare, pc.super_rare, pc.epic, pc.mythic, pc.legendary, pc.elite, pc.ultra, pc.new_year,
       pend.uc, pend.packs,
       u.wins ?? 0,
       u.losses ?? 0,
@@ -3313,6 +3626,19 @@ function bindAdminPanel() {
     }
   });
 
+  document.getElementById("adm-test-ultra-walkout-btn")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const legs = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary");
+    const sample = legs[Math.floor(Math.random() * legs.length)] || ALL_CARDS[0];
+    if (sample) {
+      const mel = Math.max(115, Math.min(125, sample.mel + 26));
+      const lyr = Math.max(115, Math.min(125, sample.lyr + 26));
+      const ins = Math.max(115, Math.min(125, sample.ins + 26));
+      const ovr = Math.round((mel + lyr + ins) / 3);
+      triggerUltraWalkout({ ...sample, rarity: "ultra", mel, lyr, ins, ovr, isMaxed: true });
+    }
+  });
+
   document.getElementById("adm-users-refresh-btn").addEventListener("click", loadAdminUsersList);
   document.getElementById("adm-export-economy-csv-btn")?.addEventListener("click", exportAdminEconomyCsv);
   document.getElementById("adm-users-search").addEventListener("input", debounce(renderAdminUsersTable, 120));
@@ -3753,6 +4079,7 @@ async function handleCloudUserSignedIn(user) {
   renderCollection();
   renderSquad();
   startLiveGrantListener(user.id).catch(() => {});
+  sitePresenceHandle?.updateMeta?.({ userId: user.id, username: state.username }).catch(() => {});
   claimPendingAdminGrants({ silentEmpty: true }).catch(() => {});
   return true;
 }
@@ -4081,15 +4408,16 @@ function applyLanguage(lang) {
     lbThs[3].textContent = t("lbBalance");
   }
   const rarSel = document.getElementById("filter-rarity");
-  if (rarSel && rarSel.options.length >= 8) {
+  if (rarSel && rarSel.options.length >= 9) {
     rarSel.options[0].textContent = t("allRarities");
-    rarSel.options[1].textContent = t("rarityUltra");
-    rarSel.options[2].textContent = t("rarityLegendary");
-    rarSel.options[3].textContent = t("rarityMythic");
-    rarSel.options[4].textContent = t("rarityEpic");
-    rarSel.options[5].textContent = t("raritySuper");
-    rarSel.options[6].textContent = t("rarityRare");
-    rarSel.options[7].textContent = t("rarityCommon");
+    rarSel.options[1].textContent = t("rarityUltraTier");
+    rarSel.options[2].textContent = t("rarityUltra");
+    rarSel.options[3].textContent = t("rarityLegendary");
+    rarSel.options[4].textContent = t("rarityMythic");
+    rarSel.options[5].textContent = t("rarityEpic");
+    rarSel.options[6].textContent = t("raritySuper");
+    rarSel.options[7].textContent = t("rarityRare");
+    rarSel.options[8].textContent = t("rarityCommon");
   }
   const cntSel = document.getElementById("filter-country");
   if (cntSel && cntSel.options.length > 0) {
@@ -4127,6 +4455,7 @@ function applyLanguage(lang) {
   renderCollectionBook();
   renderDropSquadPicker();
   renderPacks();
+  renderQuests();
   renderCollection();
   renderSquad();
   renderDifficultySelector();
@@ -5985,8 +6314,11 @@ function finishBlindBroadcast() {
   const rewardUc = Math.max(10, Math.round(baseUc * ownerMult * streakMult) + onlineWinBonus);
 
   state.coins += rewardUc;
+  addDailyQuestProgress("blindPlayed", 1);
   if (isWin) {
     state.wins++;
+    addDailyQuestProgress("blindWon", 1);
+    state.quests.blindWinsTotal = (state.quests.blindWinsTotal || 0) + 1;
     recordNewYearEventWin(1);
     playWin();
   } else if (isDraw) {
@@ -6130,11 +6462,11 @@ function bindBlindStageGame() {
     }
   });
 
-  // Hint 1: 50/50 (15 UC)
+  // Hint 1: 50/50 (60 UC)
   document.getElementById("blind-hint-50")?.addEventListener("click", () => {
     if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.h50) return;
-    if (state.coins < 15) return toast(t("notEnoughCoins")("UC"));
-    state.coins -= 15;
+    if (state.coins < 60) return toast(t("notEnoughCoins")("60 UC"));
+    state.coins -= 60;
     blindGame.hintsUsed.h50 = true;
     saveState();
     const wrongs = [...document.querySelectorAll("#blind-options-grid .blind-opt-btn")]
@@ -6147,11 +6479,11 @@ function bindBlindStageGame() {
     playFlip();
   });
 
-  // Hint 2: Frame Flash (25 UC) — briefly lifts heavy blur for 1.6s
+  // Hint 2: Frame Flash (100 UC) — briefly lifts heavy blur for 1.6s
   document.getElementById("blind-hint-flash")?.addEventListener("click", () => {
     if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.flash) return;
-    if (state.coins < 25) return toast(t("notEnoughCoins")("UC"));
-    state.coins -= 25;
+    if (state.coins < 100) return toast(t("notEnoughCoins")("100 UC"));
+    state.coins -= 100;
     blindGame.hintsUsed.flash = true;
     saveState();
     const screen = document.getElementById("blind-monitor-screen");
@@ -6167,11 +6499,11 @@ function bindBlindStageGame() {
     playFlip();
   });
 
-  // Hint 3: Season & Status (10 UC)
+  // Hint 3: Season & Status (40 UC)
   document.getElementById("blind-hint-info")?.addEventListener("click", () => {
     if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.info) return;
-    if (state.coins < 10) return toast(t("notEnoughCoins")("UC"));
-    state.coins -= 10;
+    if (state.coins < 40) return toast(t("notEnoughCoins")("40 UC"));
+    state.coins -= 40;
     blindGame.hintsUsed.info = true;
     saveState();
     const c = blindGame.currentCard;
@@ -6461,8 +6793,11 @@ function finishStageDraftMatch() {
     draftRoom = null;
   }
 
+  addDailyQuestProgress("draftPlayed", 1);
   if (won) {
     state.wins++;
+    addDailyQuestProgress("draftWon", 1);
+    state.quests.draftWinsTotal = (state.quests.draftWinsTotal || 0) + 1;
     recordNewYearEventWin(1);
     draftState.upgradeOffer = rollDraftUpgradePack();
     saveState();
@@ -8215,13 +8550,14 @@ const NY_EVENT_MILESTONES = [
   {
     id: "ny_1000",
     target: 1000,
-    type: "elite_ud",
-    packId: "elite",
+    type: "ultra_pack",
+    packId: "ultra",
     qty: 1,
-    ud: 10,
-    icon: "💎",
-    title: "Элитный пак + 10 UD",
-    desc: "Главный новогодний приз за 1 000 побед всего сайта!",
+    icon: "🖤",
+    titleKey: "nyGrandUltraTitle",
+    descKey: "nyGrandUltraDesc",
+    title: "Ультра пак (10 карт!)",
+    desc: "Главный новогодний приз за 1 000 побед всего сайта — 10 карт от Эпической до УЛЬТРА!",
     isGrand: true
   }
 ];
@@ -8483,8 +8819,8 @@ function renderNewYearEventPage() {
           <span class="ny-ms-goal">🏆 ${m.target} побед</span>
           <span class="ny-ms-icon">${m.icon}</span>
         </div>
-        <div class="ny-ms-title">${m.title}</div>
-        <div class="ny-ms-desc">${m.desc}</div>
+        <div class="ny-ms-title">${escapeHtml(m.titleKey ? t(m.titleKey) : m.title)}</div>
+        <div class="ny-ms-desc">${escapeHtml(m.descKey ? t(m.descKey) : m.desc)}</div>
         <div class="ny-ms-actions">${actionHtml}</div>
       `;
 
@@ -8565,6 +8901,12 @@ function claimNewYearMilestone(milestoneId, choice = null) {
     } else {
       return;
     }
+  } else if (m.type === "ultra_pack") {
+    for (let i = 0; i < (m.qty || 1); i++) state.packInventory.push(m.packId || "ultra");
+    claimedMap[m.id] = "claimed";
+    saveState();
+    playUltraWalkout();
+    toast(t("nyGrandUltraToast"));
   } else if (m.type === "elite_ud") {
     for (let i = 0; i < (m.qty || 1); i++) state.packInventory.push(m.packId);
     state.ud = Number(((state.ud || 0) + (m.ud || 10)).toFixed(2));
@@ -9175,6 +9517,38 @@ bindCurrencyExchange();
 bindDropGame();
 bindBlindStageGame();
 bindStageDraftGame();
+// ============================================================
+// LIVE SITE ONLINE COUNTER (v3.5 — Supabase Realtime Presence)
+// ============================================================
+let sitePresenceHandle = null;
+let siteOnlineCount = 1;
+
+function renderOnlineCount(count) {
+  siteOnlineCount = Math.max(1, Number(count) || 1);
+  document.querySelectorAll("[data-online-count]").forEach(el => {
+    el.textContent = String(siteOnlineCount);
+  });
+}
+
+async function initLiveOnlineCounter() {
+  renderOnlineCount(1);
+  const tabKey = `ub_tab_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+  try {
+    sitePresenceHandle = await joinSitePresence({
+      key: tabKey,
+      userId: CURRENT_USER?.id || null,
+      username: state.username || "Guest",
+      onCountChange: (cnt) => renderOnlineCount(cnt)
+    });
+  } catch {
+    renderOnlineCount(1);
+  }
+  window.addEventListener("beforeunload", () => {
+    sitePresenceHandle?.leave?.();
+  });
+}
+
 bindRocketGame();
 init();
 initUpdateChecker();
+initLiveOnlineCounter();
