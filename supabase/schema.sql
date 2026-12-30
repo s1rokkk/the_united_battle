@@ -503,6 +503,7 @@ create or replace view public.leaderboard as
   limit 50;
 
 -- Сводная таблица (View) в Supabase: сколько у каждого игрока UC, UD и каких паков + сколько в доставке
+drop view if exists public.player_inventory_summary;
 create or replace view public.player_inventory_summary as
   select
     p.id,

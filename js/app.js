@@ -5080,10 +5080,44 @@ function bindDropGame() {
 }
 
 // ============================================================
-// GAME 2: BLIND STAGE («СЛЕПОЙ ЭФИР» — SOLO + ONLINE 1v1 «КНОПКА»)
+// GAME 2: BLIND STAGE («СЛЕПОЙ ЭФИР» — AUDIO BROADCAST WITH BLURRED LIVE CLIP)
 // ============================================================
 const BLIND_TOTAL_ROUNDS = 5;
 const BLIND_ROUND_SEC = 12;
+
+let blindYtApiPromise = null;
+let blindYtPlayer = null;
+let blindYtReady = false;
+let blindYtPending = null;
+let blindYtUsingFallbackIframe = false;
+
+function ensureBlindYtApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve(true);
+  if (blindYtApiPromise) return blindYtApiPromise;
+  blindYtApiPromise = new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guard);
+      resolve(ok);
+    };
+    const guard = setTimeout(() => finish(Boolean(window.YT && window.YT.Player)), 4000);
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      try { prevReady?.(); } catch {}
+      finish(true);
+    };
+    if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      s.async = true;
+      s.onerror = () => finish(false);
+      document.head.appendChild(s);
+    }
+  });
+  return blindYtApiPromise;
+}
 
 let blindGame = {
   active: false,
@@ -5091,7 +5125,6 @@ let blindGame = {
   isBot: false,
   isHost: false,
   searching: false,
-  mode: "audio", // "audio" | "blur"
   round: 0,
   playlist: [], // [{ cardId, optionIds, startSec }]
   correctCount: 0,
@@ -5109,13 +5142,18 @@ let blindGame = {
   ownerBonusHits: 0,
   usedIds: new Set(),
   currentCard: null,
+  currentStartSec: 40,
   options: [],
   locked: false,
+  clockStarted: false,
+  roundTransitioned: false,
+  errorRetries: 0,
   startedAt: 0,
   timeLeft: BLIND_ROUND_SEC,
   raf: null,
   flashTimeout: null,
-  autoNextTimeout: null,
+  clockGraceTimeout: null,
+  autoplayWatchTimeout: null,
   botBuzzTimeout: null,
   hostResendTimers: [],
   hintsUsed: { h50: false, flash: false, info: false }
@@ -5127,10 +5165,254 @@ let blindRoom = null;
 function clearBlindTimers() {
   cancelAnimationFrame(blindGame.raf);
   clearTimeout(blindGame.flashTimeout);
-  clearTimeout(blindGame.autoNextTimeout);
+  clearTimeout(blindGame.clockGraceTimeout);
+  clearTimeout(blindGame.autoplayWatchTimeout);
   clearTimeout(blindGame.botBuzzTimeout);
   blindGame.hostResendTimers.forEach(id => clearTimeout(id));
   blindGame.hostResendTimers = [];
+}
+
+function setBlindUnmuteVisible(visible) {
+  const btn = document.getElementById("blind-unmute-btn");
+  if (btn) btn.style.display = visible ? "inline-flex" : "none";
+}
+
+function unlockBlindPlayerAudio() {
+  if (blindYtPlayer && blindYtReady) {
+    try {
+      blindYtPlayer.unMute();
+      blindYtPlayer.setVolume(100);
+      blindYtPlayer.playVideo();
+      setBlindUnmuteVisible(false);
+    } catch {}
+  } else {
+    setBlindUnmuteVisible(false);
+  }
+}
+
+function stopBlindAudioPlayback() {
+  blindYtPending = null;
+  setBlindUnmuteVisible(false);
+  if (blindYtPlayer && blindYtReady) {
+    try { blindYtPlayer.stopVideo(); } catch {}
+  }
+  if (blindYtUsingFallbackIframe) {
+    blindYtUsingFallbackIframe = false;
+    const ytSlot = document.getElementById("blind-yt-slot");
+    if (ytSlot) ytSlot.innerHTML = '<div id="blind-yt-player-host"></div>';
+  }
+}
+
+function renderBlindFallbackIframe(videoId, startSec) {
+  const ytSlot = document.getElementById("blind-yt-slot");
+  if (!ytSlot || !videoId) return;
+  blindYtUsingFallbackIframe = true;
+  blindYtPlayer = null;
+  blindYtReady = false;
+  const originParam = (window.location.origin && window.location.origin !== "null")
+    ? `&origin=${encodeURIComponent(window.location.origin)}`
+    : "";
+  ytSlot.innerHTML = `<iframe src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&mute=0&enablejsapi=1&start=${startSec}&controls=0&rel=0&iv_load_policy=3&modestbranding=1${originParam}" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>`;
+}
+
+function beginBlindRoundClock() {
+  if (!blindGame.active || blindGame.clockStarted || blindGame.roundTransitioned) return;
+  blindGame.clockStarted = true;
+  clearTimeout(blindGame.clockGraceTimeout);
+  blindGame.startedAt = performance.now();
+
+  const timerFill = document.getElementById("blind-timer-fill");
+  const tick = (now) => {
+    if (!blindGame.active || blindGame.roundTransitioned) return;
+    const elapsed = (now - blindGame.startedAt) / 1000;
+    blindGame.timeLeft = Math.max(0, BLIND_ROUND_SEC - elapsed);
+    const pct = Math.max(0, (blindGame.timeLeft / BLIND_ROUND_SEC) * 100);
+    if (timerFill) timerFill.style.width = `${pct}%`;
+
+    updateBlindHud();
+    if (blindGame.timeLeft <= 0) {
+      blindGame.roundTransitioned = true;
+      cancelAnimationFrame(blindGame.raf);
+      if (!blindGame.myAnsweredRound) {
+        answerBlindRound(null, { fromTimeout: true });
+      }
+      blindGame.round++;
+      nextBlindRound();
+    } else {
+      blindGame.raf = requestAnimationFrame(tick);
+    }
+  };
+  blindGame.raf = requestAnimationFrame(tick);
+}
+
+function replaceBrokenBlindRoundCard() {
+  if (!blindGame.active || blindGame.online || blindGame.myAnsweredRound) return;
+  blindGame.errorRetries++;
+  const pool = getBlindPool();
+  const avail = pool.filter(c => !blindGame.usedIds.has(c.id));
+  const src = avail.length ? avail : pool;
+  const replacement = src[Math.floor(Math.random() * src.length)];
+  if (!replacement) return;
+  blindGame.usedIds.add(replacement.id);
+  const opts = pickBlindDistractors(replacement, pool);
+  blindGame.playlist[blindGame.round] = {
+    cardId: replacement.id,
+    optionIds: opts.map(o => o.id),
+    startSec: 35 + Math.floor(Math.random() * 25)
+  };
+  nextBlindRound({ keepRetryCount: true });
+}
+
+function playBlindTrack(videoId, startSec) {
+  clearTimeout(blindGame.autoplayWatchTimeout);
+  clearTimeout(blindGame.clockGraceTimeout);
+  setBlindUnmuteVisible(false);
+
+  // Safety grace timer so the round clock always starts even if video buffers slowly
+  blindGame.clockGraceTimeout = setTimeout(() => {
+    beginBlindRoundClock();
+  }, 2200);
+
+  if (!videoId) {
+    beginBlindRoundClock();
+    return;
+  }
+
+  const armAutoplayWatchdog = () => {
+    clearTimeout(blindGame.autoplayWatchTimeout);
+    blindGame.autoplayWatchTimeout = setTimeout(() => {
+      if (!blindGame.active || !blindYtPlayer || !blindYtReady) return;
+      try {
+        const st = blindYtPlayer.getPlayerState?.();
+        const mutedNow = blindYtPlayer.isMuted?.();
+        if (st !== 1 || mutedNow) {
+          blindYtPlayer.unMute?.();
+          blindYtPlayer.setVolume?.(100);
+          blindYtPlayer.playVideo?.();
+          setTimeout(() => {
+            if (!blindGame.active || !blindYtPlayer) return;
+            try {
+              const st2 = blindYtPlayer.getPlayerState?.();
+              const muted2 = blindYtPlayer.isMuted?.();
+              if (st2 !== 1 || muted2) setBlindUnmuteVisible(true);
+            } catch {}
+          }, 550);
+        }
+      } catch {}
+    }, 1500);
+  };
+
+  if (blindYtPlayer && blindYtReady && !blindYtUsingFallbackIframe) {
+    try {
+      blindYtPlayer.unMute();
+      blindYtPlayer.setVolume(100);
+      blindYtPlayer.loadVideoById({ videoId, startSeconds: startSec });
+      blindYtPlayer.playVideo();
+      armAutoplayWatchdog();
+      return;
+    } catch {}
+  }
+
+  if (window.YT && window.YT.Player) {
+    if (blindYtPlayer && !blindYtReady) {
+      blindYtPending = { videoId, startSec };
+      return;
+    }
+
+    const ytSlot = document.getElementById("blind-yt-slot");
+    if (ytSlot) {
+      ytSlot.innerHTML = '<div id="blind-yt-player-host"></div>';
+    }
+    blindYtUsingFallbackIframe = false;
+    blindYtReady = false;
+    blindYtPending = { videoId, startSec };
+
+    const pVars = {
+      autoplay: 1,
+      controls: 0,
+      disablekb: 1,
+      fs: 0,
+      iv_load_policy: 3,
+      modestbranding: 1,
+      playsinline: 1,
+      rel: 0,
+      start: startSec
+    };
+    if (window.location.origin && window.location.origin !== "null") {
+      pVars.origin = window.location.origin;
+    }
+
+    try {
+      blindYtPlayer = new window.YT.Player("blind-yt-player-host", {
+        width: "100%",
+        height: "100%",
+        videoId,
+        playerVars: pVars,
+        events: {
+          onReady: (ev) => {
+            blindYtReady = true;
+            try {
+              const iframe = ev.target.getIframe?.();
+              if (iframe) {
+                iframe.setAttribute("allow", "autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture");
+              }
+            } catch {}
+            if (!blindGame.active) {
+              try { ev.target.stopVideo(); } catch {}
+              return;
+            }
+            const req = blindYtPending;
+            blindYtPending = null;
+            try {
+              ev.target.unMute();
+              ev.target.setVolume(100);
+              if (req && req.videoId !== videoId) {
+                ev.target.loadVideoById({ videoId: req.videoId, startSeconds: req.startSec });
+              }
+              ev.target.playVideo();
+            } catch {}
+            armAutoplayWatchdog();
+          },
+          onStateChange: (ev) => {
+            if (!blindGame.active) return;
+            if (ev.data === 1) {
+              try {
+                ev.target.unMute();
+                ev.target.setVolume(100);
+                setBlindUnmuteVisible(Boolean(ev.target.isMuted?.()));
+              } catch {
+                setBlindUnmuteVisible(false);
+              }
+              beginBlindRoundClock();
+            } else if (ev.data === 0) {
+              try {
+                ev.target.seekTo(blindGame.currentStartSec || 35, true);
+                ev.target.playVideo();
+              } catch {}
+            }
+          },
+          onAutoplayBlocked: () => {
+            if (blindGame.active) setBlindUnmuteVisible(true);
+          },
+          onError: () => {
+            if (blindGame.active && !blindGame.online && !blindGame.myAnsweredRound && blindGame.errorRetries < 3) {
+              replaceBrokenBlindRoundCard();
+            } else {
+              beginBlindRoundClock();
+            }
+          }
+        }
+      });
+      return;
+    } catch {
+      blindYtPlayer = null;
+      blindYtReady = false;
+    }
+  }
+
+  // Fallback if YouTube IFrame API script hasn't finished loading or is blocked
+  renderBlindFallbackIframe(videoId, startSec);
+  ensureBlindYtApi().catch(() => {});
 }
 
 function updateBlindOnlineUI() {
@@ -5175,10 +5457,12 @@ function stopBlindStage({ leaveOnline = false } = {}) {
   }
   blindGame.active = false;
   blindGame.locked = true;
-  const ytSlot = document.getElementById("blind-yt-slot");
-  if (ytSlot) ytSlot.innerHTML = "";
-  const blurImg = document.getElementById("blind-blur-img");
-  if (blurImg) { blurImg.style.display = "none"; blurImg.src = ""; }
+  blindGame.clockStarted = false;
+  blindGame.roundTransitioned = true;
+  stopBlindAudioPlayback();
+
+  const screen = document.getElementById("blind-monitor-screen");
+  if (screen) screen.classList.remove("is-blurred", "is-flash");
   const shutter = document.getElementById("blind-shutter");
   if (shutter) shutter.classList.remove("is-open", "is-playing");
   const tally = document.getElementById("blind-tally");
@@ -5268,6 +5552,7 @@ function startBlindBroadcast({ online = false, isBot = false, isHost = true, riv
   blindGame.ownerBonusHits = 0;
   blindGame.usedIds = new Set();
   blindGame.playlist = Array.isArray(playlist) && playlist.length ? playlist : buildBlindPlaylist(BLIND_TOTAL_ROUNDS);
+  blindGame.playlist.forEach(item => { if (item?.cardId) blindGame.usedIds.add(item.cardId); });
 
   const resCard = document.getElementById("blind-results-card");
   if (resCard) resCard.style.display = "none";
@@ -5276,42 +5561,7 @@ function startBlindBroadcast({ online = false, isBot = false, isHost = true, riv
   nextBlindRound();
 }
 
-function maybeAdvanceOnlineBlindRound() {
-  if (!blindGame.active || !blindGame.online) return;
-  if (blindGame.myAnsweredRound && blindGame.rivalAnsweredRound) {
-    revealBlindCurrentRound(true);
-  }
-}
-
-function revealBlindCurrentRound(autoAdvance = false) {
-  if (!blindGame.active) return;
-  clearTimeout(blindGame.botBuzzTimeout);
-  cancelAnimationFrame(blindGame.raf);
-  blindGame.locked = true;
-  setBlindHintsEnabled(false);
-
-  const ans = blindGame.currentCard;
-  const shutter = document.getElementById("blind-shutter");
-  const blurImg = document.getElementById("blind-blur-img");
-  if (shutter) { shutter.classList.add("is-open"); shutter.classList.remove("is-playing"); }
-  if (blurImg && blindGame.mode === "blur") blurImg.style.filter = "blur(0px) scale(1)";
-
-  document.querySelectorAll("#blind-options-grid .blind-opt-btn").forEach(btn => {
-    btn.disabled = true;
-    if (ans && btn.dataset.cardId === ans.id) btn.classList.add("is-correct");
-  });
-
-  if (autoAdvance) {
-    clearTimeout(blindGame.autoNextTimeout);
-    blindGame.autoNextTimeout = setTimeout(() => {
-      if (!blindGame.active) return;
-      blindGame.round++;
-      nextBlindRound();
-    }, 2100);
-  }
-}
-
-function nextBlindRound() {
+function nextBlindRound({ keepRetryCount = false } = {}) {
   if (!blindGame.active) return;
   if (blindGame.round >= BLIND_TOTAL_ROUNDS) {
     finishBlindBroadcast();
@@ -5329,8 +5579,12 @@ function nextBlindRound() {
   const startSec = item?.startSec || (35 + Math.floor(Math.random() * 25));
 
   blindGame.currentCard = answer;
+  blindGame.currentStartSec = startSec;
   blindGame.options = options.length === 4 ? options : pickBlindDistractors(answer, pool);
   blindGame.locked = false;
+  blindGame.clockStarted = false;
+  blindGame.roundTransitioned = false;
+  if (!keepRetryCount) blindGame.errorRetries = 0;
   blindGame.myAnsweredRound = false;
   blindGame.myCorrectRound = false;
   blindGame.rivalAnsweredRound = false;
@@ -5340,12 +5594,12 @@ function nextBlindRound() {
   blindGame.startedAt = performance.now();
   blindGame.hintsUsed = { h50: false, flash: false, info: false };
 
-  const nextBtn = document.getElementById("blind-next-btn");
-  if (nextBtn) nextBtn.style.display = "none";
   const infoChip = document.getElementById("blind-info-chip");
   if (infoChip) { infoChip.style.display = "none"; infoChip.textContent = ""; }
   const fb = document.getElementById("blind-feedback");
   if (fb) fb.textContent = "";
+  const timerFill = document.getElementById("blind-timer-fill");
+  if (timerFill) timerFill.style.width = "100%";
   const stEl = document.getElementById("blind-online-status");
   if (stEl && blindGame.online) {
     stEl.textContent = `${t("blindOnAir")} • ${t("blindRoundFmt")(blindGame.round + 1, BLIND_TOTAL_ROUNDS)} • vs ${blindGame.rivalName}`;
@@ -5354,36 +5608,20 @@ function nextBlindRound() {
   const tally = document.getElementById("blind-tally");
   if (tally) tally.classList.add("is-live");
 
-  const ytSlot = document.getElementById("blind-yt-slot");
-  const blurImg = document.getElementById("blind-blur-img");
+  // Hide idle shutter & blur the live playing YouTube clip
   const shutter = document.getElementById("blind-shutter");
-  const shutterTxt = document.getElementById("blind-shutter-text");
-  const vid = getCachedVideoId(answer);
-
-  if (blindGame.mode === "blur") {
-    if (ytSlot) ytSlot.innerHTML = "";
-    if (shutter) {
-      shutter.classList.add("is-open");
-      shutter.classList.remove("is-playing");
-    }
-    if (blurImg) {
-      blurImg.src = vid ? getThumbnailUrl(vid) : getFallbackArtwork(answer);
-      blurImg.style.display = "block";
-      blurImg.style.filter = "blur(24px) scale(1.08)";
-    }
-  } else {
-    if (blurImg) blurImg.style.display = "none";
-    if (shutter) {
-      shutter.classList.remove("is-open");
-      shutter.classList.add("is-playing");
-    }
-    if (shutterTxt) shutterTxt.textContent = `${t("blindOnAir")} • ${t("blindRoundFmt")(blindGame.round + 1, BLIND_TOTAL_ROUNDS)}`;
-    if (ytSlot) {
-      ytSlot.innerHTML = vid
-        ? `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&start=${startSec}&controls=0&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>`
-        : "";
-    }
+  if (shutter) {
+    shutter.classList.add("is-open");
+    shutter.classList.remove("is-playing");
   }
+  const screen = document.getElementById("blind-monitor-screen");
+  if (screen) {
+    screen.classList.add("is-blurred");
+    screen.classList.remove("is-flash");
+  }
+
+  const vid = getCachedVideoId(answer);
+  playBlindTrack(vid, startSec);
 
   // Render 4 answer options
   const grid = document.getElementById("blind-options-grid");
@@ -5420,29 +5658,6 @@ function nextBlindRound() {
       handleRivalBlindBuzz({ round: blindGame.round, correct: botCorrect });
     }, botDelay);
   }
-
-  const timerFill = document.getElementById("blind-timer-fill");
-  const tick = (now) => {
-    if (!blindGame.active || (blindGame.locked && !blindGame.online)) return;
-    const elapsed = (now - blindGame.startedAt) / 1000;
-    blindGame.timeLeft = Math.max(0, BLIND_ROUND_SEC - elapsed);
-    const pct = Math.max(0, (blindGame.timeLeft / BLIND_ROUND_SEC) * 100);
-    if (timerFill) timerFill.style.width = `${pct}%`;
-
-    if (blindGame.mode === "blur" && blurImg && !blindGame.locked) {
-      const blurPx = Math.max(0, (blindGame.timeLeft / BLIND_ROUND_SEC) * 24);
-      blurImg.style.filter = `blur(${blurPx.toFixed(1)}px) scale(${(1 + blurPx * 0.003).toFixed(3)})`;
-    }
-
-    updateBlindHud();
-    if (blindGame.timeLeft <= 0) {
-      if (!blindGame.myAnsweredRound) answerBlindRound(null);
-      else if (blindGame.online) revealBlindCurrentRound(true);
-    } else {
-      blindGame.raf = requestAnimationFrame(tick);
-    }
-  };
-  blindGame.raf = requestAnimationFrame(tick);
 }
 
 function handleRivalBlindBuzz(payload) {
@@ -5468,30 +5683,38 @@ function handleRivalBlindBuzz(payload) {
     blindGame.rivalPoints = Math.max(0, blindGame.rivalPoints - 4);
   }
   updateBlindHud();
-  maybeAdvanceOnlineBlindRound();
 }
 
-function answerBlindRound(chosenId) {
-  if (!blindGame.active || blindGame.locked || blindGame.myAnsweredRound) return;
+function answerBlindRound(chosenId, { fromTimeout = false } = {}) {
+  if (!blindGame.active || blindGame.myAnsweredRound) return;
   blindGame.locked = true;
   blindGame.myAnsweredRound = true;
+  clearTimeout(blindGame.flashTimeout);
   setBlindHintsEnabled(false);
 
+  // Immediately remove blur on answer so the player sees the live clip!
+  const screen = document.getElementById("blind-monitor-screen");
+  if (screen) screen.classList.remove("is-blurred", "is-flash");
+
+  // Make sure the round countdown is running so next round starts cleanly when timer hits 0
+  if (!fromTimeout && !blindGame.clockStarted) {
+    beginBlindRoundClock();
+  }
+
   const ans = blindGame.currentCard;
-  const elapsedSec = Math.min(BLIND_ROUND_SEC, (performance.now() - blindGame.startedAt) / 1000);
-  const isCorrect = chosenId === ans.id;
+  const elapsedSec = Math.min(BLIND_ROUND_SEC, Math.max(0.1, (performance.now() - blindGame.startedAt) / 1000));
+  const isCorrect = Boolean(chosenId && ans && chosenId === ans.id);
   blindGame.myCorrectRound = isCorrect;
 
   document.querySelectorAll("#blind-options-grid .blind-opt-btn").forEach(btn => {
     btn.disabled = true;
-    if (btn.dataset.cardId === ans.id) btn.classList.add("is-correct");
+    if (ans && btn.dataset.cardId === ans.id) btn.classList.add("is-correct");
     else if (chosenId && btn.dataset.cardId === chosenId) btn.classList.add("is-wrong");
   });
 
   const fb = document.getElementById("blind-feedback");
 
   if (blindGame.online) {
-    let gained = 0;
     if (isCorrect) {
       const ownsCard = state.collection.includes(ans.id);
       blindGame.correctCount++;
@@ -5500,13 +5723,12 @@ function answerBlindRound(chosenId) {
       if (ownsCard) blindGame.ownerBonusHits++;
       if (!blindGame.firstCorrectBy) {
         blindGame.firstCorrectBy = "me";
-        gained = 12;
-        if (fb) fb.textContent = t("blindYouBuzzedFirst");
+        blindGame.points += 12;
+        if (fb) fb.textContent = `${t("blindYouBuzzedFirst")} • ${t("blindNextAutoHint")}`;
       } else {
-        gained = 6;
-        if (fb) fb.textContent = t("blindYouBuzzedSecond");
+        blindGame.points += 6;
+        if (fb) fb.textContent = `${t("blindYouBuzzedSecond")} • ${t("blindNextAutoHint")}`;
       }
-      blindGame.points += gained;
       playCoin();
     } else if (chosenId !== null) {
       blindGame.streak = 0;
@@ -5517,26 +5739,17 @@ function answerBlindRound(chosenId) {
       blindGame.streak = 0;
       playLose();
       if (fb) fb.textContent = t("blindTimeoutLog")(ans.artist, ans.song);
+      toast(t("blindTimeoutLog")(ans.artist, ans.song));
     }
 
     if (blindRoom && !blindGame.isBot) {
       blindRoom.sendBuzz?.({ round: blindGame.round, correct: isCorrect, chosenId, elapsedSec });
     }
     updateBlindHud();
-
-    if (chosenId === null || blindGame.rivalAnsweredRound) {
-      revealBlindCurrentRound(true);
-    }
     return;
   }
 
-  // SOLO MODE
-  cancelAnimationFrame(blindGame.raf);
-  const shutter = document.getElementById("blind-shutter");
-  const blurImg = document.getElementById("blind-blur-img");
-  if (shutter) { shutter.classList.add("is-open"); shutter.classList.remove("is-playing"); }
-  if (blurImg && blindGame.mode === "blur") blurImg.style.filter = "blur(0px) scale(1)";
-
+  // SOLO MODE — reveal clip immediately & keep timer running until 0.0s, then auto-start next round!
   if (isCorrect) {
     const pts = elapsedSec <= 4 ? 12 : elapsedSec <= 7 ? 10 : elapsedSec <= 10 ? 8 : 6;
     const ownsCard = state.collection.includes(ans.id);
@@ -5546,25 +5759,18 @@ function answerBlindRound(chosenId) {
     if (blindGame.streak > blindGame.bestStreak) blindGame.bestStreak = blindGame.streak;
     if (ownsCard) blindGame.ownerBonusHits++;
     playCoin();
-    if (fb) fb.textContent = t("blindCorrectLog")(pts, elapsedSec.toFixed(1), ownsCard);
+    if (fb) fb.textContent = `${t("blindCorrectLog")(pts, elapsedSec.toFixed(1), ownsCard)} • ${t("blindNextAutoHint")}`;
   } else {
     blindGame.streak = 0;
     playLose();
-    if (fb) {
-      fb.textContent = chosenId === null
-        ? t("blindTimeoutLog")(ans.artist, ans.song)
-        : t("blindWrongLog")(ans.artist, ans.song);
-    }
+    const msg = chosenId === null
+      ? t("blindTimeoutLog")(ans.artist, ans.song)
+      : t("blindWrongLog")(ans.artist, ans.song);
+    if (fb) fb.textContent = fromTimeout ? msg : `${msg} • ${t("blindNextAutoHint")}`;
+    if (fromTimeout) toast(msg);
   }
 
   updateBlindHud();
-  blindGame.round++;
-
-  const nextBtn = document.getElementById("blind-next-btn");
-  if (nextBtn) {
-    nextBtn.style.display = "inline-flex";
-    nextBtn.textContent = blindGame.round >= BLIND_TOTAL_ROUNDS ? t("continueBtn") : t("blindNextBtn");
-  }
 }
 
 function finishBlindBroadcast() {
@@ -5630,6 +5836,7 @@ function finishBlindBroadcast() {
 function startBlindOnlineMatchmaking() {
   if (!requireAuthenticated()) return;
   if (blindMmSession || blindGame.searching) return;
+  ensureBlindYtApi().catch(() => {});
   stopBlindStage({ leaveOnline: true });
 
   blindGame.searching = true;
@@ -5713,13 +5920,8 @@ function startBlindOnlineMatchmaking() {
 }
 
 function bindBlindStageGame() {
-  document.querySelectorAll("[data-blind-mode]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-blind-mode]").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      blindGame.mode = btn.dataset.blindMode;
-    });
-  });
+  // Preload YouTube IFrame API early so first click starts unmuted audio immediately
+  ensureBlindYtApi().catch(() => {});
 
   document.getElementById("blind-start-btn")?.addEventListener("click", () => startBlindBroadcast({ online: false }));
   document.getElementById("blind-online-btn")?.addEventListener("click", startBlindOnlineMatchmaking);
@@ -5732,7 +5934,12 @@ function bindBlindStageGame() {
     toast(t("blindLeaveBtn"));
   });
   document.getElementById("blind-play-again-btn")?.addEventListener("click", () => startBlindBroadcast({ online: false }));
-  document.getElementById("blind-next-btn")?.addEventListener("click", nextBlindRound);
+  document.getElementById("blind-unmute-btn")?.addEventListener("click", unlockBlindPlayerAudio);
+  document.getElementById("blind-blur-shield")?.addEventListener("click", () => {
+    if (document.getElementById("blind-unmute-btn")?.style.display !== "none") {
+      unlockBlindPlayerAudio();
+    }
+  });
 
   // Hint 1: 50/50 (15 UC)
   document.getElementById("blind-hint-50")?.addEventListener("click", () => {
@@ -5751,22 +5958,21 @@ function bindBlindStageGame() {
     playFlip();
   });
 
-  // Hint 2: Frame Flash (25 UC)
+  // Hint 2: Frame Flash (25 UC) — briefly lifts heavy blur for 1.6s
   document.getElementById("blind-hint-flash")?.addEventListener("click", () => {
     if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.flash) return;
     if (state.coins < 25) return toast(t("notEnoughCoins")("UC"));
     state.coins -= 25;
     blindGame.hintsUsed.flash = true;
     saveState();
-    const shutter = document.getElementById("blind-shutter");
-    const blurImg = document.getElementById("blind-blur-img");
-    if (blindGame.mode === "blur" && blurImg) {
-      blurImg.style.filter = "blur(2px) scale(1.01)";
-    } else if (shutter) {
-      shutter.classList.add("is-open");
+    const screen = document.getElementById("blind-monitor-screen");
+    if (screen && screen.classList.contains("is-blurred")) {
+      screen.classList.add("is-flash");
       blindGame.flashTimeout = setTimeout(() => {
-        if (blindGame.active && !blindGame.locked) shutter.classList.remove("is-open");
-      }, 1700);
+        if (blindGame.active && !blindGame.myAnsweredRound) {
+          screen.classList.remove("is-flash");
+        }
+      }, 1600);
     }
     setBlindHintsEnabled(true);
     playFlip();

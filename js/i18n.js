@@ -45,6 +45,7 @@ export const I18N = {
 
 
 
+
     navHome: "Home",
     homeKicker: "MAIN HUB • S1–S8",
     homeWelcome: (name) => `Welcome back, ${name}!`,
@@ -394,7 +395,7 @@ export const I18N = {
     homeBlindDesc: "5 rounds • guess track on air",
     homeDraftDesc: "Draft 5 cards • win & upgrade pack",
     blindTitle: "Blind Stage • On-Air Guess",
-    blindSub: "Listen to a hidden clip (or unblur the frame) and identify the entry from 4 cards. Wins count toward the New Year Event!",
+    blindSub: "Listen to the live clip hidden behind heavy blur and pick the right entry from 4 cards. Answering removes the blur; when the timer hits 0, the next round starts automatically!",
     blindModeAudio: "Audio Mode",
     blindModeBlur: "Visual Blur (No Sound)",
     blindPoolAll: "All Tracks (291)",
@@ -483,9 +484,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   ru: {
+
 
 
 
@@ -838,7 +843,7 @@ export const I18N = {
     homeBlindDesc: "5 раундов • угадай трек в эфире",
     homeDraftDesc: "Собери 5 карт • пак за победу",
     blindTitle: "Слепой эфир • Угадай заявку",
-    blindSub: "Слушай скрытый клип (или угадывай по размытому кадру) и выбери верную из 4 карт. Победы идут в зачёт Новогоднего ивента!",
+    blindSub: "Слушай живой клип под блюром и выбери верную из 4 карт. После ответа блюр сразу исчезает, а по окончании времени сразу стартует следующий раунд! Победы идут в Новогодний ивент.",
     blindModeAudio: "Аудио-эфир",
     blindModeBlur: "Визуальный блюр (без звука)",
     blindPoolAll: "Все треки (291)",
@@ -927,9 +932,13 @@ export const I18N = {
     renameSameErr: "Введите другой никнейм.",
     mobMoreBtn: "Ещё",
     renameCooldownFmt: (leftStr, dateStr) => `Следующая смена доступна через ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Никнейм изменён на ${name}! Следующая смена через 7 дней.`
+    renameSuccessToast: (name) => `Никнейм изменён на ${name}! Следующая смена через 7 дней.`,
+    blindBlurBadge: "СЛУШАЙТЕ ТРЕК • КЛИП ПОД БЛЮРОМ",
+    blindUnmuteBtn: "🔊 Включить звук",
+    blindNextAutoHint: "Следующий раунд начнётся сразу по окончании таймера"
   },
   uk: {
+
 
 
 
@@ -1282,7 +1291,7 @@ export const I18N = {
     homeBlindDesc: "5 раундів • вгадай трек в ефірі",
     homeDraftDesc: "Збери 5 карток • пак за перемогу",
     blindTitle: "Сліпий ефір • Вгадай заявку",
-    blindSub: "Слухай прихований кліп (або вгадуй за розмитим кадром) і обери правильну з 4 карток. Перемоги йдуть у Новорічний івент!",
+    blindSub: "Слухай живий кліп під блюром і обери правильну з 4 карток. Після відповіді блюр одразу зникає, а по завершенні часу одразу стартує наступний раунд!",
     blindModeAudio: "Аудіо-ефір",
     blindModeBlur: "Візуальний блюр (без звуку)",
     blindPoolAll: "Усі треки (291)",
@@ -1371,9 +1380,13 @@ export const I18N = {
     renameSameErr: "Введіть інший нікнейм.",
     mobMoreBtn: "Ще",
     renameCooldownFmt: (leftStr, dateStr) => `Наступна зміна доступна через ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Нікнейм змінено на ${name}! Наступна зміна через 7 днів.`
+    renameSuccessToast: (name) => `Нікнейм змінено на ${name}! Наступна зміна через 7 днів.`,
+    blindBlurBadge: "СЛУХАЙТЕ ТРЕК • КЛІП ПІД БЛЮРОМ",
+    blindUnmuteBtn: "🔊 Увімкнути звук",
+    blindNextAutoHint: "Наступний раунд почнеться щойно закінчиться час"
   },
   be: {
+
 
 
     admRocketInstant: "Шанс мгновенного краша (<1.10x), %",
@@ -1814,9 +1827,13 @@ export const I18N = {
     renameSameErr: "Увядзіце іншы нікнэйм.",
     mobMoreBtn: "Яшчэ",
     renameCooldownFmt: (leftStr, dateStr) => `Наступная змена праз ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Нікнэйм зменены на ${name}! Наступная змена праз 7 дзён.`
+    renameSuccessToast: (name) => `Нікнэйм зменены на ${name}! Наступная змена праз 7 дзён.`,
+    blindBlurBadge: "СЛУХАЙЦЕ ТРЭК • КЛІП ПАД БЛЮРАМ",
+    blindUnmuteBtn: "🔊 Уключыць гук",
+    blindNextAutoHint: "Наступны раўнд пачнецца адразу па заканчэнні часу"
   },
   pl: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -2256,9 +2273,13 @@ export const I18N = {
     renameSameErr: "Wpisz inny nick.",
     mobMoreBtn: "Więcej",
     renameCooldownFmt: (leftStr, dateStr) => `Kolejna zmiana za ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Zmieniono nick na ${name}! Kolejna zmiana za 7 dni.`
+    renameSuccessToast: (name) => `Zmieniono nick na ${name}! Kolejna zmiana za 7 dni.`,
+    blindBlurBadge: "SŁUCHAJ • KLIP ROZMYTY",
+    blindUnmuteBtn: "🔊 Włącz dźwięk",
+    blindNextAutoHint: "Następna runda ruszy natychmiast po upływie czasu"
   },
   lv: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -2698,9 +2719,13 @@ export const I18N = {
     renameSameErr: "Ievadi citu segvārdu.",
     mobMoreBtn: "Vēl",
     renameCooldownFmt: (leftStr, dateStr) => `Nākamā maiņa pēc ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Segvārds nomainīts uz ${name}!`
+    renameSuccessToast: (name) => `Segvārds nomainīts uz ${name}!`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   lt: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -3140,9 +3165,13 @@ export const I18N = {
     renameSameErr: "Įveskite kitą slapyvardį.",
     mobMoreBtn: "Daugiau",
     renameCooldownFmt: (leftStr, dateStr) => `Kitas keitimas po ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Slapyvardis pakeistas į ${name}!`
+    renameSuccessToast: (name) => `Slapyvardis pakeistas į ${name}!`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   tr: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -3582,9 +3611,13 @@ export const I18N = {
     renameSameErr: "Farklı bir ad girin.",
     mobMoreBtn: "Diğer",
     renameCooldownFmt: (leftStr, dateStr) => `Sonraki değişiklik: ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Kullanıcı adı ${name} olarak güncellendi!`
+    renameSuccessToast: (name) => `Kullanıcı adı ${name} olarak güncellendi!`,
+    blindBlurBadge: "DİNLE • KLİP BULANIK",
+    blindUnmuteBtn: "🔊 Sesi Aç",
+    blindNextAutoHint: "Süre bitince sonraki tur hemen başlar"
   },
   he: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -4024,9 +4057,13 @@ export const I18N = {
     renameSameErr: "הזן כינוי שונה.",
     mobMoreBtn: "עוד",
     renameCooldownFmt: (leftStr, dateStr) => `שינוי הבא בעוד ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `הכינוי שונה ל-${name}!`
+    renameSuccessToast: (name) => `הכינוי שונה ל-${name}!`,
+    blindBlurBadge: "האזן • הקליפ מטושטש",
+    blindUnmuteBtn: "🔊 הפעל שמע",
+    blindNextAutoHint: "הסיבוב הבא מתחיל מיד בתום הזמן"
   },
   sw: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -4466,9 +4503,13 @@ export const I18N = {
     renameSameErr: "Andika jina tofauti.",
     mobMoreBtn: "Zaidi",
     renameCooldownFmt: (leftStr, dateStr) => `Mabadiliko yajayo baada ya ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Jina limebadilishwa kuwa ${name}!`
+    renameSuccessToast: (name) => `Jina limebadilishwa kuwa ${name}!`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   sr_latn: {
+
 
 
     admRocketInstant: "Instant Crash (<1.10x) %",
@@ -4909,9 +4950,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   sr_cyrl: {
+
 
 
     admRocketInstant: "Instant Crash (<1.10x) %",
@@ -5352,9 +5397,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   fi: {
+
 
 
     admRocketInstant: "Instant Crash (<1.10x) %",
@@ -5795,9 +5844,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   ro: {
+
 
 
     admRocketInstant: "Instant Crash (<1.10x) %",
@@ -6238,9 +6291,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   kk_latn: {
+
 
 
     admRocketInstant: "Instant Crash (<1.10x) %",
@@ -6681,9 +6738,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   kk_cyrl: {
+
 
 
     admRocketInstant: "Шанс мгновенного краша (<1.10x), %",
@@ -7124,9 +7185,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   la: {
+
 
 
     admRocketInstant: "Instant Crash (<1.10x) %",
@@ -7567,9 +7632,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   fr: {
+
 
 
 
@@ -8011,9 +8080,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   es: {
+
 
 
 
@@ -8455,9 +8528,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   de: {
+
 
 
 
@@ -8899,9 +8976,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   it: {
+
 
 
 
@@ -9343,9 +9424,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   pt: {
+
 
 
 
@@ -9787,9 +9872,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   zh: {
+
 
 
 
@@ -10231,9 +10320,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   ja: {
+
 
 
 
@@ -10675,9 +10768,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   hi: {
+
 
 
 
@@ -11119,9 +11216,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   ar: {
+
 
 
 
@@ -11563,9 +11664,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   fa: {
+
 
 
 
@@ -12007,9 +12112,13 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   },
   eo: {
+
 
 
 
@@ -12451,6 +12560,9 @@ export const I18N = {
     renameSameErr: "Please enter a different nickname.",
     mobMoreBtn: "More",
     renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
-    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`,
+    blindBlurBadge: "LISTEN • VIDEO BLURRED",
+    blindUnmuteBtn: "🔊 Enable Sound",
+    blindNextAutoHint: "Next round starts when timer hits 0"
   }
 };

@@ -3554,3 +3554,134 @@ body.auth-locked .mobile-bottom-nav {
   .draft-pick-col .tusc-card { height: 270px; }
   .mob-nav-btn { font-size: 0.58rem; }
 }
+
+
+/* ============================================================
+   v3.1.3: BLIND STAGE — LIVE BLURRED AUDIO VIDEO + MOBILE POLISH
+   ============================================================ */
+.blind-yt-slot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  transition: filter 0.35s ease, transform 0.35s ease;
+  will-change: filter, transform;
+}
+.blind-yt-slot iframe,
+.blind-yt-slot > div {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+/* Heavy live video blur during guessing — hides clip, title & channel cleanly */
+.blind-monitor-screen.is-blurred .blind-yt-slot {
+  filter: blur(28px) saturate(1.18) brightness(0.76);
+  transform: scale(1.18);
+  pointer-events: none;
+}
+
+/* Frame Flash hint temporarily reduces blur for 1.6s */
+.blind-monitor-screen.is-blurred.is-flash .blind-yt-slot {
+  filter: blur(3px) brightness(0.95);
+  transform: scale(1.03);
+}
+
+.blind-blur-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  background: rgba(10, 12, 16, 0.26);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.32s ease, backdrop-filter 0.32s ease;
+}
+.blind-monitor-screen.is-blurred .blind-blur-shield {
+  opacity: 1;
+  pointer-events: auto;
+}
+.blind-monitor-screen.is-blurred.is-flash .blind-blur-shield {
+  opacity: 0.1;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.blind-blur-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgba(8, 10, 14, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f8fafc;
+}
+.blind-eq.is-playing span {
+  animation: eqBounce 0.65s ease-in-out infinite alternate;
+}
+.blind-eq.is-playing span:nth-child(2) { animation-delay: 0.1s; }
+.blind-eq.is-playing span:nth-child(3) { animation-delay: 0.22s; }
+.blind-eq.is-playing span:nth-child(4) { animation-delay: 0.05s; }
+.blind-eq.is-playing span:nth-child(5) { animation-delay: 0.18s; }
+.blind-eq.is-playing span:nth-child(6) { animation-delay: 0.3s; }
+.blind-eq.is-playing span:nth-child(7) { animation-delay: 0.14s; }
+
+/* Floating sound-unlock button (only visible if mobile browser blocks autoplay) */
+.blind-unmute-btn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  padding: 11px 20px;
+  font-size: 0.92rem;
+  border-radius: 99px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .blind-setup-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .blind-setup-bar #blind-pool-select,
+  .blind-setup-bar #blind-cancel-btn,
+  .blind-setup-bar #blind-leave-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .blind-setup-bar .btn {
+    width: 100%;
+    padding: 8px 8px;
+    font-size: 0.78rem;
+  }
+  .blind-hints-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .blind-hints-row .btn {
+    padding: 6px 4px;
+    font-size: 0.68rem;
+    line-height: 1.15;
+    white-space: normal;
+    text-align: center;
+  }
+  .blind-blur-label {
+    font-size: 0.62rem;
+    padding: 3px 8px;
+  }
+}
