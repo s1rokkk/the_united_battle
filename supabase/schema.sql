@@ -1,6 +1,6 @@
 -- ============================================================
--- UNITED BATTLE v2.6 — SUPABASE SCHEMA
--- (Live Coins/Packs Delivery + Pack Inventory DB + IP/Anti-Alt)
+-- UNITED BATTLE v2.7 — SUPABASE SCHEMA
+-- (Global New Year Event Realtime + Live Grants + Pack DB + Anti-Alt)
 -- Выполните этот скрипт целиком в Supabase Dashboard -> SQL Editor
 -- ============================================================
 
@@ -13,7 +13,7 @@ create table if not exists public.profiles (
   is_banned boolean not null default false,
   coins integer not null default 600,
   ud numeric(12,2) not null default 0,
-  pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0}'::jsonb,
+  pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0,"new_year":0}'::jsonb,
   total_packs integer not null default 0,
   collection jsonb not null default '[]'::jsonb,
   card_upgrades jsonb not null default '{}'::jsonb,
@@ -39,7 +39,7 @@ create table if not exists public.profiles (
 alter table public.profiles add column if not exists is_admin boolean not null default false;
 alter table public.profiles add column if not exists is_banned boolean not null default false;
 alter table public.profiles add column if not exists ud numeric(12,2) not null default 0;
-alter table public.profiles add column if not exists pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0}'::jsonb;
+alter table public.profiles add column if not exists pack_counts jsonb not null default '{"free":0,"rare":0,"super_rare":0,"epic":0,"mythic":0,"legendary":0,"elite":0,"new_year":0}'::jsonb;
 alter table public.profiles add column if not exists total_packs integer not null default 0;
 alter table public.profiles add column if not exists card_upgrades jsonb not null default '{}'::jsonb;
 alter table public.profiles add column if not exists last_daily_msk text;
@@ -65,7 +65,8 @@ set
     'epic',       coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'epic'), 0),
     'mythic',     coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'mythic'), 0),
     'legendary',  coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'legendary'), 0),
-    'elite',      coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'elite'), 0)
+    'elite',      coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'elite'), 0),
+    'new_year',   coalesce((select count(*) from jsonb_array_elements_text(coalesce(p.quests_data->'packInventory', '[]'::jsonb)) x where x = 'new_year'), 0)
   ),
   total_packs = case
     when jsonb_typeof(p.quests_data->'packInventory') = 'array'
@@ -123,7 +124,6 @@ create trigger trg_protect_profile_roles
 
 -- ============================================================
 -- ТАБЛИЦА ЖИВОЙ ДОСТАВКИ И ЖУРНАЛА ВЫДАЧ (admin_grants)
--- Защищает от перезаписи баланса/паков онлайн-игроком!
 -- ============================================================
 create table if not exists public.admin_grants (
   id uuid primary key default gen_random_uuid(),
@@ -166,7 +166,6 @@ create policy "Only admins can delete grants"
   on public.admin_grants for delete
   using (public.is_current_user_admin());
 
--- Включаем Supabase Realtime для admin_grants (живая доставка)
 do $$
 begin
   alter publication supabase_realtime add table public.admin_grants;
@@ -174,7 +173,6 @@ exception when others then
   null;
 end $$;
 
--- RPC: Админ отправляет коины/UD/паки/все карты игроку в очередь живой доставки
 create or replace function public.admin_send_grant(
   p_target_user_id uuid,
   p_coins_delta integer default 0,
@@ -234,7 +232,6 @@ begin
 end;
 $$;
 
--- RPC: Игрок атомарно забирает все свои недоставленные выдачи (ровно 1 раз, без дублей)
 create or replace function public.claim_my_admin_grants()
 returns setof public.admin_grants
 language plpgsql
@@ -254,6 +251,156 @@ begin
   where target_user_id = auth.uid()
     and claimed = false
   returning *;
+end;
+$$;
+
+-- ============================================================
+-- ОБЩИЙ НОВОГОДНИЙ ИВЕНТ (global_events) — РЕАЛЬНОЕ ВРЕМЯ
+-- Автоматически: 01.01.2027 00:00 МСК -> 08.01.2027 00:00 МСК
+-- + ручное включение/выключение из админ-панели
+-- ============================================================
+create table if not exists public.global_events (
+  id text primary key,
+  title text not null default 'Новогодний ивент',
+  mode text not null default 'auto' check (mode in ('auto', 'force_on', 'force_off')),
+  starts_at timestamptz not null default '2027-01-01 00:00:00+03:00',
+  ends_at timestamptz not null default '2027-01-08 00:00:00+03:00',
+  target_wins integer not null default 1000,
+  total_wins integer not null default 0,
+  ny_packs_opened integer not null default 0,
+  updated_at timestamptz not null default timezone('utc'::text, now())
+);
+
+insert into public.global_events (
+  id, title, mode, starts_at, ends_at, target_wins, total_wins, ny_packs_opened
+) values (
+  'ny_2027',
+  'Новогодний ивент',
+  'auto',
+  '2027-01-01 00:00:00+03:00',
+  '2027-01-08 00:00:00+03:00',
+  1000,
+  0,
+  0
+)
+on conflict (id) do nothing;
+
+alter table public.global_events enable row level security;
+
+drop policy if exists "Anyone can read global events" on public.global_events;
+create policy "Anyone can read global events"
+  on public.global_events for select using (true);
+
+drop policy if exists "Only admins can modify global events" on public.global_events;
+create policy "Only admins can modify global events"
+  on public.global_events for all using (public.is_current_user_admin());
+
+do $$
+begin
+  alter publication supabase_realtime add table public.global_events;
+exception when others then
+  null;
+end $$;
+
+-- Атомарное добавление побед / открытых новогодних паков любым игроком (в реальном времени)
+create or replace function public.increment_global_event_progress(
+  p_event_id text default 'ny_2027',
+  p_wins_delta integer default 0,
+  p_packs_delta integer default 0
+)
+returns public.global_events
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.global_events;
+  v_is_admin boolean;
+  v_is_active boolean;
+  v_wins integer;
+  v_packs integer;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select * into v_row from public.global_events where id = p_event_id;
+  if v_row.id is null then
+    raise exception 'Global event not found';
+  end if;
+
+  v_is_admin := public.is_current_user_admin();
+  v_is_active := (v_row.mode = 'force_on')
+    or (v_row.mode = 'auto' and timezone('utc'::text, now()) >= v_row.starts_at and timezone('utc'::text, now()) < v_row.ends_at);
+
+  if not v_is_active and not v_is_admin then
+    return v_row;
+  end if;
+
+  if v_is_admin then
+    v_wins := greatest(-10000, least(10000, coalesce(p_wins_delta, 0)));
+    v_packs := greatest(-10000, least(10000, coalesce(p_packs_delta, 0)));
+  else
+    v_wins := greatest(0, least(1, coalesce(p_wins_delta, 0)));
+    v_packs := greatest(0, least(5, coalesce(p_packs_delta, 0)));
+  end if;
+
+  update public.global_events
+  set
+    total_wins = greatest(0, total_wins + v_wins),
+    ny_packs_opened = greatest(0, ny_packs_opened + v_packs),
+    updated_at = timezone('utc'::text, now())
+  where id = p_event_id
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+-- Админское управление режимом (auto / force_on / force_off) и сброс/правка счётчика
+create or replace function public.admin_set_global_event(
+  p_event_id text default 'ny_2027',
+  p_mode text default null,
+  p_total_wins integer default null,
+  p_ny_packs_opened integer default null
+)
+returns public.global_events
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.global_events;
+begin
+  if not public.is_current_user_admin() then
+    raise exception 'Permission denied: admin only';
+  end if;
+
+  if p_mode is not null and p_mode not in ('auto', 'force_on', 'force_off') then
+    raise exception 'Invalid event mode';
+  end if;
+
+  update public.global_events
+  set
+    mode = coalesce(p_mode, mode),
+    total_wins = case when p_total_wins is not null then greatest(0, p_total_wins) else total_wins end,
+    ny_packs_opened = case when p_ny_packs_opened is not null then greatest(0, p_ny_packs_opened) else ny_packs_opened end,
+    updated_at = timezone('utc'::text, now())
+  where id = p_event_id
+  returning * into v_row;
+
+  if v_row.id is null then
+    insert into public.global_events (id, mode, total_wins, ny_packs_opened)
+    values (
+      p_event_id,
+      coalesce(p_mode, 'auto'),
+      greatest(0, coalesce(p_total_wins, 0)),
+      greatest(0, coalesce(p_ny_packs_opened, 0))
+    )
+    returning * into v_row;
+  end if;
+
+  return v_row;
 end;
 $$;
 
@@ -370,6 +517,7 @@ create or replace view public.player_inventory_summary as
     coalesce((p.pack_counts->>'mythic')::int, 0) as mythic_packs,
     coalesce((p.pack_counts->>'legendary')::int, 0) as legendary_packs,
     coalesce((p.pack_counts->>'elite')::int, 0) as elite_packs,
+    coalesce((p.pack_counts->>'new_year')::int, 0) as new_year_packs,
     coalesce((select sum(g.coins_delta)::int from public.admin_grants g where g.target_user_id = p.id and g.claimed = false), 0) as pending_uc,
     coalesce((select sum(g.ud_delta) from public.admin_grants g where g.target_user_id = p.id and g.claimed = false), 0) as pending_ud,
     coalesce((select sum(g.pack_qty)::int from public.admin_grants g where g.target_user_id = p.id and g.claimed = false), 0) as pending_packs,
@@ -381,6 +529,8 @@ create or replace view public.player_inventory_summary as
 grant usage on schema public to anon, authenticated;
 grant select, insert, update on table public.profiles to authenticated;
 grant select, insert, update, delete on table public.admin_grants to authenticated;
+grant select on table public.global_events to anon, authenticated;
+grant insert, update on table public.global_events to authenticated;
 grant select on table public.leaderboard to anon, authenticated;
 grant select on table public.player_inventory_summary to authenticated;
 grant select on table public.custom_cards to anon, authenticated;
@@ -389,3 +539,5 @@ grant execute on function public.is_current_user_admin() to anon, authenticated;
 grant execute on function public.check_registration_allowed(text, text, text) to anon, authenticated;
 grant execute on function public.admin_send_grant(uuid, integer, numeric, text, integer, boolean, text) to authenticated;
 grant execute on function public.claim_my_admin_grants() to authenticated;
+grant execute on function public.increment_global_event_progress(text, integer, integer) to authenticated;
+grant execute on function public.admin_set_global_event(text, text, integer, integer) to authenticated;

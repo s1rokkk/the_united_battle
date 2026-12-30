@@ -69,6 +69,10 @@
 
       <nav class="nav-tabs" id="main-nav-tabs">
         <button class="nav-btn active" data-tab="home" data-i18n="navHome">Главная</button>
+        <button class="nav-btn nav-btn-ny" id="nav-event-btn" data-tab="event" style="display:none">
+          <span data-i18n="navNewYear">🎄 Новый год</span>
+          <span id="event-notif" class="notif-dot"></span>
+        </button>
         <button class="nav-btn" data-tab="mypacks">
           <span data-i18n="navMyPacks">Мои паки</span>
           <span id="mypacks-count-badge" class="nav-count-badge" style="display:none">0</span>
@@ -162,6 +166,23 @@
           </button>
           <button class="btn btn-gold" type="button" data-jump-tab="packs" data-i18n="navShop">Магазин</button>
           <button class="btn" type="button" data-jump-tab="quests" data-i18n="navQuests">Задания</button>
+        </div>
+      </div>
+
+      <!-- LIVE NEW YEAR COMMUNITY EVENT BANNER (AUTO 01.01–08.01 MSK) -->
+      <div id="home-ny-banner" class="home-ny-banner" style="display:none">
+        <div class="home-ny-left">
+          <span class="ny-live-pill">● LIVE • 01.01–08.01 МСК</span>
+          <h2>🎄 Новогодний общий ивент</h2>
+          <p id="home-ny-sub">Набираем 1 000 побед всем сайтом и открываем Новогодние паки со всеми редкостями!</p>
+          <div class="home-ny-bar-wrap">
+            <div class="ny-mini-track"><div id="home-ny-bar-fill" class="ny-mini-fill" style="width:0%"></div></div>
+            <span id="home-ny-progress-txt" class="home-ny-progress-txt">0 / 1 000 побед</span>
+          </div>
+        </div>
+        <div class="home-ny-right">
+          <div id="home-ny-countdown" class="home-ny-countdown">До конца: --д --:--:--</div>
+          <button class="btn btn-gold" type="button" data-jump-tab="event">🎄 Открыть ивент →</button>
         </div>
       </div>
 
@@ -342,6 +363,103 @@
             <button class="btn btn-gold btn-sm" type="button" data-jump-tab="packs" data-i18n="goToShop">В магазин →</button>
           </div>
         </article>
+      </div>
+    </section>
+
+    <!-- NEW YEAR GLOBAL COMMUNITY EVENT (01.01 00:00 MSK -> 08.01 00:00 MSK) -->
+    <section id="sec-event" class="section">
+      <div class="ny-hero">
+        <div class="ny-snow-layer" aria-hidden="true"></div>
+        <div class="ny-hero-top">
+          <span id="ny-status-pill" class="ny-live-pill">● LIVE • ОБЩИЙ ИВЕНТ</span>
+          <span id="ny-schedule-pill" class="ny-schedule-pill">01.01 00:00 МСК — 08.01 00:00 МСК</span>
+        </div>
+        <h1 class="ny-hero-title">🎄 Новогодний общий ивент</h1>
+        <p class="ny-hero-sub">
+          Объединяемся всем сайтом! Каждая победа любого игрока в мини-играх (12 Points Drop и выигрыш в Ракетке от 1.20x) пополняет общую шкалу в реальном времени и открывает награды для всех.
+        </p>
+        <div class="ny-hero-stats">
+          <div class="ny-stat-pill">
+            <span>Общий счёт сайта</span>
+            <strong id="ny-total-wins-big">0 / 1 000</strong>
+          </div>
+          <div class="ny-stat-pill">
+            <span>Ваш вклад</span>
+            <strong id="ny-my-wins">0 побед</strong>
+          </div>
+          <div class="ny-stat-pill">
+            <span>Новогодних паков открыто</span>
+            <strong id="ny-packs-opened-big">0</strong>
+          </div>
+          <div class="ny-stat-pill is-timer">
+            <span id="ny-timer-label">До конца ивента (МСК)</span>
+            <strong id="ny-countdown-clock">--д --:--:--</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- REALTIME COMMUNITY PROGRESS BAR -->
+      <div class="ny-progress-card">
+        <div class="ny-progress-head">
+          <div>
+            <h3>🏆 Шкала побед всего сайта <span class="ny-realtime-dot">● LIVE</span></h3>
+            <p style="font-size:0.82rem;color:var(--muted);margin-top:2px">Обновляется мгновенно после каждой победы любого игрока.</p>
+          </div>
+          <div class="ny-progress-pct" id="ny-progress-pct">0%</div>
+        </div>
+
+        <div class="ny-track-wrap">
+          <div class="ny-track">
+            <div id="ny-track-fill" class="ny-track-fill" style="width:0%"></div>
+          </div>
+          <div id="ny-track-markers" class="ny-track-markers"></div>
+        </div>
+
+        <div class="ny-progress-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-home-game="drop">🎵 Играть в 12 Points Drop</button>
+          <button class="btn btn-gold btn-sm" type="button" data-home-game="rocket">🚀 Играть в Ракетку</button>
+          <button id="ny-refresh-btn" class="btn btn-sm" type="button">↻ Обновить</button>
+        </div>
+      </div>
+
+      <!-- 5 INTERMEDIATE & GRAND MILESTONE REWARDS -->
+      <div class="section-header" style="margin-top:22px;margin-bottom:14px">
+        <div>
+          <h2 style="font-size:1.35rem">🎁 Промежуточные награды ивента</h2>
+          <p style="color:var(--muted);font-size:0.86rem">Как только сайт достигает отметки, каждый игрок может забрать награду!</p>
+        </div>
+      </div>
+      <div id="ny-milestones-grid" class="ny-milestones-grid"></div>
+
+      <!-- LIMITED-TIME NEW YEAR PACK (ALL 7 RARITIES!) -->
+      <div class="ny-pack-showcase" id="ny-pack-showcase">
+        <div class="ny-pack-showcase-foil pack-new_year">
+          <div class="pack-foil">
+            <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
+            <div class="pack-foil-tier">🎄 NEW YEAR PACK</div>
+            <div class="pack-foil-bar">3 CARDS • ALL RARITIES</div>
+          </div>
+        </div>
+        <div class="ny-pack-showcase-info">
+          <span class="cb-kicker">ЛИМИТИРОВАННЫЙ ПАК ИВЕНТА</span>
+          <h2>🎄 Новогодний пак (Все редкости!)</h2>
+          <p style="color:var(--muted);font-size:0.9rem;line-height:1.45;margin:6px 0 12px">
+            Специальный праздничный пак, в котором может выпасть <strong>любая из 7 редкостей</strong> — от Обычной до <strong>Сверхлегендарной (&gt;100 OVR)</strong>! Доступен только во время Новогоднего ивента.
+          </p>
+          <div class="ny-odds-pills">
+            <span class="pack-db-pill pk-free">Common 32%</span>
+            <span class="pack-db-pill pk-rare">Rare 26%</span>
+            <span class="pack-db-pill pk-super_rare">S.Rare 18%</span>
+            <span class="pack-db-pill pk-epic">Epic 12%</span>
+            <span class="pack-db-pill pk-mythic">Mythic 7%</span>
+            <span class="pack-db-pill pk-legendary">Legendary 4%</span>
+            <span class="pack-db-pill pk-elite">Ultra 1%</span>
+          </div>
+          <div class="ny-pack-showcase-btns">
+            <button id="ny-buy-pack-btn" class="btn btn-gold" type="button">🎄 Купить Новогодний пак (900 UC)</button>
+            <button class="btn" type="button" data-jump-tab="mypacks">Открыть «Мои паки»</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -836,6 +954,7 @@
             <button class="btn btn-sm" data-adm-free-pack="mythic">Mythic</button>
             <button class="btn btn-gold btn-sm" data-adm-free-pack="legendary">Legendary</button>
             <button class="btn btn-ultra btn-sm" data-adm-free-pack="elite">Elite</button>
+            <button class="btn btn-gold btn-sm" data-adm-free-pack="new_year">🎄 New Year</button>
           </div>
           <div style="font-size:0.78rem;color:var(--muted);margin-bottom:6px;font-weight:600">Grant Specific Card:</div>
           <div class="admin-row">
@@ -882,6 +1001,25 @@
             <input id="adm-yt" class="input" placeholder="YouTube ID (optional)" />
           </div>
           <button id="adm-save-card-btn" class="btn btn-primary" style="width:100%">Save Card</button>
+        </div>
+
+        <div class="admin-panel-card adm-ny-card" id="adm-ny-event-card" style="grid-column:1/-1">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <h3 style="margin-bottom:3px">🎄 Новогодний общий ивент (01.01 00:00 — 08.01 00:00 МСК)</h3>
+              <p id="adm-ny-status-text" style="font-size:0.84rem;color:var(--muted)">Загрузка статуса ивента...</p>
+            </div>
+            <span id="adm-ny-counts-pill" class="econ-stat-chip is-uc">🏆 Побед: 0 / 1000 • 🎁 Паков: 0</span>
+          </div>
+          <div class="adm-ny-controls">
+            <button id="adm-ny-force-on-btn" class="btn btn-sm btn-success" type="button">🟢 Включить ивент сейчас</button>
+            <button id="adm-ny-auto-btn" class="btn btn-sm btn-primary" type="button">🕒 Авто-режим (01.01–08.01 МСК)</button>
+            <button id="adm-ny-force-off-btn" class="btn btn-sm btn-danger" type="button">🔴 Выключить ивент</button>
+            <button id="adm-ny-open-page-btn" class="btn btn-sm btn-gold" type="button">👁 Открыть страницу ивента</button>
+            <button id="adm-ny-add-10-btn" class="btn btn-sm" type="button">+10 побед (тест)</button>
+            <button id="adm-ny-add-100-btn" class="btn btn-sm" type="button">+100 побед (тест)</button>
+            <button id="adm-ny-reset-btn" class="btn btn-sm btn-danger" type="button">↺ Сбросить прогресс</button>
+          </div>
         </div>
 
         <div class="admin-panel-card" style="grid-column:1/-1">
@@ -1113,6 +1251,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v2.6</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v2.7</div>
 </body>
 </html>

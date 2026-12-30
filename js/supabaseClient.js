@@ -2,7 +2,7 @@ import { APP_CONFIG } from "./config.js";
 
 let supabase = null;
 
-export const PACK_KEYS = ["free", "rare", "super_rare", "epic", "mythic", "legendary", "elite"];
+export const PACK_KEYS = ["free", "rare", "super_rare", "epic", "mythic", "legendary", "elite", "new_year"];
 
 export function computePackCounts(packInventory) {
   const counts = {
@@ -12,7 +12,8 @@ export function computePackCounts(packInventory) {
     epic: 0,
     mythic: 0,
     legendary: 0,
-    elite: 0
+    elite: 0,
+    new_year: 0
   };
   if (Array.isArray(packInventory)) {
     for (const id of packInventory) {
@@ -516,6 +517,143 @@ export async function subscribeToAdminGrants(userId, onGrantSignal) {
     },
     (payload) => {
       onGrantSignal?.({ source: "postgres", payload: payload?.new || {} });
+    }
+  );
+
+  ch.subscribe();
+
+  return async () => {
+    try { await ch.unsubscribe(); } catch {}
+  };
+}
+
+
+// ============================================================
+// GLOBAL NEW YEAR EVENT (global_events + Realtime Sync)
+// ============================================================
+export async function fetchGlobalEvent(eventId = "ny_2027") {
+  const client = await initSupabase();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("global_events")
+      .select("*")
+      .eq("id", eventId)
+      .single();
+    if (error) return null;
+    return data || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function broadcastGlobalEventUpdate(eventId = "ny_2027", eventRow = null) {
+  const client = await initSupabase();
+  if (!client) return;
+  const ch = client.channel(`ub_global_event_${eventId}`, {
+    config: { broadcast: { self: false, ack: false } }
+  });
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
+      resolve();
+    };
+    const guard = setTimeout(finish, 2000);
+    ch.subscribe(async (status) => {
+      if (status === "SUBSCRIBED") {
+        try {
+          await ch.send({
+            type: "broadcast",
+            event: "event_updated",
+            payload: { eventId, row: eventRow, at: Date.now() }
+          });
+        } catch {}
+        finish();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        finish();
+      }
+    });
+  });
+  try { await ch.unsubscribe(); } catch {}
+}
+
+export async function incrementGlobalEventProgress(eventId = "ny_2027", { winsDelta = 0, packsDelta = 0 } = {}) {
+  const client = await initSupabase();
+  if (!client) return null;
+  const { data, error } = await client.rpc("increment_global_event_progress", {
+    p_event_id: eventId,
+    p_wins_delta: Math.trunc(Number(winsDelta) || 0),
+    p_packs_delta: Math.trunc(Number(packsDelta) || 0)
+  });
+  if (error) {
+    console.warn("increment_global_event_progress error:", error.message || error);
+    return null;
+  }
+  if (data) {
+    broadcastGlobalEventUpdate(eventId, data).catch(() => {});
+  }
+  return data || null;
+}
+
+export async function adminSetGlobalEvent(eventId = "ny_2027", { mode = null, totalWins = null, nyPacksOpened = null } = {}) {
+  const client = await initSupabase();
+  if (!client) throw new Error("Сервер базы данных не подключён.");
+  const { data, error } = await client.rpc("admin_set_global_event", {
+    p_event_id: eventId,
+    p_mode: mode,
+    p_total_wins: totalWins !== null && totalWins !== undefined ? Math.trunc(Number(totalWins)) : null,
+    p_ny_packs_opened: nyPacksOpened !== null && nyPacksOpened !== undefined ? Math.trunc(Number(nyPacksOpened)) : null
+  });
+  if (!error && data) {
+    broadcastGlobalEventUpdate(eventId, data).catch(() => {});
+    return data;
+  }
+
+  // Fallback if RPC not yet deployed but table exists
+  const msg = String(error?.message || "");
+  if (/admin_set_global_event/i.test(msg) || error?.code === "PGRST202") {
+    const patch = { updated_at: new Date().toISOString() };
+    if (mode !== null) patch.mode = mode;
+    if (totalWins !== null && totalWins !== undefined) patch.total_wins = Math.max(0, Math.trunc(Number(totalWins)));
+    if (nyPacksOpened !== null && nyPacksOpened !== undefined) patch.ny_packs_opened = Math.max(0, Math.trunc(Number(nyPacksOpened)));
+    const { data: upd, error: updErr } = await client
+      .from("global_events")
+      .update(patch)
+      .eq("id", eventId)
+      .select()
+      .single();
+    if (updErr) throw updErr;
+    if (upd) broadcastGlobalEventUpdate(eventId, upd).catch(() => {});
+    return upd;
+  }
+  throw error;
+}
+
+export async function subscribeToGlobalEvent(eventId = "ny_2027", onUpdate) {
+  const client = await initSupabase();
+  if (!client) return () => {};
+
+  const ch = client.channel(`ub_global_event_${eventId}`, {
+    config: { broadcast: { self: false } }
+  });
+
+  ch.on("broadcast", { event: "event_updated" }, (msg) => {
+    onUpdate?.({ source: "broadcast", row: msg?.payload?.row || null });
+  });
+
+  ch.on(
+    "postgres_changes",
+    {
+      event: "*",
+      schema: "public",
+      table: "global_events",
+      filter: `id=eq.${eventId}`
+    },
+    (payload) => {
+      onUpdate?.({ source: "postgres", row: payload?.new || null });
     }
   );
 

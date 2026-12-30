@@ -31,7 +31,11 @@ import {
   claimMyAdminGrants,
   fetchPendingGrantsAdmin,
   subscribeToAdminGrants,
-  pingUserInbox
+  pingUserInbox,
+  fetchGlobalEvent,
+  incrementGlobalEventProgress,
+  adminSetGlobalEvent,
+  subscribeToGlobalEvent
 } from "./supabaseClient.js";
 import {
   isMuted,
@@ -183,6 +187,18 @@ const PACKS = [
     count: 3,
     oddsLabel: "50% Mythic • 35% Legendary • 15% Ultra Legendary!",
     weights: { mythic: 50, legendary: 35, ultra_legendary: 15 }
+  },
+  {
+    id: "new_year",
+    i18nKey: "packNewYear",
+    name: "New Year Pack",
+    shortName: "NEW YEAR",
+    starIcon: "🎄",
+    price: 900,
+    count: 3,
+    eventOnly: "ny_2027",
+    oddsLabel: "ВСЕ РЕДКОСТИ: 32% Common • 26% Rare • 18% S.Rare • 12% Epic • 7% Mythic • 4% Leg • 1% Ultra!",
+    weights: { common: 32, rare: 26, super_rare: 18, epic: 12, mythic: 7, legendary: 4, ultra_legendary: 1 }
   }
 ];
 
@@ -201,14 +217,14 @@ const DAILY_GIFTS = [
 // QUESTS SYSTEM (DAILY BY MSK + PERMANENT MILESTONES)
 // ============================================================
 const DAILY_QUESTS = [
-  { id: "d_free5",   title: "Первые Паки",   desc: "Открой 5 бесплатных Паков сегодня",         key: "freeDrops",      target: 5,  reward: 90 },
-  { id: "d_free25",  title: "Мастер паков",        desc: "Открой 25 бесплатных Паков сегодня",        key: "freeDrops",      target: 25, reward: 220 },
-  { id: "d_paid1",   title: "Премиум-пак",         desc: "Открой 1 платный Пак сегодня",              key: "paidDrops",      target: 1,  reward: 180 },
-  { id: "d_battle1", title: "Выход на сцену",       desc: "Сыграй 1 баттл составов (5 раундов)",              key: "battlesPlayed",  target: 1,  reward: 140 },
-  { id: "d_win2",    title: "Триумфатор",           desc: "Победи в 2 баттлах составов",                      key: "battlesWon",     target: 2,  reward: 300 },
-  { id: "d_blitz6",  title: "Музыкальная интуиция", desc: "Угадай 6 карт в Блиц-дуэли",                       key: "blitzCorrect",   target: 6,  reward: 160 },
-  { id: "d_streak5", title: "Горячая серия",        desc: "Сделай серию из 5 верных ответов в Блиц-дуэли",    key: "blitzBestToday", target: 5,  reward: 260 },
-  { id: "d_evo1",    title: "Эволюция редкости",    desc: "Повысь редкость любой карты за 5 повторок",        key: "upgradesToday",  target: 1,  reward: 350 }
+  { id: "d_free5",       title: "Первые паки",          desc: "Забери 5 бесплатных паков сегодня",                      key: "freeDrops",     target: 5,  reward: 90 },
+  { id: "d_free25",      title: "Мастер паков",         desc: "Забери 25 бесплатных паков сегодня",                     key: "freeDrops",     target: 25, reward: 220 },
+  { id: "d_paid1",       title: "Премиум-пак",          desc: "Купи 1 платный пак в магазине сегодня",                  key: "paidDrops",     target: 1,  reward: 180 },
+  { id: "d_drop1",       title: "Выход на сцену",       desc: "Сыграй 1 матч в 12 Points Drop (3 раунда)",              key: "dropPlayed",    target: 1,  reward: 150 },
+  { id: "d_drop_win2",   title: "Триумфатор сцены",     desc: "Одержи 2 победы в 12 Points Drop",                       key: "dropWon",       target: 2,  reward: 300 },
+  { id: "d_drop_hits30", title: "Чувство ритма",        desc: "Попади 30 раз по нотам в 12 Points Drop",                key: "dropHits",      target: 30, reward: 170 },
+  { id: "d_rocket_win2", title: "Космический профит",   desc: "Забери выигрыш в Ракетке 2 раза (с плюсом)",             key: "rocketWon",     target: 2,  reward: 200 },
+  { id: "d_evo1",        title: "Эволюция редкости",    desc: "Повысь редкость любой карты за 5 повторок",              key: "upgradesToday", target: 1,  reward: 350 }
 ];
 
 const MILESTONE_QUESTS = [
@@ -218,7 +234,8 @@ const MILESTONE_QUESTS = [
   { id: "m_squad5",  title: "Полная пятёрка",       desc: "Собери полный состав из 5 карточек",               getVal: () => state.squad.filter(Boolean).length, target: 5, reward: 200 },
   { id: "m_evo1",    title: "Первая прокачка",      desc: "Улучши любую карточку через 5 повторок",           getVal: () => Object.values(state.cardUpgrades || {}).reduce((a, b) => a + b, 0), target: 1, reward: 250 },
   { id: "m_ultra1",  title: "Сверхлегенда (>100)",  desc: "Прокачай Легендарную карту в Сверхлегендарную",    getVal: () => countUltraLegendaries(), target: 1, reward: 2500 },
-  { id: "m_wins10",  title: "Ветеран сцены",        desc: "Одержи 10 побед в баттлах составов",               getVal: () => state.wins || 0, target: 10, reward: 1000 }
+  { id: "m_wins10",  title: "Ветеран сцены",        desc: "Одержи 10 побед в 12 Points Drop",                 getVal: () => state.wins || 0, target: 10, reward: 1000 },
+  { id: "m_wins50",  title: "Легенда сцены",        desc: "Одержи 50 побед в 12 Points Drop",                 getVal: () => state.wins || 0, target: 50, reward: 3000 }
 ];
 
 const DIFFICULTIES = {
@@ -418,7 +435,8 @@ function syncDrawerNotifDot() {
   const questsVis = document.getElementById("quests-notif")?.classList.contains("visible");
   const isCompact = window.matchMedia && window.matchMedia("(max-width: 1024px)").matches;
   const colVis = isCompact && document.getElementById("collection-notif")?.classList.contains("visible");
-  drawerDot.classList.toggle("visible", Boolean(dailyVis || questsVis || colVis));
+  const evVis = isCompact && document.getElementById("event-notif")?.classList.contains("visible");
+  drawerDot.classList.toggle("visible", Boolean(dailyVis || questsVis || colVis || evVis));
 }
 
 function updateDailyNotificationDot() {
@@ -862,6 +880,10 @@ function saveState() {
   updateCollectionNotifDot();
   if (document.getElementById("sec-home")?.classList.contains("active")) {
     renderHomeDashboard({ refreshLeaderboard: false });
+  }
+  syncNewYearEventVisibility();
+  if (document.getElementById("sec-event")?.classList.contains("active")) {
+    renderNewYearEventPage();
   }
 }
 
@@ -1363,6 +1385,7 @@ function renderPacks() {
   const freeLeft = getFreeDropsRemaining();
 
   PACKS.forEach(pack => {
+    if (pack.eventOnly === "ny_2027" && !isNewYearEventActive()) return;
     const box = document.createElement("div");
     box.className = `pack-box pack-${pack.id}`;
     const btnClass = pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : pack.isFree ? "btn-success" : "btn-primary";
@@ -1451,6 +1474,9 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
     pulled.push({ card: picked, isDuplicate: prevCount > 0, newCount: prevCount + 1 });
   }
 
+  if (pack.id === "new_year") {
+    recordNewYearPackOpened(1);
+  }
   saveState();
   renderPacks();
   renderCollection();
@@ -2496,7 +2522,8 @@ function formatPackShortName(packId) {
     epic: "Epic",
     mythic: "Mythic",
     legendary: "Leg",
-    elite: "Elite"
+    elite: "Elite",
+    new_year: "🎄 NY"
   };
   return map[packId] || packId;
 }
@@ -2552,7 +2579,7 @@ function exportAdminEconomyCsv() {
   const headers = [
     "username", "coins_uc", "ud", "cards_count", "total_packs",
     "free_packs", "rare_packs", "super_rare_packs", "epic_packs",
-    "mythic_packs", "legendary_packs", "elite_packs",
+    "mythic_packs", "legendary_packs", "elite_packs", "new_year_packs",
     "pending_uc", "pending_packs", "wins", "losses", "last_ip"
   ];
   const pendingByUser = new Map();
@@ -2576,7 +2603,7 @@ function exportAdminEconomyCsv() {
       Number(u.ud || 0).toFixed(2),
       Array.isArray(u.collection) ? u.collection.length : 0,
       totalP,
-      pc.free, pc.rare, pc.super_rare, pc.epic, pc.mythic, pc.legendary, pc.elite,
+      pc.free, pc.rare, pc.super_rare, pc.epic, pc.mythic, pc.legendary, pc.elite, pc.new_year,
       pend.uc, pend.packs,
       u.wins ?? 0,
       u.losses ?? 0,
@@ -3693,6 +3720,7 @@ async function handleCloudUserSignedIn(user) {
 // ============================================================
 const TAB_TO_ROUTE = {
   home:       "/HomePage",
+  event:      "/NewYearEventPage",
   mypacks:    "/MyPacksPage",
   packs:      "/ShopPage",
   collection: "/CollectionPage",
@@ -3710,6 +3738,7 @@ const ROUTE_TO_TAB = Object.fromEntries(
 
 const TAB_PAGE_TITLES = {
   home:       "Home",
+  event:      "New Year Event",
   mypacks:    "My Packs",
   packs:      "Shop",
   collection: "Collection Book",
@@ -3730,6 +3759,7 @@ function resolveTabFromLocation() {
   const lower = rawPath.toLowerCase();
   if (ROUTE_TO_TAB[lower]) return ROUTE_TO_TAB[lower];
   if (lower === "/home") return "home";
+  if (lower === "/event" || lower === "/newyear" || lower === "/newyearevent") return "event";
   if (lower === "/shop") return "packs";
   if (lower === "/profile") return "profile";
   if (lower === "/collection") return "collection";
@@ -3742,6 +3772,7 @@ function resolveTabFromLocation() {
 function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (!TAB_TO_ROUTE[tab]) tab = "home";
   if (tab === "admin" && !isAdminUser()) tab = "home";
+  if (tab === "event" && !isNewYearEventActive() && !isAdminUser()) tab = "home";
 
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
   document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
@@ -3780,7 +3811,8 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (tab === "battle") { renderDropSquadPicker(); renderDifficultySelector(); }
   if (tab === "quests") renderQuests();
   if (tab === "squad") renderSquad();
-  if (tab === "admin") loadAdminUsersList();
+  if (tab === "event") { renderNewYearEventPage(); refreshGlobalEventFromCloud().catch(() => {}); }
+  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); refreshGlobalEventFromCloud().catch(() => {}); }
 }
 
 // ---------------- Navigation & Boot ----------------
@@ -4103,6 +4135,8 @@ function bindLanguagePicker() {
   }
 
   syncAuthGateUI({ checking: false });
+  syncNewYearEventVisibility();
+  renderAdminNewYearCard();
   renderHomeDashboard({ refreshLeaderboard: true });
 }
 
@@ -4340,14 +4374,19 @@ function finalizeDropResultsUI() {
   let badge = "MATCH COMPLETE";
   let title = isBotMatch ? "Итоги матча (vs Stage Bot)" : `Онлайн-матч vs ${rivalName}`;
 
+  addDailyQuestProgress("dropPlayed", 1);
   if (opponentDisconnected) {
     rewardUc += 15;
     state.wins++;
+    addDailyQuestProgress("dropWon", 1);
+    recordNewYearEventWin(1);
     badge = "ТЕХНИЧЕСКАЯ ПОБЕДА (+15 UC)";
     playWin();
   } else if (dropGame.totalScore > rivalScore) {
     rewardUc += 15;
     state.wins++;
+    addDailyQuestProgress("dropWon", 1);
+    recordNewYearEventWin(1);
     badge = "ПОБЕДА (+15 UC БОНУС)";
     playWin();
   } else if (dropGame.totalScore < rivalScore) {
@@ -4717,6 +4756,7 @@ function handleDropHit(cat) {
     dropGame.notes.splice(idx, 1);
     dropGame.totalHits++;
     dropGame.combo++;
+    addDailyQuestProgress("dropHits", 1);
     const comboMult = Math.min(8, 1 + Math.floor(dropGame.combo / 4));
     const pts = Math.round(12 * comboMult * rInfo.mult);
     dropGame.roundScore += pts;
@@ -5075,6 +5115,12 @@ function bindRocketGame() {
     const payout = rocket.cur === "ud" ? Number((rocket.bet * rocket.mult).toFixed(2)) : Math.floor(rocket.bet * rocket.mult);
     if (rocket.cur === "ud") state.ud = Number(((state.ud || 0) + payout).toFixed(2));
     else state.coins += payout;
+    if (payout > rocket.bet) {
+      addDailyQuestProgress("rocketWon", 1);
+      if (rocket.mult >= 1.2) {
+        recordNewYearEventWin(1);
+      }
+    }
     saveState();
     playWin();
 
@@ -6044,7 +6090,578 @@ async function initUpdateChecker() {
   });
 }
 
+
+// ============================================================
+// GLOBAL NEW YEAR COMMUNITY EVENT (01.01 00:00 -> 08.01 00:00 MSK)
+// ============================================================
+const NY_EVENT_ID = "ny_2027";
+const NY_EVENT_LOCAL_KEY = "ub_ny_event_local_v1";
+const NY_EVENT_DEFAULT_START = "2027-01-01T00:00:00+03:00";
+const NY_EVENT_DEFAULT_END = "2027-01-08T00:00:00+03:00";
+
+const NY_EVENT_MILESTONES = [
+  {
+    id: "ny_100",
+    target: 100,
+    type: "packs",
+    packId: "rare",
+    qty: 3,
+    icon: "🟢",
+    title: "3 Редких пака",
+    desc: "Отправятся прямо в раздел «Мои паки»."
+  },
+  {
+    id: "ny_250",
+    target: 250,
+    type: "coins",
+    coins: 750,
+    icon: "🪙",
+    title: "+750 UC",
+    desc: "Мгновенное пополнение баланса United Coins."
+  },
+  {
+    id: "ny_500",
+    target: 500,
+    type: "random_epic",
+    icon: "🟣",
+    title: "Рандомная Эпик карта",
+    desc: "Случайная карта базовой редкости Epic в коллекцию."
+  },
+  {
+    id: "ny_750",
+    target: 750,
+    type: "choice_750",
+    icon: "🔴",
+    title: "Мифик пак ИЛИ 1 500 UC",
+    desc: "Выберите сами: Мифический пак или 1 500 коинов."
+  },
+  {
+    id: "ny_1000",
+    target: 1000,
+    type: "elite_ud",
+    packId: "elite",
+    qty: 1,
+    ud: 10,
+    icon: "💎",
+    title: "Элитный пак + 10 UD",
+    desc: "Главный новогодний приз за 1 000 побед всего сайта!",
+    isGrand: true
+  }
+];
+
+let nyEvent = {
+  id: NY_EVENT_ID,
+  title: "Новогодний ивент",
+  mode: "auto", // "auto" | "force_on" | "force_off"
+  starts_at: NY_EVENT_DEFAULT_START,
+  ends_at: NY_EVENT_DEFAULT_END,
+  target_wins: 1000,
+  total_wins: 0,
+  ny_packs_opened: 0,
+  updated_at: null
+};
+
+let nyEventUnsubscribe = null;
+let nyEventLastActive = null;
+
+function loadLocalNyEvent() {
+  try {
+    const raw = localStorage.getItem(NY_EVENT_LOCAL_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      nyEvent = { ...nyEvent, ...parsed };
+    }
+  } catch {}
+}
+
+function saveLocalNyEvent() {
+  try {
+    localStorage.setItem(NY_EVENT_LOCAL_KEY, JSON.stringify(nyEvent));
+  } catch {}
+}
+
+function getNyEventTimeBounds() {
+  const startMs = Date.parse(nyEvent.starts_at || NY_EVENT_DEFAULT_START) || Date.parse(NY_EVENT_DEFAULT_START);
+  const endMs = Date.parse(nyEvent.ends_at || NY_EVENT_DEFAULT_END) || Date.parse(NY_EVENT_DEFAULT_END);
+  return { startMs, endMs };
+}
+
+function isNewYearEventActive(nowMs = Date.now()) {
+  if (nyEvent.mode === "force_on") return true;
+  if (nyEvent.mode === "force_off") return false;
+  const { startMs, endMs } = getNyEventTimeBounds();
+  return nowMs >= startMs && nowMs < endMs;
+}
+
+function formatCountdownDuration(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const hh = String(h).padStart(2, "0");
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return d > 0 ? `${d}д ${hh}:${mm}:${ss}` : `${hh}:${mm}:${ss}`;
+}
+
+function getNyClaimedMap() {
+  ensureMskDailyFreshness();
+  if (!state.quests.ny2027Claimed || typeof state.quests.ny2027Claimed !== "object") {
+    state.quests.ny2027Claimed = {};
+  }
+  return state.quests.ny2027Claimed;
+}
+
+function getNyReadyToClaimCount() {
+  if (!isNewYearEventActive() && !isAdminUser()) return 0;
+  const claimed = getNyClaimedMap();
+  const wins = Number(nyEvent.total_wins || 0);
+  return NY_EVENT_MILESTONES.filter(m => wins >= m.target && !claimed[m.id]).length;
+}
+
+function updateNyEventCountdownUI() {
+  const now = Date.now();
+  const { startMs, endMs } = getNyEventTimeBounds();
+  const active = isNewYearEventActive(now);
+
+  const labelEl = document.getElementById("ny-timer-label");
+  const clockEl = document.getElementById("ny-countdown-clock");
+  const homeCdEl = document.getElementById("home-ny-countdown");
+
+  let labelTxt = "До конца ивента (МСК)";
+  let clockTxt = "--:--:--";
+
+  if (nyEvent.mode === "force_off") {
+    labelTxt = "Статус ивента";
+    clockTxt = "Выключен админом";
+  } else if (now < startMs) {
+    labelTxt = active ? "Включён досрочно • старт по расп. через" : "До старта (01.01 00:00 МСК)";
+    clockTxt = formatCountdownDuration(startMs - now);
+  } else if (now < endMs) {
+    labelTxt = "До конца (08.01 00:00 МСК)";
+    clockTxt = formatCountdownDuration(endMs - now);
+  } else {
+    labelTxt = active ? "Продлён администратором" : "Ивент завершён (08.01 МСК)";
+    clockTxt = active ? "Активен вручную" : "00:00:00";
+  }
+
+  if (labelEl) labelEl.textContent = labelTxt;
+  if (clockEl) clockEl.textContent = clockTxt;
+  if (homeCdEl) homeCdEl.textContent = active ? `⏱ ${labelTxt}: ${clockTxt}` : "";
+}
+
+function syncNewYearEventVisibility() {
+  const active = isNewYearEventActive();
+  const navBtn = document.getElementById("nav-event-btn");
+  const homeBanner = document.getElementById("home-ny-banner");
+  const eventNotif = document.getElementById("event-notif");
+
+  if (navBtn) {
+    navBtn.style.display = active ? "inline-flex" : "none";
+  }
+  if (homeBanner) {
+    homeBanner.style.display = active ? "flex" : "none";
+    if (active) {
+      const target = Math.max(1, Number(nyEvent.target_wins || 1000));
+      const wins = Number(nyEvent.total_wins || 0);
+      const pct = Math.min(100, (wins / target) * 100);
+      const fill = document.getElementById("home-ny-bar-fill");
+      const txt = document.getElementById("home-ny-progress-txt");
+      if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+      if (txt) txt.textContent = `${wins.toLocaleString("ru-RU")} / ${target.toLocaleString("ru-RU")} побед`;
+    }
+  }
+
+  if (eventNotif) {
+    eventNotif.classList.toggle("visible", active && getNyReadyToClaimCount() > 0);
+  }
+  syncDrawerNotifDot();
+  updateNyEventCountdownUI();
+
+  if (nyEventLastActive !== null && nyEventLastActive !== active) {
+    renderPacks();
+    if (active) {
+      toast("🎄 Новогодний общий ивент начался! Открыта страница ивента и Новогодний пак!");
+    } else {
+      if (document.getElementById("sec-event")?.classList.contains("active") && !isAdminUser()) {
+        navigateToTab("home", { push: true });
+      }
+      toast("❄️ Новогодний общий ивент завершён!");
+    }
+  }
+  nyEventLastActive = active;
+}
+
+function renderAdminNewYearCard() {
+  const statusEl = document.getElementById("adm-ny-status-text");
+  const countsEl = document.getElementById("adm-ny-counts-pill");
+  if (!statusEl || !countsEl) return;
+
+  const active = isNewYearEventActive();
+  const modeLabels = {
+    auto: active ? "🟢 АКТИВЕН (Авто-расписание 01.01–08.01 МСК)" : "⏳ ВЫКЛЮЧЕН (Авто: включится ровно 01.01 в 00:00 МСК)",
+    force_on: "🟢 ВКЛЮЧЁН ВРУЧНУЮ (виден всем игрокам сейчас)",
+    force_off: "🔴 ВЫКЛЮЧЕН ВРУЧНУЮ (скрыт у всех игроков)"
+  };
+  statusEl.textContent = modeLabels[nyEvent.mode] || modeLabels.auto;
+  countsEl.textContent = `🏆 Побед: ${Number(nyEvent.total_wins || 0).toLocaleString("ru-RU")} / ${Number(nyEvent.target_wins || 1000).toLocaleString("ru-RU")} • 🎁 Паков: ${Number(nyEvent.ny_packs_opened || 0).toLocaleString("ru-RU")}`;
+
+  document.getElementById("adm-ny-force-on-btn")?.classList.toggle("is-active-mode", nyEvent.mode === "force_on");
+  document.getElementById("adm-ny-auto-btn")?.classList.toggle("is-active-mode", nyEvent.mode === "auto");
+  document.getElementById("adm-ny-force-off-btn")?.classList.toggle("is-active-mode", nyEvent.mode === "force_off");
+}
+
+function renderNewYearEventPage() {
+  const active = isNewYearEventActive();
+  const target = Math.max(1, Number(nyEvent.target_wins || 1000));
+  const wins = Number(nyEvent.total_wins || 0);
+  const packsOpened = Number(nyEvent.ny_packs_opened || 0);
+  const pct = Math.min(100, Math.round((wins / target) * 1000) / 10);
+  const myWins = Number(state.quests?.ny2027MyWins || 0);
+
+  const statusPill = document.getElementById("ny-status-pill");
+  if (statusPill) {
+    if (active) {
+      statusPill.textContent = nyEvent.mode === "force_on" ? "● LIVE • ВКЛЮЧЁН АДМИНОМ" : "● LIVE • ОБЩИЙ ИВЕНТ";
+      statusPill.classList.remove("is-off");
+    } else {
+      statusPill.textContent = isAdminUser() ? "👁 ПРЕДПРОСМОТР АДМИНА (ВЫКЛ)" : "❄️ ИВЕНТ НЕ АКТИВЕН";
+      statusPill.classList.add("is-off");
+    }
+  }
+
+  const bigWins = document.getElementById("ny-total-wins-big");
+  const myWinsEl = document.getElementById("ny-my-wins");
+  const packsBig = document.getElementById("ny-packs-opened-big");
+  const pctEl = document.getElementById("ny-progress-pct");
+  const fillEl = document.getElementById("ny-track-fill");
+
+  if (bigWins) bigWins.textContent = `${wins.toLocaleString("ru-RU")} / ${target.toLocaleString("ru-RU")}`;
+  if (myWinsEl) myWinsEl.textContent = `${myWins} побед`;
+  if (packsBig) packsBig.textContent = packsOpened.toLocaleString("ru-RU");
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (fillEl) fillEl.style.width = `${Math.min(100, (wins / target) * 100)}%`;
+
+  updateNyEventCountdownUI();
+
+  // Markers along the bar
+  const markersWrap = document.getElementById("ny-track-markers");
+  if (markersWrap) {
+    markersWrap.innerHTML = NY_EVENT_MILESTONES.map((m, idx) => {
+      const leftPct = Math.min(100, (m.target / target) * 100);
+      const reached = wins >= m.target;
+      const isLast = idx === NY_EVENT_MILESTONES.length - 1;
+      return `
+        <div class="ny-marker ${reached ? "is-reached" : ""} ${isLast ? "is-last" : ""}" style="left:${leftPct}%">
+          <div class="ny-marker-dot"></div>
+          <span>${m.target}</span>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // Milestone reward cards
+  const grid = document.getElementById("ny-milestones-grid");
+  if (grid) {
+    const claimedMap = getNyClaimedMap();
+    const frag = document.createDocumentFragment();
+
+    NY_EVENT_MILESTONES.forEach((m) => {
+      const unlocked = wins >= m.target;
+      const claimedVal = claimedMap[m.id] || null;
+      const ready = unlocked && !claimedVal && (active || isAdminUser());
+
+      const card = document.createElement("article");
+      card.className = `ny-milestone-card ${m.isGrand ? "is-grand" : ""} ${ready ? "is-ready" : ""} ${claimedVal ? "is-claimed" : ""}`;
+
+      let actionHtml = "";
+      if (claimedVal) {
+        const label = claimedVal === "mythic_pack"
+          ? "✓ Получено: Мифик пак"
+          : claimedVal === "1500_uc"
+            ? "✓ Получено: +1 500 UC"
+            : "✓ Награда получена";
+        actionHtml = `<div class="cb-claimed-tag" style="text-align:center;font-size:0.82rem;padding:6px">${label}</div>`;
+      } else if (ready) {
+        if (m.type === "choice_750") {
+          actionHtml = `
+            <button class="btn btn-ultra btn-sm" type="button" data-ny-claim="${m.id}" data-ny-choice="mythic_pack">🔴 Забрать Мифик пак</button>
+            <button class="btn btn-gold btn-sm" type="button" data-ny-claim="${m.id}" data-ny-choice="1500_uc">🪙 Забрать +1 500 UC</button>
+          `;
+        } else {
+          actionHtml = `<button class="btn ${m.isGrand ? "btn-gold" : "btn-success"} btn-sm" type="button" data-ny-claim="${m.id}">🎁 Забрать награду</button>`;
+        }
+      } else {
+        const left = Math.max(0, m.target - wins);
+        actionHtml = `<button class="btn btn-sm" type="button" disabled>Осталось ${left.toLocaleString("ru-RU")} побед</button>`;
+      }
+
+      card.innerHTML = `
+        <div class="ny-ms-head">
+          <span class="ny-ms-goal">🏆 ${m.target} побед</span>
+          <span class="ny-ms-icon">${m.icon}</span>
+        </div>
+        <div class="ny-ms-title">${m.title}</div>
+        <div class="ny-ms-desc">${m.desc}</div>
+        <div class="ny-ms-actions">${actionHtml}</div>
+      `;
+
+      card.querySelectorAll("[data-ny-claim]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          claimNewYearMilestone(btn.dataset.nyClaim, btn.dataset.nyChoice || null);
+        });
+      });
+
+      frag.appendChild(card);
+    });
+
+    grid.innerHTML = "";
+    grid.appendChild(frag);
+  }
+
+  // Buy New Year Pack button state
+  const buyBtn = document.getElementById("ny-buy-pack-btn");
+  if (buyBtn) {
+    buyBtn.disabled = !active && !isAdminUser();
+  }
+}
+
+function claimNewYearMilestone(milestoneId, choice = null) {
+  if (!requireAuthenticated()) return;
+  if (!isNewYearEventActive() && !isAdminUser()) {
+    return toast("Ивент сейчас не активен.");
+  }
+  const m = NY_EVENT_MILESTONES.find(x => x.id === milestoneId);
+  if (!m) return;
+  if (Number(nyEvent.total_wins || 0) < m.target) {
+    return toast(`Нужно ${m.target} побед всем сайтом!`);
+  }
+  const claimedMap = getNyClaimedMap();
+  if (claimedMap[m.id]) {
+    return toast("Вы уже забрали эту награду!");
+  }
+
+  if (!Array.isArray(state.packInventory)) state.packInventory = [];
+
+  if (m.type === "packs") {
+    for (let i = 0; i < m.qty; i++) state.packInventory.push(m.packId);
+    claimedMap[m.id] = "claimed";
+    saveState();
+    playWin();
+    toast("🎄 Награда за 100 побед получена: 3 Редких пака добавлены в «Мои паки»!");
+  } else if (m.type === "coins") {
+    state.coins += m.coins;
+    claimedMap[m.id] = "claimed";
+    saveState();
+    playCoin();
+    toast("🎄 Награда за 250 побед получена: +750 UC!");
+  } else if (m.type === "random_epic") {
+    let epicPool = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "epic");
+    if (!epicPool.length) epicPool = ALL_CARDS;
+    const picked = epicPool[Math.floor(Math.random() * epicPool.length)];
+    if (!picked) return toast("Карты не загружены.");
+    state.collection.push(picked.id);
+    claimedMap[m.id] = "claimed";
+    saveState();
+    renderCollection();
+    const eff = getEffectiveCard(picked);
+    triggerWalkout(eff, { title: "🎄 НОВОГОДНЯЯ ЭПИК КАРТА (500 ПОБЕД)! 🟣", ultra: false });
+    toast(`🎄 Награда за 500 побед: ${picked.artist} — ${picked.song} (Epic)!`);
+  } else if (m.type === "choice_750") {
+    if (choice === "mythic_pack") {
+      state.packInventory.push("mythic");
+      claimedMap[m.id] = "mythic_pack";
+      saveState();
+      playWin();
+      toast("🎄 Награда за 750 побед: Мифический пак добавлен в «Мои паки»!");
+    } else if (choice === "1500_uc") {
+      state.coins += 1500;
+      claimedMap[m.id] = "1500_uc";
+      saveState();
+      playCoin();
+      toast("🎄 Награда за 750 побед: +1 500 UC начислены на баланс!");
+    } else {
+      return;
+    }
+  } else if (m.type === "elite_ud") {
+    for (let i = 0; i < (m.qty || 1); i++) state.packInventory.push(m.packId);
+    state.ud = Number(((state.ud || 0) + (m.ud || 10)).toFixed(2));
+    claimedMap[m.id] = "claimed";
+    saveState();
+    playGoldWalkout();
+    toast("🎄 ГЛАВНЫЙ ПРИЗ ЗА 1 000 ПОБЕД: Элитный пак (в «Моих паках») + 10 UD!");
+  }
+
+  renderNewYearEventPage();
+  syncNewYearEventVisibility();
+}
+
+function applyGlobalEventRow(row) {
+  if (!row || typeof row !== "object") return;
+  nyEvent = {
+    ...nyEvent,
+    ...row,
+    total_wins: Math.max(0, Number(row.total_wins ?? nyEvent.total_wins ?? 0)),
+    ny_packs_opened: Math.max(0, Number(row.ny_packs_opened ?? nyEvent.ny_packs_opened ?? 0)),
+    target_wins: Math.max(1, Number(row.target_wins ?? nyEvent.target_wins ?? 1000))
+  };
+  saveLocalNyEvent();
+  syncNewYearEventVisibility();
+  renderAdminNewYearCard();
+  if (document.getElementById("sec-event")?.classList.contains("active")) {
+    renderNewYearEventPage();
+  }
+}
+
+async function refreshGlobalEventFromCloud() {
+  if (!isSupabaseConfigured()) return;
+  const row = await fetchGlobalEvent(NY_EVENT_ID);
+  if (row) applyGlobalEventRow(row);
+}
+
+async function recordNewYearEventWin(delta = 1) {
+  if (!isNewYearEventActive()) return;
+  ensureMskDailyFreshness();
+  state.quests.ny2027MyWins = Number(state.quests.ny2027MyWins || 0) + delta;
+
+  if (isSupabaseConfigured() && CURRENT_USER) {
+    const updated = await incrementGlobalEventProgress(NY_EVENT_ID, { winsDelta: delta, packsDelta: 0 });
+    if (updated) {
+      applyGlobalEventRow(updated);
+      return;
+    }
+  }
+  nyEvent.total_wins = Number(nyEvent.total_wins || 0) + delta;
+  saveLocalNyEvent();
+  syncNewYearEventVisibility();
+  renderAdminNewYearCard();
+  if (document.getElementById("sec-event")?.classList.contains("active")) {
+    renderNewYearEventPage();
+  }
+}
+
+async function recordNewYearPackOpened(delta = 1) {
+  if (!isNewYearEventActive()) return;
+  if (isSupabaseConfigured() && CURRENT_USER) {
+    const updated = await incrementGlobalEventProgress(NY_EVENT_ID, { winsDelta: 0, packsDelta: delta });
+    if (updated) {
+      applyGlobalEventRow(updated);
+      return;
+    }
+  }
+  nyEvent.ny_packs_opened = Number(nyEvent.ny_packs_opened || 0) + delta;
+  saveLocalNyEvent();
+  renderAdminNewYearCard();
+  if (document.getElementById("sec-event")?.classList.contains("active")) {
+    renderNewYearEventPage();
+  }
+}
+
+async function adminChangeNewYearEvent({ mode = null, addWins = 0, reset = false } = {}) {
+  if (!isAdminUser()) return toast("Нет прав администратора.");
+  try {
+    if (isSupabaseConfigured() && CURRENT_USER) {
+      if (addWins) {
+        const updated = await incrementGlobalEventProgress(NY_EVENT_ID, { winsDelta: addWins, packsDelta: 0 });
+        if (updated) {
+          applyGlobalEventRow(updated);
+          toast(`🎄 Добавлено +${addWins} побед (всего: ${updated.total_wins})`);
+          return;
+        }
+      }
+      const nextTotal = reset ? 0 : null;
+      const nextPacks = reset ? 0 : null;
+      const updated = await adminSetGlobalEvent(NY_EVENT_ID, {
+        mode,
+        totalWins: nextTotal,
+        nyPacksOpened: nextPacks
+      });
+      if (updated) {
+        applyGlobalEventRow(updated);
+        if (reset) toast("↺ Счётчик Новогоднего ивента сброшен на 0.");
+        else if (mode === "force_on") toast("🟢 Новогодний ивент ВКЛЮЧЁН для всех игроков!");
+        else if (mode === "force_off") toast("🔴 Новогодний ивент ВЫКЛЮЧЕН для всех игроков!");
+        else if (mode === "auto") toast("🕒 Включён авто-режим (01.01 00:00 — 08.01 00:00 МСК).");
+        return;
+      }
+    }
+  } catch (err) {
+    toast(`⚠️ Выполните новый supabase/schema.sql в Supabase! (${err.message || err})`);
+  }
+
+  // Local fallback
+  if (mode) nyEvent.mode = mode;
+  if (addWins) nyEvent.total_wins = Math.max(0, Number(nyEvent.total_wins || 0) + addWins);
+  if (reset) {
+    nyEvent.total_wins = 0;
+    nyEvent.ny_packs_opened = 0;
+  }
+  saveLocalNyEvent();
+  syncNewYearEventVisibility();
+  renderAdminNewYearCard();
+  if (document.getElementById("sec-event")?.classList.contains("active")) {
+    renderNewYearEventPage();
+  }
+  toast("🎄 Настройки ивента обновлены локально.");
+}
+
+function bindNewYearEvent() {
+  loadLocalNyEvent();
+  syncNewYearEventVisibility();
+
+  document.getElementById("ny-refresh-btn")?.addEventListener("click", async () => {
+    await refreshGlobalEventFromCloud();
+    renderNewYearEventPage();
+    toast("Шкала ивента обновлена!");
+  });
+
+  document.getElementById("ny-buy-pack-btn")?.addEventListener("click", () => {
+    const nyPack = PACKS.find(p => p.id === "new_year");
+    if (nyPack) buyPackToInventory(nyPack);
+  });
+
+  document.getElementById("adm-ny-force-on-btn")?.addEventListener("click", () => adminChangeNewYearEvent({ mode: "force_on" }));
+  document.getElementById("adm-ny-auto-btn")?.addEventListener("click", () => adminChangeNewYearEvent({ mode: "auto" }));
+  document.getElementById("adm-ny-force-off-btn")?.addEventListener("click", () => adminChangeNewYearEvent({ mode: "force_off" }));
+  document.getElementById("adm-ny-open-page-btn")?.addEventListener("click", () => navigateToTab("event", { push: true }));
+  document.getElementById("adm-ny-add-10-btn")?.addEventListener("click", () => adminChangeNewYearEvent({ addWins: 10 }));
+  document.getElementById("adm-ny-add-100-btn")?.addEventListener("click", () => adminChangeNewYearEvent({ addWins: 100 }));
+  document.getElementById("adm-ny-reset-btn")?.addEventListener("click", () => {
+    if (confirm("Сбросить общий счётчик побед и открытых новогодних паков на 0?")) {
+      adminChangeNewYearEvent({ reset: true });
+    }
+  });
+
+  // 1-second automatic schedule checker (auto-starts at 00:00 MSK Jan 1, auto-stops at 00:00 MSK Jan 8)
+  setInterval(() => {
+    syncNewYearEventVisibility();
+  }, 1000);
+
+  // Realtime subscription + 10s fallback polling
+  if (isSupabaseConfigured()) {
+    refreshGlobalEventFromCloud().catch(() => {});
+    subscribeToGlobalEvent(NY_EVENT_ID, ({ row }) => {
+      if (row) applyGlobalEventRow(row);
+      else refreshGlobalEventFromCloud().catch(() => {});
+    }).then((unsub) => {
+      nyEventUnsubscribe = unsub;
+    }).catch(() => {});
+
+    setInterval(() => {
+      if (document.hidden) return;
+      const evOpen = document.getElementById("sec-event")?.classList.contains("active");
+      const admOpen = document.getElementById("sec-admin")?.classList.contains("active");
+      const homeOpen = document.getElementById("sec-home")?.classList.contains("active");
+      if (evOpen || admOpen || (homeOpen && isNewYearEventActive())) {
+        refreshGlobalEventFromCloud().catch(() => {});
+      }
+    }, 10000);
+  }
+}
+
 bindHomeDashboard();
+bindNewYearEvent();
 bindCollectionBook();
 bindAvatarUpload();
 bindCurrencyExchange();
