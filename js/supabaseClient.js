@@ -164,6 +164,7 @@ export async function signUpUsername(username, password, identity = {}) {
     const baseRow = {
       id: data.user.id,
       username: cleanUser,
+      auth_email: internalEmail,
       is_admin: isSuper,
       is_banned: false,
       coins: APP_CONFIG.STARTING_COINS,
@@ -188,9 +189,10 @@ export async function signUpUsername(username, password, identity = {}) {
       last_seen_at: nowIso
     };
     const { error: upErr } = await client.from("profiles").upsert(baseRow);
-    if (upErr && /pack_counts|total_packs/i.test(upErr.message || "")) {
+    if (upErr && /pack_counts|total_packs|auth_email|last_username_change_at/i.test(upErr.message || "")) {
       delete baseRow.pack_counts;
       delete baseRow.total_packs;
+      delete baseRow.auth_email;
       await client.from("profiles").upsert(baseRow);
     }
   }
@@ -203,9 +205,19 @@ export async function signInUsername(username, password) {
   const cleanUser = (username || "").trim();
   if (!cleanUser || !password) throw new Error("Введите никнейм и пароль.");
 
-  const internalEmail = usernameToInternalEmail(cleanUser);
+  let loginEmail = "";
+  try {
+    const { data: resolved, error: rErr } = await client.rpc("resolve_login_email", {
+      p_username: cleanUser
+    });
+    if (!rErr && typeof resolved === "string" && resolved.includes("@")) {
+      loginEmail = resolved.trim();
+    }
+  } catch {}
+  if (!loginEmail) loginEmail = usernameToInternalEmail(cleanUser);
+
   const { data, error } = await client.auth.signInWithPassword({
-    email: internalEmail,
+    email: loginEmail,
     password
   });
   if (error) {
@@ -732,4 +744,56 @@ export async function subscribeToRocketConfig(onUpdate) {
   return async () => {
     try { await ch.unsubscribe(); } catch {}
   };
+}
+
+
+// ============================================================
+// USERNAME CHANGE (ONCE EVERY 7 DAYS)
+// ============================================================
+export async function changeCloudUsername(userId, newUsername, lastChangedIso = null) {
+  const client = await initSupabase();
+  if (!client || !userId) throw new Error("Сервер базы данных не подключён.");
+
+  const clean = String(newUsername || "").trim().replace(/\s+/g, " ");
+  if (clean.length < 2 || clean.length > 24) {
+    return { ok: false, error: "invalid_length" };
+  }
+
+  // 1) Try atomic SECURITY DEFINER RPC first
+  const { data, error } = await client.rpc("change_my_username", {
+    p_new_username: clean
+  });
+  if (!error && data && typeof data === "object") {
+    return data;
+  }
+
+  // 2) Graceful fallback if schema.sql v3.1.2 has not been run yet
+  const msg = String(error?.message || "");
+  if (/change_my_username/i.test(msg) || error?.code === "PGRST202") {
+    const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+    if (lastChangedIso) {
+      const prevMs = Date.parse(lastChangedIso);
+      if (Number.isFinite(prevMs) && (Date.now() - prevMs) < WEEK_MS) {
+        return {
+          ok: false,
+          error: "cooldown",
+          next_allowed_at: new Date(prevMs + WEEK_MS).toISOString()
+        };
+      }
+    }
+    const nowIso = new Date().toISOString();
+    const { error: upErr } = await client
+      .from("profiles")
+      .update({ username: clean, updated_at: nowIso })
+      .eq("id", userId);
+    if (upErr) {
+      if (/duplicate|unique/i.test(upErr.message || "") || upErr.code === "23505") {
+        return { ok: false, error: "username_taken" };
+      }
+      throw upErr;
+    }
+    return { ok: true, username: clean, last_username_change_at: nowIso, fallback: true };
+  }
+
+  throw error;
 }

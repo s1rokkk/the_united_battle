@@ -44,6 +44,7 @@ export const I18N = {
   en: {
 
 
+
     navHome: "Home",
     homeKicker: "MAIN HUB • S1–S8",
     homeWelcome: (name) => `Welcome back, ${name}!`,
@@ -468,9 +469,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   ru: {
+
 
 
     navHome: "Главная",
@@ -897,9 +913,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Поиск онлайн-соперника... ${sec}с (бот через 30с)`,
     blindOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Поиск соперника в Драфт... ${sec}с (бот через 30с)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Сменить ник",
+    renameTitle: "Смена никнейма",
+    renameSub: "Сменить никнейм можно 1 раз в 7 дней.",
+    renameCurrentLbl: "Текущий никнейм",
+    renameNewLbl: "Новый никнейм (2–24 символа)",
+    renameNewPh: "Введите новый ник...",
+    renameSaveBtn: "Сохранить ник",
+    renameReadyStatus: "Доступно сейчас (после смены — пауза 7 дней)",
+    renameTakenErr: "Этот никнейм уже занят другим игроком.",
+    renameInvalidErr: "Никнейм должен содержать от 2 до 24 символов.",
+    renameSameErr: "Введите другой никнейм.",
+    mobMoreBtn: "Ещё",
+    renameCooldownFmt: (leftStr, dateStr) => `Следующая смена доступна через ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Никнейм изменён на ${name}! Следующая смена через 7 дней.`
   },
   uk: {
+
 
 
     navHome: "Головна",
@@ -1326,9 +1357,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Пошук онлайн-суперника... ${sec}с (бот через 30с)`,
     blindOnlineScoreFmt: (me, rival, rName) => `Ви ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Пошук суперника у Драфт... ${sec}с (бот через 30с)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `Ви ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `Ви ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Змінити нік",
+    renameTitle: "Зміна нікнейму",
+    renameSub: "Змінити нікнейм можна 1 раз на 7 днів.",
+    renameCurrentLbl: "Поточний нікнейм",
+    renameNewLbl: "Новий нікнейм (2–24 символи)",
+    renameNewPh: "Введіть новий нік...",
+    renameSaveBtn: "Зберегти нік",
+    renameReadyStatus: "Доступно зараз (після зміни — пауза 7 днів)",
+    renameTakenErr: "Цей нікнейм уже зайнятий.",
+    renameInvalidErr: "Нікнейм має містити від 2 до 24 символів.",
+    renameSameErr: "Введіть інший нікнейм.",
+    mobMoreBtn: "Ще",
+    renameCooldownFmt: (leftStr, dateStr) => `Наступна зміна доступна через ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Нікнейм змінено на ${name}! Наступна зміна через 7 днів.`
   },
   be: {
+
 
     admRocketInstant: "Шанс мгновенного краша (<1.10x), %",
     admRocketMax: "Макс. множитель (x)",
@@ -1754,9 +1800,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Поиск онлайн-соперника... ${sec}с (бот через 30с)`,
     blindOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Поиск соперника в Драфт... ${sec}с (бот через 30с)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Змяніць нік",
+    renameTitle: "Змена нікнэйма",
+    renameSub: "Змяніць нікнэйм можна 1 раз на 7 дзён.",
+    renameCurrentLbl: "Бягучы нікнэйм",
+    renameNewLbl: "Новы нікнэйм (2–24 сімвалы)",
+    renameNewPh: "Увядзіце новы нік...",
+    renameSaveBtn: "Захаваць нік",
+    renameReadyStatus: "Даступна зараз (паўза 7 дзён пасля змены)",
+    renameTakenErr: "Гэты нікнэйм ужо заняты.",
+    renameInvalidErr: "Нікнэйм павінен быць ад 2 да 24 сімвалаў.",
+    renameSameErr: "Увядзіце іншы нікнэйм.",
+    mobMoreBtn: "Яшчэ",
+    renameCooldownFmt: (leftStr, dateStr) => `Наступная змена праз ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Нікнэйм зменены на ${name}! Наступная змена праз 7 дзён.`
   },
   pl: {
+
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
     admRocketResetBtn: "Przywróć domyślne",
@@ -2181,9 +2242,24 @@ export const I18N = {
     showAllCards: (n) => `Show All ${n} Cards`,
     soldDupToast: (v, sym) => `Duplicate sold for +${v} ${sym}`,
     updateBannerVersion: (v) => `Aktualizacja v${v} jest dostępna!`,
-    watermarkUpdateText: (v) => `v${v} available — Update`
+    watermarkUpdateText: (v) => `v${v} available — Update`,
+    changeNickBtn: "Zmień nick",
+    renameTitle: "Zmiana nicku",
+    renameSub: "Nick możesz zmienić raz na 7 dni.",
+    renameCurrentLbl: "Obecny nick",
+    renameNewLbl: "Nowy nick (2–24 znaki)",
+    renameNewPh: "Wpisz nowy nick...",
+    renameSaveBtn: "Zapisz nick",
+    renameReadyStatus: "Dostępne teraz (kolejna zmiana za 7 dni)",
+    renameTakenErr: "Ten nick jest już zajęty.",
+    renameInvalidErr: "Nick musi mieć od 2 do 24 znaków.",
+    renameSameErr: "Wpisz inny nick.",
+    mobMoreBtn: "Więcej",
+    renameCooldownFmt: (leftStr, dateStr) => `Kolejna zmiana za ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Zmieniono nick na ${name}! Kolejna zmiana za 7 dni.`
   },
   lv: {
+
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
     admRocketResetBtn: "Atiestatīt",
@@ -2608,9 +2684,24 @@ export const I18N = {
     showAllCards: (n) => `Show All ${n} Cards`,
     soldDupToast: (v, sym) => `Duplicate sold for +${v} ${sym}`,
     updateBannerVersion: (v) => `Atjauninājums v${v} ir pieejams!`,
-    watermarkUpdateText: (v) => `v${v} available — Update`
+    watermarkUpdateText: (v) => `v${v} available — Update`,
+    changeNickBtn: "Mainīt segvārdu",
+    renameTitle: "Mainīt segvārdu",
+    renameSub: "Segvārdu var mainīt reizi 7 dienās.",
+    renameCurrentLbl: "Pašreizējais segvārds",
+    renameNewLbl: "Jaunais segvārds (2–24 rakstzīmes)",
+    renameNewPh: "Ievadi jaunu segvārdu...",
+    renameSaveBtn: "Saglabāt segvārdu",
+    renameReadyStatus: "Pieejams tagad (nākamā maiņa pēc 7 dienām)",
+    renameTakenErr: "Šis segvārds jau ir aizņemts.",
+    renameInvalidErr: "Segvārdam jābūt no 2 līdz 24 rakstzīmēm.",
+    renameSameErr: "Ievadi citu segvārdu.",
+    mobMoreBtn: "Vēl",
+    renameCooldownFmt: (leftStr, dateStr) => `Nākamā maiņa pēc ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Segvārds nomainīts uz ${name}!`
   },
   lt: {
+
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
     admRocketResetBtn: "Atstatyti",
@@ -3035,9 +3126,24 @@ export const I18N = {
     showAllCards: (n) => `Show All ${n} Cards`,
     soldDupToast: (v, sym) => `Duplicate sold for +${v} ${sym}`,
     updateBannerVersion: (v) => `Atnaujinimas v${v} jau prieinamas!`,
-    watermarkUpdateText: (v) => `v${v} available — Update`
+    watermarkUpdateText: (v) => `v${v} available — Update`,
+    changeNickBtn: "Keisti slapyvardį",
+    renameTitle: "Slapyvardžio keitimas",
+    renameSub: "Slapyvardį galima keisti kartą per 7 dienas.",
+    renameCurrentLbl: "Dabartinis slapyvardis",
+    renameNewLbl: "Naujas slapyvardis (2–24 simboliai)",
+    renameNewPh: "Įveskite naują slapyvardį...",
+    renameSaveBtn: "Išsaugoti",
+    renameReadyStatus: "Galima keisti dabar (pauzė 7 dienos)",
+    renameTakenErr: "Šis slapyvardis jau užimtas.",
+    renameInvalidErr: "Slapyvardis turi būti 2–24 simbolių.",
+    renameSameErr: "Įveskite kitą slapyvardį.",
+    mobMoreBtn: "Daugiau",
+    renameCooldownFmt: (leftStr, dateStr) => `Kitas keitimas po ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Slapyvardis pakeistas į ${name}!`
   },
   tr: {
+
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
     admRocketResetBtn: "Varsayılana Sıfırla",
@@ -3462,9 +3568,24 @@ export const I18N = {
     showAllCards: (n) => `Show All ${n} Cards`,
     soldDupToast: (v, sym) => `Duplicate sold for +${v} ${sym}`,
     updateBannerVersion: (v) => `Güncelleme v${v} hazır!`,
-    watermarkUpdateText: (v) => `v${v} available — Update`
+    watermarkUpdateText: (v) => `v${v} available — Update`,
+    changeNickBtn: "Adı Değiştir",
+    renameTitle: "Kullanıcı Adını Değiştir",
+    renameSub: "Kullanıcı adını 7 günde bir değiştirebilirsin.",
+    renameCurrentLbl: "Mevcut ad",
+    renameNewLbl: "Yeni kullanıcı adı (2–24 karakter)",
+    renameNewPh: "Yeni ad gir...",
+    renameSaveBtn: "Adı Kaydet",
+    renameReadyStatus: "Şimdi değiştirilebilir (7 gün bekleme süresi)",
+    renameTakenErr: "Bu kullanıcı adı zaten alınmış.",
+    renameInvalidErr: "Kullanıcı adı 2–24 karakter olmalıdır.",
+    renameSameErr: "Farklı bir ad girin.",
+    mobMoreBtn: "Diğer",
+    renameCooldownFmt: (leftStr, dateStr) => `Sonraki değişiklik: ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Kullanıcı adı ${name} olarak güncellendi!`
   },
   he: {
+
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
     admRocketResetBtn: "איפוס",
@@ -3889,9 +4010,24 @@ export const I18N = {
     showAllCards: (n) => `Show All ${n} Cards`,
     soldDupToast: (v, sym) => `Duplicate sold for +${v} ${sym}`,
     updateBannerVersion: (v) => `עדכון v${v} זמין!`,
-    watermarkUpdateText: (v) => `v${v} available — Update`
+    watermarkUpdateText: (v) => `v${v} available — Update`,
+    changeNickBtn: "שנה כינוי",
+    renameTitle: "שינוי כינוי",
+    renameSub: "ניתן לשנות כינוי פעם ב-7 ימים.",
+    renameCurrentLbl: "כינוי נוכחי",
+    renameNewLbl: "כינוי חדש (2–24 תווים)",
+    renameNewPh: "הזן כינוי חדש...",
+    renameSaveBtn: "שמור כינוי",
+    renameReadyStatus: "זמין עכשיו (פעם ב-7 ימים)",
+    renameTakenErr: "הכינוי כבר תפוס.",
+    renameInvalidErr: "הכינוי חייב להכיל 2–24 תווים.",
+    renameSameErr: "הזן כינוי שונה.",
+    mobMoreBtn: "עוד",
+    renameCooldownFmt: (leftStr, dateStr) => `שינוי הבא בעוד ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `הכינוי שונה ל-${name}!`
   },
   sw: {
+
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
     admRocketResetBtn: "Rejesha",
@@ -4316,9 +4452,24 @@ export const I18N = {
     showAllCards: (n) => `Show All ${n} Cards`,
     soldDupToast: (v, sym) => `Duplicate sold for +${v} ${sym}`,
     updateBannerVersion: (v) => `Sasisho v${v} lipo tayari!`,
-    watermarkUpdateText: (v) => `v${v} available — Update`
+    watermarkUpdateText: (v) => `v${v} available — Update`,
+    changeNickBtn: "Badili Jina",
+    renameTitle: "Badili Jina la Mtumiaji",
+    renameSub: "Unaweza kubadili jina mara moja kila siku 7.",
+    renameCurrentLbl: "Jina la sasa",
+    renameNewLbl: "Jina jipya (herufi 2–24)",
+    renameNewPh: "Andika jina jipya...",
+    renameSaveBtn: "Hifadhi Jina",
+    renameReadyStatus: "Inapatikana sasa (mara moja kwa siku 7)",
+    renameTakenErr: "Jina hili tayari linatumika.",
+    renameInvalidErr: "Jina liwe na herufi 2 hadi 24.",
+    renameSameErr: "Andika jina tofauti.",
+    mobMoreBtn: "Zaidi",
+    renameCooldownFmt: (leftStr, dateStr) => `Mabadiliko yajayo baada ya ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Jina limebadilishwa kuwa ${name}!`
   },
   sr_latn: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -4744,9 +4895,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   sr_cyrl: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -5172,9 +5338,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   fi: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -5600,9 +5781,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   ro: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -6028,9 +6224,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   kk_latn: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -6456,9 +6667,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   kk_cyrl: {
+
 
     admRocketInstant: "Шанс мгновенного краша (<1.10x), %",
     admRocketMax: "Макс. множитель (x)",
@@ -6884,9 +7110,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Поиск онлайн-соперника... ${sec}с (бот через 30с)`,
     blindOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Поиск соперника в Драфт... ${sec}с (бот через 30с)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `Вы ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   la: {
+
 
     admRocketInstant: "Instant Crash (<1.10x) %",
     admRocketMax: "Max Multiplier (x)",
@@ -7312,9 +7553,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   fr: {
+
 
 
     adminOnlyApi: "Réservé aux administrateurs.",
@@ -7741,9 +7997,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   es: {
+
 
 
     adminOnlyApi: "Solo para administradores.",
@@ -8170,9 +8441,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   de: {
+
 
 
     adminOnlyApi: "Nur für Administratoren.",
@@ -8599,9 +8885,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   it: {
+
 
 
     adminOnlyApi: "Solo per amministratori.",
@@ -9028,9 +9329,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   pt: {
+
 
 
     adminOnlyApi: "Apenas administradores.",
@@ -9457,9 +9773,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   zh: {
+
 
 
     adminOnlyApi: "仅管理员可访问。",
@@ -9886,9 +10217,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   ja: {
+
 
 
     adminOnlyApi: "管理者のみ利用可能です。",
@@ -10315,9 +10661,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   hi: {
+
 
 
     adminOnlyApi: "केवल एडमिन के लिए।",
@@ -10744,9 +11105,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   ar: {
+
 
 
     adminOnlyApi: "متاح للمشرفين فقط.",
@@ -11173,9 +11549,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   fa: {
+
 
 
     adminOnlyApi: "فقط برای مدیران.",
@@ -11602,9 +11993,24 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   },
   eo: {
+
 
 
     adminOnlyApi: "Nur por administrantoj.",
@@ -12031,6 +12437,20 @@ export const I18N = {
     blindOnlineSearchingTick: (sec) => `Searching for online opponent... ${sec}s (bot after 30s)`,
     blindOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
     draftOnlineSearchingTick: (sec) => `Searching for online Draft rival... ${sec}s (bot after 30s)`,
-    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`
+    draftOnlineScoreFmt: (me, rival, rName) => `You ${me} pts : ${rival} pts ${rName}`,
+    changeNickBtn: "Change Nickname",
+    renameTitle: "Change Nickname",
+    renameSub: "You can change your nickname once every 7 days.",
+    renameCurrentLbl: "Current nickname",
+    renameNewLbl: "New nickname (2–24 characters)",
+    renameNewPh: "Enter new nickname...",
+    renameSaveBtn: "Save Nickname",
+    renameReadyStatus: "Available now (cooldown: 7 days after change)",
+    renameTakenErr: "This nickname is already taken.",
+    renameInvalidErr: "Nickname must be 2 to 24 characters.",
+    renameSameErr: "Please enter a different nickname.",
+    mobMoreBtn: "More",
+    renameCooldownFmt: (leftStr, dateStr) => `Next change available in ${leftStr} (${dateStr})`,
+    renameSuccessToast: (name) => `Nickname changed to ${name}! Next change available in 7 days.`
   }
 };

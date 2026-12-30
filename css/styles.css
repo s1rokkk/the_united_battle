@@ -2990,3 +2990,567 @@ body.auth-locked .auth-gate { display: flex; }
   color: var(--accent-2);
   font-variant-numeric: tabular-nums;
 }
+
+
+/* ============================================================
+   v3.1.2: CHANGE NICKNAME MODAL & PROFILE UI
+   ============================================================ */
+.prof-rename-hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: -6px 0 12px;
+}
+.profile-actions-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.rename-current-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+  font-size: 0.84rem;
+}
+.rename-current-box span { color: var(--muted); font-weight: 600; }
+.rename-current-box strong { color: var(--text); font-weight: 800; }
+.rename-cooldown-box {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.rename-cooldown-box.is-ready {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #4ade80;
+}
+[data-theme-mode="light"] .rename-cooldown-box.is-ready { color: #15803d; }
+.rename-cooldown-box.is-locked {
+  background: rgba(234, 179, 8, 0.14);
+  border-color: rgba(234, 179, 8, 0.5);
+  color: var(--accent-2);
+}
+
+/* ============================================================
+   v3.1.2: MOBILE-FIRST NAVIGATION & RESPONSIVE UX POLISH
+   (Desktop > 1024px untouched; Phones & Tablets <= 1024px native-feel)
+   ============================================================ */
+html, body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-only-icon-btn,
+.mobile-only-nav-btn,
+.mobile-bottom-nav {
+  display: none;
+}
+
+body.auth-locked .mobile-bottom-nav {
+  display: none !important;
+}
+
+@media (max-width: 1024px) {
+  /* Hide desktop top nav links; show Profile icon + sleek currency strip + bottom tab bar */
+  .mobile-only-icon-btn { display: inline-flex; }
+  .mobile-only-nav-btn { display: inline-flex; }
+  .icon-action-btn.is-active-tab {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .topbar-main {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+
+  /* Keep UC & UD always visible on phones as a clean compact strip inside header */
+  .topbar-currencies {
+    display: flex !important;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px 7px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-solid);
+    width: 100%;
+  }
+  .topbar-currencies .currency-pill {
+    padding: 4px 10px;
+    font-size: 0.78rem;
+  }
+  .topbar-drawer .topbar-currencies {
+    display: none !important;
+  }
+  .topbar-drawer .nav-tabs {
+    display: none !important;
+  }
+  .topbar-drawer {
+    padding: 12px 14px 16px;
+    gap: 10px;
+    background: var(--surface-solid);
+    box-shadow: var(--shadow-lg);
+  }
+  .topbar-drawer .drawer-row {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 7px;
+  }
+  .topbar-drawer .drawer-row .nav-btn,
+  .topbar-drawer .drawer-row .btn,
+  .topbar-drawer .drawer-row .lang-btn {
+    min-height: 38px;
+    padding: 7px 12px;
+  }
+
+  /* Native-style fixed Bottom Tab Bar */
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 110;
+    background: var(--nav-bg);
+    border-top: 1px solid var(--border-strong);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .mob-nav-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 5px 2px;
+    min-height: 48px;
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 0.65rem;
+    font-weight: 700;
+    cursor: pointer;
+    position: relative;
+    transition: color 0.15s ease, background-color 0.15s ease;
+    touch-action: manipulation;
+  }
+  .mob-nav-btn span {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.1;
+  }
+  .mob-nav-btn.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-weight: 800;
+  }
+  .mob-nav-icon-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mob-nav-badge {
+    position: absolute;
+    top: -5px;
+    inset-inline-end: -10px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: var(--accent-2);
+    color: #14110a;
+    font-size: 0.6rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mob-nav-dot {
+    position: absolute;
+    top: -2px;
+    inset-inline-end: -4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 2px var(--surface-solid);
+    display: none;
+  }
+  .mob-nav-dot.visible { display: block; }
+
+  /* Keep main content, toast, update banner, and watermark clear of bottom nav */
+  .container {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  .beta-watermark {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    font-size: 0.64rem;
+    padding: 2px 7px;
+    opacity: 0.85;
+  }
+  .toast {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    left: 12px;
+    right: 12px;
+    inset-inline-end: 12px;
+    text-align: center;
+  }
+  .update-banner {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 768px) {
+  /* Prevent iOS Safari auto-zoom on input focus */
+  .input, .select {
+    font-size: 16px;
+    min-height: 42px;
+  }
+  .btn {
+    min-height: 40px;
+    touch-action: manipulation;
+  }
+  .btn-sm {
+    min-height: 36px;
+  }
+
+  /* Section header & hero */
+  .section-header {
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+  }
+  .section-header > .btn {
+    width: 100%;
+  }
+
+  /* Home dashboard */
+  .home-hero {
+    padding: 15px 14px;
+    gap: 12px;
+  }
+  .home-hero-user {
+    width: 100%;
+    gap: 12px;
+  }
+  .home-avatar-circle {
+    width: 48px;
+    height: 48px;
+  }
+  .home-hero-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .home-hero-actions > .btn:first-child {
+    grid-column: 1 / -1;
+  }
+  .home-card {
+    padding: 14px;
+    gap: 12px;
+  }
+  .home-ny-banner {
+    padding: 14px;
+    gap: 12px;
+  }
+  .home-ny-right {
+    width: 100%;
+    align-items: stretch;
+  }
+  .home-ny-right .btn { width: 100%; }
+
+  /* Packs Shop & My Packs — crisp 2-column grid on phones */
+  .packs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pack-box {
+    padding: 12px 10px;
+    gap: 7px;
+  }
+  .pack-box .pack-foil {
+    width: 128px;
+    height: 194px;
+    padding: 20px 8px;
+  }
+  .pack-foil-logo { height: 18px; }
+  .pack-foil-tier { font-size: 0.68rem; padding: 5px 6px; letter-spacing: 0.08em; }
+  .pack-foil-bar { font-size: 0.56rem; padding: 2px 6px; }
+  .pack-title { font-size: 0.86rem; }
+  .pack-odds { font-size: 0.66rem; }
+  .pack-meta-pill, .free-limit-pill { font-size: 0.64rem; padding: 2px 6px; }
+
+  /* Cards Grid — clean edge-to-edge 2-column collector grid */
+  .cards-grid,
+  .cb-spread-cards,
+  .cb-nf-group-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tusc-card,
+  .cb-slot-wrap .tusc-card {
+    width: 100%;
+    max-width: 100%;
+    height: 268px;
+    padding: 8px;
+    gap: 5px;
+    contain-intrinsic-size: 165px 268px;
+  }
+  .card-rating-col {
+    width: 42px;
+    padding: 4px 2px;
+  }
+  .card-ovr,
+  .cb-slot-wrap .card-ovr { font-size: 1.38rem; }
+  .card-flag { width: 28px; height: 19px; }
+  .card-season-tag { font-size: 0.5rem; padding: 1px 4px; }
+  .card-thumb-wrap,
+  .cb-slot-wrap .card-thumb-wrap { height: 82px; }
+  .card-meta { padding: 4px 6px; }
+  .card-artist { font-size: 0.76rem; }
+  .card-song { font-size: 0.66rem; }
+  .stat-cell { padding: 4px 2px; }
+  .stat-val { font-size: 0.88rem; }
+  .stat-lbl { font-size: 0.48rem; }
+  .card-footer-badge { font-size: 0.54rem; }
+  .cb-mystery-slot { height: 268px; max-width: 100%; }
+
+  /* Filters bar — clean 2-col layout */
+  .filters-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 10px;
+  }
+  .filters-bar #filter-search {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .filters-bar .select { width: 100%; min-width: 0; }
+  .filters-bar .filter-check {
+    grid-column: 1 / -1;
+    padding: 4px 2px;
+  }
+
+  /* Squad Builder */
+  .squad-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .summary-pill { min-width: 0; padding: 10px 8px; text-align: center; }
+  .summary-pill strong { font-size: 1.15rem; }
+  .squad-slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .squad-slot, .empty-slot { width: 100%; }
+  .empty-slot { height: 268px; }
+
+  /* Collection Book */
+  .cb-book { padding: 14px 12px; }
+  .cb-folder-tabs {
+    padding-inline-end: 0;
+    justify-content: stretch;
+    flex-wrap: nowrap;
+  }
+  .cb-folder-tab {
+    flex: 1;
+    text-align: center;
+    padding: 9px 6px;
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+  }
+  .cb-header { gap: 14px; }
+  .cb-grand-box { min-width: 0; max-width: 100%; width: 100%; }
+  .cb-metrics-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    text-align: center;
+  }
+  .cb-metric strong { font-size: 1.18rem; }
+  .cb-sets-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .cb-set-art { height: 118px; }
+  .cb-rect-flag { width: 93px; height: 62px; }
+  .cb-controls-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .cb-sort-wrap { justify-content: space-between; }
+  .cb-sort-wrap .select { flex: 1; }
+
+  /* Mini-Games: scrollable pill bar + clean mobile layouts */
+  .battle-mode-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+    margin-bottom: 12px;
+    scrollbar-width: none;
+  }
+  .battle-mode-tabs::-webkit-scrollbar { display: none; }
+  .battle-mode-tabs .btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* Blind Stage mobile */
+  .blind-setup-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .blind-setup-bar .segmented-group { width: 100%; }
+  .blind-setup-bar .segmented-group .seg-btn { flex: 1; text-align: center; }
+  .blind-setup-bar .select,
+  .blind-setup-bar .btn { width: 100%; }
+  .blind-opt-btn {
+    min-height: 54px;
+    padding: 10px;
+    gap: 9px;
+  }
+  .blind-opt-artist { font-size: 0.84rem; }
+  .blind-opt-song { font-size: 0.72rem; }
+  .blind-hints-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .blind-hints-row #blind-next-btn {
+    grid-column: 1 / -1;
+    margin-inline-start: 0 !important;
+    width: 100%;
+  }
+
+  /* Stage Draft mobile */
+  .draft-header-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .draft-header-actions .btn { width: 100%; }
+  .draft-choices-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .draft-pick-col .tusc-card {
+    height: 224px;
+    padding: 6px;
+  }
+  .draft-pick-col .card-thumb-wrap { height: 62px; }
+  .draft-pick-col .card-ovr { font-size: 1.15rem; }
+  .draft-pick-col .card-rating-col { width: 34px; }
+  .draft-pick-col .card-flag { width: 22px; height: 15px; }
+  .draft-pick-col .stat-val { font-size: 0.78rem; }
+  .draft-pick-col .card-artist { font-size: 0.68rem; }
+  .draft-pick-col .card-song { font-size: 0.6rem; }
+
+  .battle-duel {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 8px;
+  }
+  .battle-duel .tusc-card,
+  .battle-duel .empty-slot {
+    width: 100%;
+    height: 242px;
+  }
+  .vs-badge { font-size: 1.1rem; }
+  .battle-hand {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mini-hand-card { width: 100%; }
+
+  /* 12 Points Drop mobile */
+  .drop-stats-pills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .summary-pill-inline { text-align: center; font-size: 0.76rem; }
+  .drop-controls .btn { flex: 1; }
+  .drop-hit-btn {
+    min-height: 60px;
+    font-size: 0.78rem;
+    padding: 10px 4px;
+  }
+
+  /* Pack opening 3D flip stage mobile */
+  .pack-flip-row { gap: 10px; }
+  .flip-card-wrap {
+    width: 156px;
+    height: 240px;
+  }
+  .flip-card-wrap .tusc-card {
+    width: 156px;
+    height: 240px;
+    padding: 7px;
+  }
+  .flip-card-wrap .card-thumb-wrap { height: 70px; }
+  .flip-card-wrap .card-ovr { font-size: 1.28rem; }
+  .flip-card-wrap .card-rating-col { width: 38px; }
+  .flip-card-wrap .stat-val { font-size: 0.84rem; }
+
+  /* Modals on mobile */
+  .modal-backdrop { padding: 10px; align-items: flex-end; }
+  .modal-box {
+    max-height: 88dvh;
+    padding: 18px 14px calc(18px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 10px 10px;
+  }
+
+  /* Profile mobile */
+  .profile-actions-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .profile-actions-row .btn { width: 100%; }
+
+  /* Quests & Admin */
+  .quests-grid { grid-template-columns: 1fr; }
+  .admin-grid { grid-template-columns: 1fr; }
+  .online-duel-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 375px) {
+  .packs-grid { grid-template-columns: 1fr; }
+  .draft-choices-row { grid-template-columns: 1fr; }
+  .draft-pick-col .tusc-card { height: 270px; }
+  .mob-nav-btn { font-size: 0.58rem; }
+}

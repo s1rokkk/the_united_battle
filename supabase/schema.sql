@@ -541,3 +541,116 @@ grant execute on function public.admin_send_grant(uuid, integer, numeric, text, 
 grant execute on function public.claim_my_admin_grants() to authenticated;
 grant execute on function public.increment_global_event_progress(text, integer, integer) to authenticated;
 grant execute on function public.admin_set_global_event(text, text, integer, integer) to authenticated;
+
+
+-- ============================================================
+-- v3.1.2: СМЕНА НИКНЕЙМА (1 РАЗ В 7 ДНЕЙ) + ВХОД ПО НОВОМУ НИКУ
+-- ============================================================
+alter table public.profiles add column if not exists last_username_change_at timestamptz;
+alter table public.profiles add column if not exists auth_email text;
+
+-- Заполняем auth_email для всех уже существующих профилей
+update public.profiles p
+set auth_email = u.email
+from auth.users u
+where p.id = u.id and (p.auth_email is null or p.auth_email = '');
+
+-- Поиск auth email по текущему никнейму (чтобы вход работал после смены ника)
+create or replace function public.resolve_login_email(p_username text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_email text;
+begin
+  if coalesce(trim(p_username), '') = '' then
+    return null;
+  end if;
+
+  select coalesce(nullif(trim(p.auth_email), ''), u.email)
+  into v_email
+  from public.profiles p
+  left join auth.users u on u.id = p.id
+  where lower(p.username) = lower(trim(p_username))
+  limit 1;
+
+  return v_email;
+end;
+$$;
+
+-- Безопасная смена никнейма с серверным ограничением 1 раз в 7 дней
+create or replace function public.change_my_username(p_new_username text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_new text := trim(regexp_replace(coalesce(p_new_username, ''), '\s+', ' ', 'g'));
+  v_cur_name text;
+  v_last_change timestamptz;
+  v_is_admin boolean;
+  v_next_at timestamptz;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'auth_required');
+  end if;
+
+  if char_length(v_new) < 2 or char_length(v_new) > 24 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_length');
+  end if;
+
+  select username, last_username_change_at, is_admin
+  into v_cur_name, v_last_change, v_is_admin
+  from public.profiles
+  where id = v_uid;
+
+  if v_cur_name is null then
+    return jsonb_build_object('ok', false, 'error', 'profile_not_found');
+  end if;
+
+  if lower(v_cur_name) = lower(v_new) and v_cur_name = v_new then
+    return jsonb_build_object('ok', false, 'error', 'same_username');
+  end if;
+
+  if lower(v_new) = 's1rok_k' and lower(v_cur_name) <> 's1rok_k' then
+    return jsonb_build_object('ok', false, 'error', 'username_taken');
+  end if;
+
+  if v_last_change is not null and (timezone('utc'::text, now()) - v_last_change) < interval '7 days' then
+    v_next_at := v_last_change + interval '7 days';
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'cooldown',
+      'next_allowed_at', v_next_at
+    );
+  end if;
+
+  if exists (
+    select 1 from public.profiles
+    where lower(username) = lower(v_new) and id <> v_uid
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'username_taken');
+  end if;
+
+  update public.profiles p
+  set
+    username = v_new,
+    auth_email = coalesce(nullif(trim(p.auth_email), ''), (select u.email from auth.users u where u.id = v_uid)),
+    last_username_change_at = timezone('utc'::text, now()),
+    updated_at = timezone('utc'::text, now())
+  where p.id = v_uid;
+
+  return jsonb_build_object(
+    'ok', true,
+    'username', v_new,
+    'last_username_change_at', timezone('utc'::text, now())
+  );
+end;
+$$;
+
+grant execute on function public.resolve_login_email(text) to anon, authenticated;
+grant execute on function public.change_my_username(text) to authenticated;

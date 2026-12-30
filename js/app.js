@@ -38,7 +38,8 @@ import {
   subscribeToGlobalEvent,
   fetchRocketConfigCloud,
   saveRocketConfigCloud,
-  subscribeToRocketConfig
+  subscribeToRocketConfig,
+  changeCloudUsername
 } from "./supabaseClient.js";
 import {
   isMuted,
@@ -332,6 +333,7 @@ let CLIENT_IDENTITY = { ip: "", deviceId: "", deviceFp: "", deviceInfo: "" };
 
 let state = {
   username: "Guest",
+  lastUsernameChangeAt: null,
   isLoggedIn: false,
   isAdmin: false,
   isBanned: false,
@@ -866,6 +868,7 @@ function saveState() {
   }
   state.quests.claimedCollectionSets = state.claimedCollectionSets;
   state.quests.packInventory = state.packInventory;
+  if (state.lastUsernameChangeAt) state.quests.lastUsernameChangeAt = state.lastUsernameChangeAt;
   localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
   syncCurrentToLocalDB();
   if (CURRENT_USER) {
@@ -899,6 +902,7 @@ function loadLocalState() {
         ...state,
         ...parsed,
         packInventory: Array.isArray(parsed.packInventory) ? parsed.packInventory : (Array.isArray(parsed.quests?.packInventory) ? parsed.quests.packInventory : []),
+        lastUsernameChangeAt: parsed.lastUsernameChangeAt || parsed.quests?.lastUsernameChangeAt || null,
         claimedCollectionSets: parsed.claimedCollectionSets || parsed.quests?.claimedCollectionSets || {},
         cardUpgrades: parsed.cardUpgrades || {},
         quests: parsed.quests || state.quests
@@ -1169,6 +1173,11 @@ function renderMyPacks() {
     badge.textContent = String(inv.length);
     badge.style.display = inv.length > 0 ? "inline-flex" : "none";
   }
+  const mobBadge = document.getElementById("mob-mypacks-badge");
+  if (mobBadge) {
+    mobBadge.textContent = String(inv.length);
+    mobBadge.style.display = inv.length > 0 ? "inline-flex" : "none";
+  }
   if (!grid) return;
 
   if (!inv.length) {
@@ -1250,6 +1259,7 @@ function renderProfileSection() {
       if (avRemove) avRemove.style.display = "none";
     }
   }
+  if (typeof updateProfileRenameUI === "function") updateProfileRenameUI();
 }
 
 function bindAvatarUpload() {
@@ -3622,6 +3632,7 @@ function bindModals() {
 function applyLocalUserRecord(rec) {
   CURRENT_USER = null;
   state.username = rec.username;
+  state.lastUsernameChangeAt = rec.last_username_change_at || rec.quests_data?.lastUsernameChangeAt || null;
   state.isLoggedIn = true;
   state.isAdmin = Boolean(rec.is_admin || isSuperAdminName(rec.username));
   state.isBanned = Boolean(rec.is_banned) && !isSuperAdminName(rec.username);
@@ -3683,6 +3694,7 @@ async function handleCloudUserSignedIn(user) {
       return false;
     }
     state.username = uname;
+    state.lastUsernameChangeAt = profile.last_username_change_at || profile.quests_data?.lastUsernameChangeAt || null;
     state.isLoggedIn = true;
     state.isAdmin = Boolean(profile.is_admin || isSuperAdminName(state.username));
     state.isBanned = false;
@@ -3796,11 +3808,14 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (tab === "event" && !isNewYearEventActive() && !isAdminUser()) tab = "home";
 
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll("#mobile-bottom-nav .mob-nav-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+  });
+  document.getElementById("mobile-profile-btn")?.classList.toggle("is-active-tab", tab === "profile");
   document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
 
-  const navBtn = document.querySelector(`.nav-btn[data-tab="${tab}"]`);
+  document.querySelectorAll(`.nav-btn[data-tab="${tab}"]`).forEach(b => b.classList.add("active"));
   const secEl = document.getElementById(`sec-${tab}`);
-  if (navBtn) navBtn.classList.add("active");
   if (secEl) secEl.classList.add("active");
 
   if (tab !== "battle") {
@@ -3875,24 +3890,25 @@ function bindNavigation() {
     });
   }
 
-  // Responsive header: on phones & tablets (<=1024px) keep only Logo + BATTLE + Arrow in topbar,
-  // and move all navigation buttons & currency pills into the arrow drawer.
-  if (topbarMain && topbarQuick && drawerEl && mainNavTabs && topbarCurrencies) {
+  // Responsive header (v3.1.2):
+  // - Desktop (>1024px): Logo + Main Nav + Currencies + Theme + Menu
+  // - Phone/Tablet (<=1024px): Logo + Theme + Profile + Menu on top, UC/UD always visible right below,
+  //   and fixed Bottom Tab Bar for instant 1-tap switching!
+  const headerEl = document.querySelector("header.topbar");
+  const themeBtnEl = document.getElementById("theme-btn");
+  if (headerEl && topbarMain && topbarQuick && drawerEl && mainNavTabs && topbarCurrencies) {
     const compactMql = window.matchMedia("(max-width: 1024px)");
     const syncResponsiveHeader = () => {
       if (compactMql.matches) {
-        if (mainNavTabs.parentElement !== drawerEl) {
-          drawerEl.insertBefore(mainNavTabs, drawerEl.firstChild);
-        }
-        if (topbarCurrencies.parentElement !== drawerEl) {
-          drawerEl.insertBefore(topbarCurrencies, drawerEl.firstChild);
+        if (topbarCurrencies.parentElement !== headerEl) {
+          headerEl.insertBefore(topbarCurrencies, drawerEl);
         }
       } else {
         if (mainNavTabs.parentElement !== topbarMain) {
           topbarMain.insertBefore(mainNavTabs, topbarQuick);
         }
         if (topbarCurrencies.parentElement !== topbarQuick) {
-          topbarQuick.insertBefore(topbarCurrencies, drawerBtn);
+          topbarQuick.insertBefore(topbarCurrencies, themeBtnEl || drawerBtn);
         }
       }
       syncDrawerNotifDot();
@@ -3901,6 +3917,12 @@ function bindNavigation() {
     if (compactMql.addEventListener) compactMql.addEventListener("change", syncResponsiveHeader);
     else if (compactMql.addListener) compactMql.addListener(syncResponsiveHeader);
   }
+
+  document.querySelectorAll("#mobile-bottom-nav .mob-nav-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      navigateToTab(btn.dataset.tab, { push: true });
+    });
+  });
 
   document.querySelectorAll("[data-jump-tab]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -6884,6 +6906,7 @@ function updateCollectionNotifDot() {
     getCollectionSets("seasons").some((s) => s.ready) ||
     getCollectionSets("selections").some((s) => s.ready);
   dot.classList.toggle("visible", anyReady);
+  document.getElementById("mob-collection-dot")?.classList.toggle("visible", anyReady);
   syncDrawerNotifDot();
 }
 
@@ -7919,6 +7942,10 @@ function syncNewYearEventVisibility() {
   if (navBtn) {
     navBtn.style.display = active ? "inline-flex" : "none";
   }
+  const drawerEvBtn = document.getElementById("drawer-event-btn");
+  if (drawerEvBtn) {
+    drawerEvBtn.style.display = active ? "inline-flex" : "none";
+  }
   if (homeBanner) {
     homeBanner.style.display = active ? "flex" : "none";
     if (active) {
@@ -8547,11 +8574,208 @@ function bindThemeCustomizer() {
   });
 }
 
+// ============================================================
+// CHANGE NICKNAME (ONCE EVERY 7 DAYS — CLOUD + LOCAL)
+// ============================================================
+const NICK_CHANGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+function getRenameCooldownInfo() {
+  const iso = state.lastUsernameChangeAt || state.quests?.lastUsernameChangeAt || null;
+  if (!iso) return { canChange: true, remainingMs: 0, nextDate: null };
+  const lastMs = Date.parse(iso);
+  if (!Number.isFinite(lastMs)) return { canChange: true, remainingMs: 0, nextDate: null };
+  const nextMs = lastMs + NICK_CHANGE_COOLDOWN_MS;
+  const remainingMs = Math.max(0, nextMs - Date.now());
+  return {
+    canChange: remainingMs <= 0,
+    remainingMs,
+    nextDate: new Date(nextMs)
+  };
+}
+
+function formatRenameRemaining(ms) {
+  const totalMin = Math.max(1, Math.ceil(ms / 60000));
+  const days = Math.floor(totalMin / (60 * 24));
+  const hours = Math.floor((totalMin % (60 * 24)) / 60);
+  const mins = totalMin % 60;
+  const parts = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0 || days > 0) parts.push(`${hours}h`);
+  if (days === 0) parts.push(`${mins}m`);
+  return parts.join(" ");
+}
+
+function updateProfileRenameUI() {
+  const hintEl = document.getElementById("prof-rename-hint");
+  const profBtn = document.getElementById("prof-change-nick-btn");
+  const authBtn = document.getElementById("auth-change-nick-btn");
+  const loggedIn = isAuthenticatedPlayer();
+  if (profBtn) profBtn.style.display = loggedIn ? "inline-flex" : "none";
+  if (authBtn) authBtn.style.display = loggedIn ? "inline-flex" : "none";
+  if (!hintEl) return;
+  if (!loggedIn) {
+    hintEl.textContent = "";
+    return;
+  }
+  const info = getRenameCooldownInfo();
+  if (info.canChange) {
+    hintEl.textContent = t("renameReadyStatus");
+  } else {
+    const dateStr = info.nextDate.toLocaleDateString(undefined, { day: "2-digit", month: "2-digit", year: "numeric" });
+    hintEl.textContent = t("renameCooldownFmt")(formatRenameRemaining(info.remainingMs), dateStr);
+  }
+}
+
+function setRenameError(msg = "") {
+  const el = document.getElementById("rename-error");
+  if (!el) return;
+  if (msg) {
+    el.textContent = msg;
+    el.style.display = "block";
+  } else {
+    el.textContent = "";
+    el.style.display = "none";
+  }
+}
+
+function openRenameModal() {
+  if (!requireAuthenticated()) return;
+  const modal = document.getElementById("rename-modal");
+  const curEl = document.getElementById("rename-current-val");
+  const cdBox = document.getElementById("rename-cooldown-box");
+  const inp = document.getElementById("rename-input");
+  const saveBtn = document.getElementById("rename-confirm-btn");
+  if (!modal) return;
+
+  setRenameError("");
+  if (curEl) curEl.textContent = state.username || "";
+  if (inp) {
+    inp.value = "";
+    inp.placeholder = t("renameNewPh");
+  }
+
+  const info = getRenameCooldownInfo();
+  if (info.canChange) {
+    if (cdBox) {
+      cdBox.className = "rename-cooldown-box is-ready";
+      cdBox.textContent = t("renameReadyStatus");
+    }
+    if (inp) inp.disabled = false;
+    if (saveBtn) saveBtn.disabled = false;
+  } else {
+    const dateStr = info.nextDate.toLocaleString(undefined, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    if (cdBox) {
+      cdBox.className = "rename-cooldown-box is-locked";
+      cdBox.textContent = t("renameCooldownFmt")(formatRenameRemaining(info.remainingMs), dateStr);
+    }
+    if (inp) inp.disabled = true;
+    if (saveBtn) saveBtn.disabled = true;
+  }
+
+  document.getElementById("auth-modal")?.classList.remove("open");
+  modal.classList.add("open");
+  if (info.canChange) setTimeout(() => inp?.focus(), 60);
+}
+
+async function submitUsernameChange() {
+  if (!requireAuthenticated()) return;
+  setRenameError("");
+
+  const inp = document.getElementById("rename-input");
+  const saveBtn = document.getElementById("rename-confirm-btn");
+  const newName = String(inp?.value || "").trim().replace(/\s+/g, " ");
+
+  if (newName.length < 2 || newName.length > 24) {
+    return setRenameError(t("renameInvalidErr"));
+  }
+  if (newName === state.username) {
+    return setRenameError(t("renameSameErr"));
+  }
+
+  const cd = getRenameCooldownInfo();
+  if (!cd.canChange) {
+    const dateStr = cd.nextDate.toLocaleDateString();
+    return setRenameError(t("renameCooldownFmt")(formatRenameRemaining(cd.remainingMs), dateStr));
+  }
+
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    if (isSupabaseConfigured() && CURRENT_USER) {
+      const res = await changeCloudUsername(CURRENT_USER.id, newName, state.lastUsernameChangeAt);
+      if (!res?.ok) {
+        if (res?.error === "username_taken") setRenameError(t("renameTakenErr"));
+        else if (res?.error === "same_username") setRenameError(t("renameSameErr"));
+        else if (res?.error === "invalid_length") setRenameError(t("renameInvalidErr"));
+        else if (res?.error === "cooldown") {
+          const nextD = res.next_allowed_at ? new Date(res.next_allowed_at) : new Date(Date.now() + NICK_CHANGE_COOLDOWN_MS);
+          const rem = Math.max(0, nextD.getTime() - Date.now());
+          state.lastUsernameChangeAt = new Date(nextD.getTime() - NICK_CHANGE_COOLDOWN_MS).toISOString();
+          saveState();
+          setRenameError(t("renameCooldownFmt")(formatRenameRemaining(rem), nextD.toLocaleDateString()));
+        } else {
+          setRenameError(String(res?.error || "Error"));
+        }
+        return;
+      }
+
+      state.username = res.username || newName;
+      state.lastUsernameChangeAt = res.last_username_change_at || new Date().toISOString();
+      try { localStorage.setItem(REGISTERED_DEVICE_USER_KEY, state.username); } catch {}
+      saveState();
+      renderAuthModalState();
+      document.getElementById("rename-modal")?.classList.remove("open");
+      playCoin();
+      toast(t("renameSuccessToast")(state.username));
+      return;
+    }
+
+    // Local DB fallback mode
+    const db = loadLocalUsersDB();
+    const oldKey = (state.username || "").toLowerCase();
+    const newKey = newName.toLowerCase();
+    if (newKey !== oldKey && db[newKey]) {
+      return setRenameError(t("renameTakenErr"));
+    }
+    const nowIso = new Date().toISOString();
+    const rec = db[oldKey] || { id: `local-${Date.now()}` };
+    if (newKey !== oldKey) delete db[oldKey];
+    db[newKey] = {
+      ...rec,
+      username: newName,
+      last_username_change_at: nowIso,
+      updated_at: nowIso
+    };
+    saveLocalUsersDB(db);
+    state.username = newName;
+    state.lastUsernameChangeAt = nowIso;
+    try { localStorage.setItem(REGISTERED_DEVICE_USER_KEY, state.username); } catch {}
+    saveState();
+    renderAuthModalState();
+    document.getElementById("rename-modal")?.classList.remove("open");
+    playCoin();
+    toast(t("renameSuccessToast")(state.username));
+  } catch (err) {
+    setRenameError(err?.message || "Failed to change nickname.");
+  } finally {
+    if (saveBtn) saveBtn.disabled = !getRenameCooldownInfo().canChange;
+  }
+}
+
+function bindRenameNickname() {
+  document.getElementById("prof-change-nick-btn")?.addEventListener("click", openRenameModal);
+  document.getElementById("auth-change-nick-btn")?.addEventListener("click", openRenameModal);
+  document.getElementById("rename-confirm-btn")?.addEventListener("click", submitUsernameChange);
+  document.getElementById("rename-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitUsernameChange();
+  });
+}
+
 bindThemeCustomizer();
 bindHomeDashboard();
 bindNewYearEvent();
 bindCollectionBook();
 bindAvatarUpload();
+bindRenameNickname();
 bindCurrencyExchange();
 bindDropGame();
 bindBlindStageGame();
