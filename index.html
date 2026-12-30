@@ -279,6 +279,22 @@
           </div>
           <div class="home-card-body">
             <div class="home-games-list">
+              <button class="home-game-tile is-blind" type="button" data-home-game="blind">
+                <span class="home-game-emoji"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><line x1="2" y1="2" x2="22" y2="22"/></svg></span>
+                <div class="home-game-info">
+                  <strong data-i18n="tabBlind">Слепой эфир</strong>
+                  <span data-i18n="homeBlindDesc">5 раундов • угадай трек в эфире</span>
+                </div>
+                <span class="home-game-go">▶</span>
+              </button>
+              <button class="home-game-tile is-draft" type="button" data-home-game="draft">
+                <span class="home-game-emoji"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/></svg></span>
+                <div class="home-game-info">
+                  <strong data-i18n="tabDraft">Драфт финала</strong>
+                  <span data-i18n="homeDraftDesc">Собери 5 карт • пак за победу</span>
+                </div>
+                <span class="home-game-go">▶</span>
+              </button>
               <button class="home-game-tile is-drop" type="button" data-home-game="drop">
                 <span class="home-game-emoji"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
                 <div class="home-game-info">
@@ -288,7 +304,7 @@
                 <span class="home-game-go">▶</span>
               </button>
               <button class="home-game-tile is-rocket" type="button" data-home-game="rocket">
-                <span class="home-game-emoji"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg></span>
+                <span class="home-game-emoji"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg></span>
                 <div class="home-game-info">
                   <strong data-i18n="rocketTitle">Rocket Multiplier</strong>
                   <span data-i18n="homeRocketDesc">Множитель UC / UD до краша</span>
@@ -370,7 +386,7 @@
         </div>
         <h1 class="ny-hero-title">🎄 Новогодний общий ивент</h1>
         <p class="ny-hero-sub">
-          Объединяемся всем сайтом! Каждая победа любого игрока в мини-играх (12 Points Drop и выигрыш в Ракетке от 1.20x) пополняет общую шкалу в реальном времени и открывает награды для всех.
+          Объединяемся всем сайтом! Каждая победа любого игрока в мини-играх (<strong>12 Points Drop</strong>, <strong>Слепой эфир</strong> и <strong>Драфт финала</strong>) пополняет общую шкалу в реальном времени и открывает награды для всех. <em>Ракетка в зачёт ивента не идёт.</em>
         </p>
         <div class="ny-hero-stats">
           <div class="ny-stat-pill">
@@ -410,8 +426,9 @@
         </div>
 
         <div class="ny-progress-actions">
-          <button class="btn btn-primary btn-sm" type="button" data-home-game="drop">🎵 Играть в 12 Points Drop</button>
-          <button class="btn btn-gold btn-sm" type="button" data-home-game="rocket">🚀 Играть в Ракетку</button>
+          <button class="btn btn-primary btn-sm" type="button" data-home-game="blind" data-i18n="tabBlind">Слепой эфир</button>
+          <button class="btn btn-gold btn-sm" type="button" data-home-game="draft" data-i18n="tabDraft">Драфт финала</button>
+          <button class="btn btn-sm" type="button" data-home-game="drop">12 Points Drop</button>
           <button id="ny-refresh-btn" class="btn btn-sm" type="button">↻ Обновить</button>
         </div>
       </div>
@@ -749,7 +766,9 @@
 
       <div class="battle-mode-tabs">
         <button class="btn btn-primary" data-battle-mode="drop">12 Points Drop</button>
-        <button class="btn" data-battle-mode="rocket">Rocket Multiplier</button>
+        <button class="btn" data-battle-mode="blind" data-i18n="tabBlind">Blind Stage</button>
+        <button class="btn" data-battle-mode="draft" data-i18n="tabDraft">Stage Draft</button>
+        <button class="btn" data-battle-mode="rocket" data-i18n="rocketTitle">Rocket Multiplier</button>
         <button class="btn" data-battle-mode="leaderboard" data-i18n="tabLeaderboard">Leaderboard</button>
       </div>
 
@@ -828,39 +847,216 @@
         </div>
       </div>
 
-      <!-- GAME 2: ROCKET MULTIPLIER (REDESIGNED NEON CRASH) -->
+      <!-- GAME 2: BLIND STAGE (ON-AIR MUSIC & BLUR GUESS) -->
+      <div id="mode-blind" class="battle-stage blind-stage" style="display:none">
+        <div class="blind-header-row">
+          <div>
+            <h2 data-i18n="blindTitle">Blind Stage • On-Air Guess</h2>
+            <p class="blind-sub" data-i18n="blindSub">Listen to a hidden clip (or unblur the frame) and identify the entry from 4 cards. Wins count toward the New Year Event!</p>
+          </div>
+          <div class="drop-stats-pills">
+            <span class="summary-pill-inline"><strong id="blind-round-pill">0 / 5</strong></span>
+            <span class="summary-pill-inline">PTS: <strong id="blind-pts-pill">0</strong></span>
+            <span class="summary-pill-inline">STREAK: <strong id="blind-streak-pill">0</strong></span>
+            <span class="summary-pill-inline">TIME: <strong id="blind-time-pill">12.0s</strong></span>
+          </div>
+        </div>
+
+        <div class="blind-setup-bar">
+          <div class="segmented-group" role="group" aria-label="Mode">
+            <button type="button" class="seg-btn active" data-blind-mode="audio" data-i18n="blindModeAudio">Audio Mode</button>
+            <button type="button" class="seg-btn" data-blind-mode="blur" data-i18n="blindModeBlur">Visual Blur (No Sound)</button>
+          </div>
+          <select id="blind-pool-select" class="select">
+            <option value="all" data-i18n="blindPoolAll">All Tracks (291)</option>
+            <option value="main" data-i18n="blindPoolMain">Main Contest</option>
+            <option value="nf" data-i18n="blindPoolNf">Hardcore: National Finals</option>
+          </select>
+          <button id="blind-start-btn" class="btn btn-primary" type="button" data-i18n="blindSoloBtn">Solo (5 Rounds)</button>
+          <button id="blind-online-btn" class="btn btn-gold" type="button" data-i18n="blindOnlineBtn">Online «Buzzer» 1v1 (30s)</button>
+          <button id="blind-cancel-btn" class="btn btn-danger" type="button" style="display:none" data-i18n="blindCancelBtn">Cancel Search</button>
+          <button id="blind-leave-btn" class="btn btn-danger" type="button" style="display:none" data-i18n="blindLeaveBtn">Leave Match</button>
+        </div>
+        <div id="blind-online-bar" class="online-duel-bar" style="display:none">
+          <span id="blind-online-status" class="online-duel-status">Searching...</span>
+          <strong id="blind-online-score" class="online-duel-score">You 0 pts : 0 pts Rival</strong>
+        </div>
+
+        <div class="blind-grid">
+          <div class="blind-monitor-box">
+            <div class="blind-monitor-topbar">
+              <span id="blind-tally" class="blind-tally-lamp"><span class="tally-dot"></span><span data-i18n="blindOnAir">ON AIR</span></span>
+              <span id="blind-info-chip" class="blind-info-chip" style="display:none"></span>
+            </div>
+            <div id="blind-monitor-screen" class="blind-monitor-screen">
+              <div id="blind-yt-slot" class="blind-yt-slot"></div>
+              <img id="blind-blur-img" class="blind-blur-img" src="" alt="" style="display:none" />
+              <div id="blind-shutter" class="blind-shutter">
+                <div class="blind-eq" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <div id="blind-shutter-text" class="blind-shutter-text" data-i18n="blindIdleMonitor">Press «Go On Air» to start a 5-round broadcast.</div>
+              </div>
+            </div>
+            <div class="blind-timer-track">
+              <div id="blind-timer-fill" class="blind-timer-fill" style="width:100%"></div>
+            </div>
+            <div class="blind-hints-row">
+              <button id="blind-hint-50" class="btn btn-sm" type="button" disabled data-i18n="blindHint50">50/50 (15 UC)</button>
+              <button id="blind-hint-flash" class="btn btn-sm" type="button" disabled data-i18n="blindHintFlash">Frame Flash (25 UC)</button>
+              <button id="blind-hint-info" class="btn btn-sm" type="button" disabled data-i18n="blindHintInfo">Season &amp; Status (10 UC)</button>
+              <button id="blind-next-btn" class="btn btn-gold btn-sm" type="button" style="display:none;margin-inline-start:auto" data-i18n="blindNextBtn">Next Round</button>
+            </div>
+          </div>
+
+          <div class="blind-options-col">
+            <div id="blind-options-grid" class="blind-options-grid"></div>
+            <div id="blind-feedback" class="battle-log"></div>
+          </div>
+        </div>
+
+        <div id="blind-results-card" class="drop-results-card" style="display:none">
+          <div id="blind-res-badge" class="drop-results-badge">BROADCAST VICTORY</div>
+          <h3 id="blind-res-title">5-Round Broadcast Results</h3>
+          <div class="drop-results-grid">
+            <div class="drop-res-item"><span>Correct</span><strong id="blind-res-correct">0 / 5</strong></div>
+            <div class="drop-res-item"><span>Points</span><strong id="blind-res-pts">0</strong></div>
+            <div class="drop-res-item"><span>Best Streak</span><strong id="blind-res-streak">0</strong></div>
+            <div class="drop-res-item" id="blind-res-rival-box" style="display:none"><span id="blind-res-rival-lbl">Rival</span><strong id="blind-res-rival">0</strong></div>
+            <div class="drop-res-item"><span>Reward</span><strong id="blind-res-reward" style="color:var(--accent-2)">+0 UC</strong></div>
+          </div>
+          <button id="blind-play-again-btn" class="btn btn-primary" type="button" style="margin-top:14px" data-i18n="blindPlayAgainBtn">New Broadcast (5 Rounds)</button>
+        </div>
+      </div>
+
+      <!-- GAME 3: STAGE DRAFT (5-PICK DRAFT + 5-ROUND CUP + PACK UPGRADE REWARD) -->
+      <div id="mode-draft" class="battle-stage draft-stage" style="display:none">
+        <div class="blind-header-row">
+          <div>
+            <h2 data-i18n="draftTitle">Stage Draft • 5-Round Cup</h2>
+            <p class="blind-sub" data-i18n="draftSub">Draft 5 random cards (including Legendaries you don't own!) and win the 5-round duel. Victory awards a Rare Pack — or upgrade it to a rolled rarity at -50% UC!</p>
+          </div>
+          <div class="draft-header-actions">
+            <button id="draft-start-btn" class="btn btn-primary" type="button" data-i18n="draftSoloBtn">Solo Draft (vs Bot)</button>
+            <button id="draft-online-btn" class="btn btn-gold" type="button" data-i18n="draftOnlineBtn">Online Draft 1v1 (30s)</button>
+            <button id="draft-cancel-btn" class="btn btn-danger" type="button" style="display:none" data-i18n="draftCancelBtn">Cancel Search</button>
+            <button id="draft-leave-btn" class="btn btn-danger" type="button" style="display:none" data-i18n="draftLeaveBtn">Leave Draft</button>
+          </div>
+        </div>
+        <div id="draft-online-bar" class="online-duel-bar" style="display:none">
+          <span id="draft-online-status" class="online-duel-status">Searching...</span>
+          <strong id="draft-online-score" class="online-duel-score">Online 1v1</strong>
+        </div>
+
+        <!-- PHASE A: DRAFTING 5 CARDS (1 OF 3 EACH STEP) -->
+        <div id="draft-pick-phase" style="display:none">
+          <div class="draft-step-bar">
+            <strong id="draft-step-label">Draft Pick 1 / 5</strong>
+            <span data-i18n="draftPickHint">Choose 1 of 3 cards to add to your Draft Squad:</span>
+          </div>
+          <div id="draft-choices-row" class="draft-choices-row"></div>
+          <div class="draft-lineup-wrap">
+            <div class="draft-lineup-head">
+              <span data-i18n="draftYourLineup">Your Drafted Squad</span>
+              <strong id="draft-lineup-ovr">OVR 0</strong>
+            </div>
+            <div id="draft-lineup-strip" class="home-squad-strip"></div>
+          </div>
+        </div>
+
+        <!-- PHASE B: 5-ROUND TACTICAL FINAL -->
+        <div id="draft-match-phase" style="display:none">
+          <div class="battle-scoreboard">
+            <span id="draft-round-label">Round 1 / 5</span>
+            <span id="draft-score-label">You 0 pts : 0 pts Rival</span>
+          </div>
+          <div class="esc-scorebar">
+            <div class="esc-bar-track">
+              <div id="draft-bar-player" class="esc-bar-player" style="width:50%"></div>
+              <div id="draft-bar-ai" class="esc-bar-ai" style="width:50%"></div>
+            </div>
+          </div>
+          <div id="draft-cat-banner" class="battle-category-banner">Category: Melody</div>
+          <div class="battle-duel">
+            <div id="draft-player-slot"></div>
+            <div class="vs-badge">VS</div>
+            <div id="draft-ai-slot"></div>
+          </div>
+          <div id="draft-log" class="battle-log"></div>
+          <div id="draft-history" class="round-history"></div>
+          <div class="battle-hand-wrap">
+            <div class="battle-hand-title" data-i18n="draftHandPrompt">Your Draft Hand (click a card to perform):</div>
+            <div id="draft-hand" class="battle-hand"></div>
+          </div>
+        </div>
+
+        <!-- PHASE C: VICTORY PACK REWARD OR -50% ROLLED UPGRADE -->
+        <div id="draft-reward-phase" class="draft-reward-panel" style="display:none">
+          <div id="draft-res-badge" class="drop-results-badge" data-i18n="draftWinBadge">DRAFT CHAMPION • +1 WIN</div>
+          <h3 id="draft-reward-heading" data-i18n="draftRewardTitle">Choose Your Victory Prize</h3>
+          <p id="draft-reward-sub" style="color:var(--muted);font-size:0.86rem;margin-top:4px"></p>
+
+          <div id="draft-reward-choices" class="draft-reward-choices">
+            <div class="draft-reward-box is-base">
+              <div class="pack-box pack-rare draft-mini-pack-wrap">
+                <div class="pack-foil">
+                  <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
+                  <div class="pack-foil-tier" data-i18n="packRare">RARE PACK</div>
+                  <div class="pack-foil-bar">FREE PRIZE</div>
+                </div>
+              </div>
+              <h4 data-i18n="draftBasePackTitle">Rare Pack</h4>
+              <p data-i18n="draftBasePackSub">Free victory reward → My Packs</p>
+              <button id="draft-claim-rare-btn" class="btn btn-success" type="button" style="width:100%" data-i18n="draftClaimRareBtn">Claim Free Rare Pack</button>
+            </div>
+
+            <div class="draft-reward-box is-upgrade">
+              <span class="draft-upgrade-tag" data-i18n="draftUpgradeTag">ROLLED UPGRADE OFFER (-50%)</span>
+              <div id="draft-upgrade-pack-preview" class="pack-box pack-mythic draft-mini-pack-wrap">
+                <div class="pack-foil">
+                  <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
+                  <div id="draft-upgrade-foil-tier" class="pack-foil-tier">MYTHIC PACK</div>
+                  <div id="draft-upgrade-foil-bar" class="pack-foil-bar">-50% UPGRADE</div>
+                </div>
+              </div>
+              <h4 id="draft-upgrade-title">Mythic Pack</h4>
+              <p id="draft-upgrade-desc">Upgrade Rare Pack → Mythic Pack (1500 UC)</p>
+              <button id="draft-upgrade-btn" class="btn btn-gold" type="button" style="width:100%">Upgrade for 1500 UC</button>
+            </div>
+          </div>
+
+          <div id="draft-consolation-box" style="display:none;margin-top:14px">
+            <p id="draft-consolation-txt" style="font-weight:700;color:var(--accent-2);margin-bottom:10px"></p>
+          </div>
+          <button id="draft-play-again-btn" class="btn btn-primary" type="button" style="margin-top:16px" data-i18n="draftPlayAgainBtn">Start Another Draft</button>
+        </div>
+      </div>
+
+      <!-- GAME 4: ROCKET MULTIPLIER (EDITORIAL TELEMETRY INSTRUMENT REDESIGN) -->
       <div id="mode-rocket" class="battle-stage rocket-stage" style="display:none">
-        <div class="rocket-history-bar">
-          <span class="rocket-hist-label">HISTORY</span>
-          <div id="rocket-history" class="rocket-history"></div>
+        <div class="rocket-topbar">
+          <div class="rocket-history-bar">
+            <span class="rocket-hist-label">LOG</span>
+            <div id="rocket-history" class="rocket-history"></div>
+          </div>
+          <span class="rocket-no-event-badge" data-i18n="rocketNoEventNote">Telemetry mode • does not count toward New Year Event</span>
         </div>
 
         <div class="rocket-grid">
           <div class="rocket-screen" id="rocket-screen">
             <canvas id="rocket-canvas" class="rocket-canvas"></canvas>
+            <div class="rocket-corner-tag">ALT / MULT</div>
             <div class="rocket-hud">
-              <div id="rocket-mult" class="rocket-mult">1.00x</div>
+              <div id="rocket-mult" class="rocket-mult">1.00×</div>
               <div id="rocket-status" class="rocket-status" data-i18n="rocketStatusIdle">Place a bet and launch</div>
               <div id="rocket-payout-pill" class="rocket-payout-pill" style="display:none">+0 UC</div>
             </div>
             <div id="rocket-craft" class="rocket-craft" aria-hidden="true">
-              <svg class="rocket-svg" viewBox="0 0 64 64" fill="none">
-                <path class="rocket-flame" d="M24 44 C14 48 10 56 8 60 C16 58 22 54 26 48 Z" fill="url(#flameGrad)"/>
-                <path d="M48 14 C36 14 24 22 18 34 L30 46 C42 40 50 28 50 16 C50 14.8 49.2 14 48 14 Z" fill="url(#bodyGrad)" stroke="#fff" stroke-width="2"/>
-                <circle cx="38" cy="26" r="5" fill="#38bdf8" stroke="#fff" stroke-width="2"/>
-                <path d="M21 31 L12 33 L18 41 Z" fill="#ec4899"/>
-                <path d="M33 43 L31 52 L23 46 Z" fill="#ec4899"/>
-                <defs>
-                  <linearGradient id="bodyGrad" x1="18" y1="46" x2="50" y2="14" gradientUnits="userSpaceOnUse">
-                    <stop stop-color="#a855f7"/>
-                    <stop offset="1" stop-color="#ffffff"/>
-                  </linearGradient>
-                  <linearGradient id="flameGrad" x1="25" y1="44" x2="8" y2="60" gradientUnits="userSpaceOnUse">
-                    <stop stop-color="#fde047"/>
-                    <stop offset="0.55" stop-color="#f97316"/>
-                    <stop offset="1" stop-color="#ef4444"/>
-                  </linearGradient>
-                </defs>
+              <svg class="rocket-svg" viewBox="0 0 36 36" fill="none">
+                <polygon points="32,4 14,16 20,22" fill="currentColor"/>
+                <polygon points="14,16 6,18 12,24" fill="currentColor" opacity="0.55"/>
+                <polygon points="20,22 18,30 12,24" fill="currentColor" opacity="0.55"/>
+                <line class="rocket-flame" x1="12" y1="24" x2="3" y2="33" stroke="var(--accent-2)" stroke-width="2.5" stroke-linecap="round"/>
               </svg>
             </div>
           </div>
@@ -868,7 +1064,7 @@
           <div class="rocket-controls">
             <div class="rocket-controls-head">
               <h3 data-i18n="rocketTitle">Rocket Multiplier</h3>
-              <span class="rocket-live-badge">LIVE</span>
+              <span id="rocket-odds-tag" class="rocket-live-badge">RTP 96%</span>
             </div>
             <p class="rocket-desc" data-i18n="rocketSub">
               Multiplier rises randomly until crash. Cash out before it explodes to multiply your UC or UD.
@@ -876,9 +1072,13 @@
 
             <div class="form-group">
               <label data-i18n="rocketCurrencyLbl">Currency</label>
-              <select id="rocket-currency" class="select" style="width:100%">
-                <option value="uc">United Coins (UC)</option>
-                <option value="ud">United Dollars (UD) • 1 UD = 100 UC</option>
+              <div class="segmented-group" id="rocket-cur-seg">
+                <button type="button" class="seg-btn active" data-rocket-cur="uc">UC</button>
+                <button type="button" class="seg-btn" data-rocket-cur="ud">UD (1 = 100 UC)</button>
+              </div>
+              <select id="rocket-currency" class="select" style="display:none">
+                <option value="uc">UC</option>
+                <option value="ud">UD</option>
               </select>
             </div>
 
@@ -888,6 +1088,7 @@
                 <input id="rocket-bet" class="input" type="number" min="1" value="50" />
                 <button class="btn btn-sm" type="button" id="rocket-half-btn">½</button>
                 <button class="btn btn-sm" type="button" id="rocket-double-btn">2×</button>
+                <button class="btn btn-sm" type="button" id="rocket-max-btn" data-i18n="rocketMaxBtn">MAX</button>
               </div>
               <div class="rocket-quick-bets">
                 <button class="btn btn-sm" type="button" data-quick-bet="10">10</button>
@@ -898,12 +1099,12 @@
             </div>
 
             <div class="form-group">
-              <label>Auto Cash-Out (x, optional)</label>
-              <input id="rocket-autocash" class="input" type="number" min="1.1" step="0.1" placeholder="e.g. 2.00" />
+              <label>Auto Cash-Out (×)</label>
+              <input id="rocket-autocash" class="input" type="number" min="1.1" step="0.1" placeholder="2.00" />
             </div>
 
-            <button id="rocket-action-btn" class="btn btn-gold rocket-main-btn" data-i18n="rocketLaunchBtn">Launch Rocket</button>
-            <div id="rocket-log" class="battle-log" style="margin-top:12px"></div>
+            <button id="rocket-action-btn" class="btn btn-primary rocket-main-btn" data-i18n="rocketLaunchBtn">Launch Rocket</button>
+            <div id="rocket-log" class="battle-log" style="margin-top:10px"></div>
           </div>
         </div>
       </div>
@@ -1006,6 +1207,38 @@
             <input id="adm-nf-place" class="input" type="number" min="2" max="50" placeholder="Место в отборе" />
           </div>
           <button id="adm-save-card-btn" class="btn btn-primary" style="width:100%">Save Card</button>
+        </div>
+
+        <div class="admin-panel-card" id="adm-rocket-odds-card" style="grid-column:1/-1">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+            <div>
+              <h3 data-i18n="admRocketTitle" style="margin-bottom:3px">Настройка шансов Ракетки</h3>
+              <p data-i18n="admRocketSub" style="font-size:0.82rem;color:var(--muted)">Управление вероятностью краша, коэффициентом отдачи, лимитом и скоростью. Выигрыши в Ракетке НЕ идут в Новогодний ивент.</p>
+            </div>
+            <div id="adm-rocket-preview-pills" class="adm-rocket-preview-pills"></div>
+          </div>
+          <div class="admin-row">
+            <div class="form-group" style="margin:0">
+              <label for="adm-rk-instant" data-i18n="admRocketInstant">Шанс мгновенного краша (&lt;1.10x), %</label>
+              <input id="adm-rk-instant" class="input" type="number" min="0" max="50" step="1" value="6" />
+            </div>
+            <div class="form-group" style="margin:0">
+              <label for="adm-rk-return" data-i18n="admRocketReturn">Коэффициент отдачи (0.70–1.10)</label>
+              <input id="adm-rk-return" class="input" type="number" min="0.50" max="1.20" step="0.01" value="0.96" />
+            </div>
+            <div class="form-group" style="margin:0">
+              <label for="adm-rk-max" data-i18n="admRocketMax">Макс. множитель (x)</label>
+              <input id="adm-rk-max" class="input" type="number" min="2" max="100" step="1" value="25" />
+            </div>
+            <div class="form-group" style="margin:0">
+              <label for="adm-rk-speed" data-i18n="admRocketSpeed">Скорость полёта (0.5–2.0)</label>
+              <input id="adm-rk-speed" class="input" type="number" min="0.4" max="2.5" step="0.1" value="1.0" />
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button id="adm-rk-save-btn" class="btn btn-primary btn-sm" type="button" data-i18n="admRocketSaveBtn">Сохранить шансы Ракетки</button>
+            <button id="adm-rk-reset-btn" class="btn btn-danger btn-sm" type="button" data-i18n="admRocketResetBtn">Сбросить по умолчанию</button>
+          </div>
         </div>
 
         <div class="admin-panel-card adm-ny-card" id="adm-ny-event-card" style="grid-column:1/-1">
@@ -1312,6 +1545,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.0</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.1.1</div>
 </body>
 </html>

@@ -663,3 +663,73 @@ export async function subscribeToGlobalEvent(eventId = "ny_2027", onUpdate) {
     try { await ch.unsubscribe(); } catch {}
   };
 }
+
+
+// ============================================================
+// ROCKET ODDS GLOBAL CONFIG (stored in custom_cards as "__rocket_config__")
+// ============================================================
+export async function fetchRocketConfigCloud() {
+  const client = await initSupabase();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("custom_cards")
+      .select("payload, updated_at")
+      .eq("id", "__rocket_config__")
+      .single();
+    if (error || !data?.payload) return null;
+    return data.payload;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveRocketConfigCloud(configObj) {
+  const client = await initSupabase();
+  if (!client) throw new Error("Database not connected");
+  const { data, error } = await client
+    .from("custom_cards")
+    .upsert({
+      id: "__rocket_config__",
+      payload: configObj,
+      updated_at: new Date().toISOString()
+    })
+    .select()
+    .single();
+  if (error) throw error;
+
+  // Broadcast live update to connected clients
+  const ch = client.channel("ub_rocket_config", {
+    config: { broadcast: { self: false, ack: false } }
+  });
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; clearTimeout(g); resolve(); } };
+    const g = setTimeout(finish, 1800);
+    ch.subscribe(async (status) => {
+      if (status === "SUBSCRIBED") {
+        try { await ch.send({ type: "broadcast", event: "rocket_cfg", payload: configObj }); } catch {}
+        finish();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        finish();
+      }
+    });
+  });
+  try { await ch.unsubscribe(); } catch {}
+  return data?.payload || configObj;
+}
+
+export async function subscribeToRocketConfig(onUpdate) {
+  const client = await initSupabase();
+  if (!client) return () => {};
+  const ch = client.channel("ub_rocket_config", {
+    config: { broadcast: { self: false } }
+  });
+  ch.on("broadcast", { event: "rocket_cfg" }, (msg) => {
+    if (msg?.payload) onUpdate?.(msg.payload);
+  });
+  ch.subscribe();
+  return async () => {
+    try { await ch.unsubscribe(); } catch {}
+  };
+}

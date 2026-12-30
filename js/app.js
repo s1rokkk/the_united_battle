@@ -1,6 +1,6 @@
 import { APP_CONFIG } from "./config.js";
 import { findMatchOrBot, joinMatchRoom } from "./multiplayer.js";
-import { I18N, LANG_META, getLangFlagUrl } from "./i18n.js";
+import { I18N, LANG_META, getLangFlagUrl, RU_1991_FLAG_DATA_URI, BY_OPP_FLAG_DATA_URI } from "./i18n.js";
 import { collectClientIdentity, mergeKnownIps } from "./security.js";
 import {
   getCachedVideoId,
@@ -35,7 +35,10 @@ import {
   fetchGlobalEvent,
   incrementGlobalEventProgress,
   adminSetGlobalEvent,
-  subscribeToGlobalEvent
+  subscribeToGlobalEvent,
+  fetchRocketConfigCloud,
+  saveRocketConfigCloud,
+  subscribeToRocketConfig
 } from "./supabaseClient.js";
 import {
   isMuted,
@@ -908,6 +911,8 @@ function loadLocalState() {
 // Строго 3:2 векторные флаги (country-flag-icons/3x2) с тремя зеркалами
 function getFlagMirrors(code) {
   const iso = (code || "EU").toUpperCase();
+  if (iso === "RU") return [RU_1991_FLAG_DATA_URI];
+  if (iso === "BY") return [BY_OPP_FLAG_DATA_URI];
   return [
     `https://cdn.jsdelivr.net/npm/country-flag-icons@1/3x2/${iso}.svg`,
     `https://purecatamphetamine.github.io/country-flag-icons/3x2/${iso}.svg`,
@@ -3798,7 +3803,11 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (navBtn) navBtn.classList.add("active");
   if (secEl) secEl.classList.add("active");
 
-  if (tab !== "battle" && (dropGame.running || dropGame.phase !== "idle" || mmSession)) stopDropGame(false);
+  if (tab !== "battle") {
+    if (dropGame.running || dropGame.phase !== "idle" || mmSession) stopDropGame(false);
+    if (typeof stopBlindStage === "function") stopBlindStage({ leaveOnline: true });
+    if (typeof stopDraftOnline === "function") stopDraftOnline({ leaveOnline: true });
+  }
   document.getElementById("topbar-drawer")?.classList.remove("open");
   document.getElementById("drawer-toggle-btn")?.classList.remove("open");
 
@@ -3828,7 +3837,7 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (tab === "quests") renderQuests();
   if (tab === "squad") renderSquad();
   if (tab === "event") { renderNewYearEventPage(); refreshGlobalEventFromCloud().catch(() => {}); }
-  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); refreshGlobalEventFromCloud().catch(() => {}); }
+  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); if (typeof syncAdminRocketOddsUI === "function") syncAdminRocketOddsUI(); refreshGlobalEventFromCloud().catch(() => {}); }
 }
 
 // ---------------- Navigation & Boot ----------------
@@ -3933,13 +3942,15 @@ function bindNavigation() {
       document.querySelectorAll("[data-battle-mode]").forEach(b => b.classList.remove("btn-primary"));
       btn.classList.add("btn-primary");
       const mode = btn.dataset.battleMode;
-      const dropEl = document.getElementById("mode-drop");
-      const rocketEl = document.getElementById("mode-rocket");
-      const lbEl = document.getElementById("mode-leaderboard");
-      if (dropEl) dropEl.style.display = mode === "drop" ? "block" : "none";
-      if (rocketEl) rocketEl.style.display = mode === "rocket" ? "block" : "none";
-      if (lbEl) lbEl.style.display = mode === "leaderboard" ? "block" : "none";
+      if (mode !== "blind" && typeof stopBlindStage === "function") stopBlindStage({ leaveOnline: true });
+      if (mode !== "draft" && typeof stopDraftOnline === "function") stopDraftOnline({ leaveOnline: true });
+      if (mode !== "drop" && (dropGame.running || dropGame.phase !== "idle" || mmSession)) stopDropGame(false);
+      ["drop", "blind", "draft", "rocket", "leaderboard"].forEach(m => {
+        const el = document.getElementById(`mode-${m}`);
+        if (el) el.style.display = mode === m ? "block" : "none";
+      });
       if (mode === "leaderboard") renderLeaderboard();
+      if (mode === "rocket") setTimeout(() => drawRocketCanvas(0, "idle"), 40);
     });
   });
 
@@ -5047,21 +5058,1378 @@ function bindDropGame() {
 }
 
 // ============================================================
-// GAME 2: ROCKET MULTIPLIER (NEON CANVAS CRASH REDESIGN)
+// GAME 2: BLIND STAGE («СЛЕПОЙ ЭФИР» — SOLO + ONLINE 1v1 «КНОПКА»)
 // ============================================================
-let rocket = { flying: false, mult: 1, crashAt: 2, bet: 0, cur: "uc", raf: null, history: [1.42, 2.85, 1.12, 5.40, 1.88], stars: [] };
+const BLIND_TOTAL_ROUNDS = 5;
+const BLIND_ROUND_SEC = 12;
+
+let blindGame = {
+  active: false,
+  online: false,
+  isBot: false,
+  isHost: false,
+  searching: false,
+  mode: "audio", // "audio" | "blur"
+  round: 0,
+  playlist: [], // [{ cardId, optionIds, startSec }]
+  correctCount: 0,
+  points: 0,
+  rivalPoints: 0,
+  rivalName: "",
+  rivalAnsweredRound: false,
+  rivalCorrectRound: false,
+  myAnsweredRound: false,
+  myCorrectRound: false,
+  firstCorrectBy: null, // "me" | "rival" | null
+  opponentLeft: false,
+  streak: 0,
+  bestStreak: 0,
+  ownerBonusHits: 0,
+  usedIds: new Set(),
+  currentCard: null,
+  options: [],
+  locked: false,
+  startedAt: 0,
+  timeLeft: BLIND_ROUND_SEC,
+  raf: null,
+  flashTimeout: null,
+  autoNextTimeout: null,
+  botBuzzTimeout: null,
+  hostResendTimers: [],
+  hintsUsed: { h50: false, flash: false, info: false }
+};
+
+let blindMmSession = null;
+let blindRoom = null;
+
+function clearBlindTimers() {
+  cancelAnimationFrame(blindGame.raf);
+  clearTimeout(blindGame.flashTimeout);
+  clearTimeout(blindGame.autoNextTimeout);
+  clearTimeout(blindGame.botBuzzTimeout);
+  blindGame.hostResendTimers.forEach(id => clearTimeout(id));
+  blindGame.hostResendTimers = [];
+}
+
+function updateBlindOnlineUI() {
+  const soloBtn = document.getElementById("blind-start-btn");
+  const onlineBtn = document.getElementById("blind-online-btn");
+  const cancelBtn = document.getElementById("blind-cancel-btn");
+  const leaveBtn = document.getElementById("blind-leave-btn");
+  const bar = document.getElementById("blind-online-bar");
+  const scoreEl = document.getElementById("blind-online-score");
+
+  const inOnlineMatch = blindGame.online && blindGame.active;
+  if (soloBtn) soloBtn.disabled = blindGame.searching || inOnlineMatch;
+  if (onlineBtn) {
+    onlineBtn.disabled = blindGame.searching || inOnlineMatch;
+    onlineBtn.style.display = inOnlineMatch ? "none" : "inline-flex";
+  }
+  if (cancelBtn) cancelBtn.style.display = blindGame.searching ? "inline-flex" : "none";
+  if (leaveBtn) leaveBtn.style.display = inOnlineMatch ? "inline-flex" : "none";
+  if (bar) bar.style.display = (blindGame.searching || inOnlineMatch) ? "flex" : "none";
+  if (scoreEl && inOnlineMatch) {
+    scoreEl.textContent = t("blindOnlineScoreFmt")(blindGame.points, blindGame.rivalPoints, blindGame.rivalName || "Rival");
+  }
+}
+
+function stopBlindStage({ leaveOnline = false } = {}) {
+  clearBlindTimers();
+  if (leaveOnline && blindMmSession) {
+    blindMmSession.cancel?.().catch(() => {});
+    blindMmSession = null;
+  }
+  if (leaveOnline && blindRoom) {
+    if (blindGame.online && blindGame.active && !blindGame.isBot) {
+      blindRoom.sendLeave?.({ username: state.username });
+    }
+    blindRoom.leave?.().catch(() => {});
+    blindRoom = null;
+  }
+  if (leaveOnline) {
+    blindGame.online = false;
+    blindGame.isBot = false;
+    blindGame.searching = false;
+  }
+  blindGame.active = false;
+  blindGame.locked = true;
+  const ytSlot = document.getElementById("blind-yt-slot");
+  if (ytSlot) ytSlot.innerHTML = "";
+  const blurImg = document.getElementById("blind-blur-img");
+  if (blurImg) { blurImg.style.display = "none"; blurImg.src = ""; }
+  const shutter = document.getElementById("blind-shutter");
+  if (shutter) shutter.classList.remove("is-open", "is-playing");
+  const tally = document.getElementById("blind-tally");
+  if (tally) tally.classList.remove("is-live");
+  updateBlindOnlineUI();
+}
+
+function getBlindPool() {
+  const poolType = document.getElementById("blind-pool-select")?.value || "all";
+  let pool = ALL_CARDS.filter(c => Boolean(getCachedVideoId(c)));
+  if (poolType === "main") pool = pool.filter(c => !c.isNationalFinal);
+  else if (poolType === "nf") pool = pool.filter(c => Boolean(c.isNationalFinal));
+  return pool.length >= 4 ? pool : ALL_CARDS;
+}
+
+function pickBlindDistractors(answerCard, pool) {
+  const others = pool.filter(c => c.id !== answerCard.id);
+  const scored = others.map(c => ({
+    card: c,
+    score: (c.season === answerCard.season ? 3 : 0)
+      + (Math.abs(c.ovr - answerCard.ovr) <= 6 ? 2 : 0)
+      + Math.random() * 4
+  })).sort((a, b) => b.score - a.score);
+  const picks = scored.slice(0, 3).map(x => x.card);
+  return [answerCard, ...picks].sort(() => Math.random() - 0.5);
+}
+
+function buildBlindPlaylist(count = BLIND_TOTAL_ROUNDS) {
+  const pool = getBlindPool();
+  const used = new Set();
+  const list = [];
+  for (let i = 0; i < count; i++) {
+    const avail = pool.filter(c => !used.has(c.id));
+    const src = avail.length ? avail : pool;
+    const ans = src[Math.floor(Math.random() * src.length)];
+    used.add(ans.id);
+    const opts = pickBlindDistractors(ans, pool);
+    list.push({
+      cardId: ans.id,
+      optionIds: opts.map(o => o.id),
+      startSec: 35 + Math.floor(Math.random() * 25)
+    });
+  }
+  return list;
+}
+
+function updateBlindHud() {
+  const rEl = document.getElementById("blind-round-pill");
+  const pEl = document.getElementById("blind-pts-pill");
+  const sEl = document.getElementById("blind-streak-pill");
+  const tEl = document.getElementById("blind-time-pill");
+  if (rEl) rEl.textContent = t("blindRoundFmt")(Math.min(BLIND_TOTAL_ROUNDS, blindGame.round + 1), BLIND_TOTAL_ROUNDS);
+  if (pEl) pEl.textContent = String(blindGame.points);
+  if (sEl) sEl.textContent = String(blindGame.streak);
+  if (tEl) tEl.textContent = `${blindGame.timeLeft.toFixed(1)}s`;
+  updateBlindOnlineUI();
+}
+
+function setBlindHintsEnabled(enabled) {
+  const b50 = document.getElementById("blind-hint-50");
+  const bFl = document.getElementById("blind-hint-flash");
+  const bIn = document.getElementById("blind-hint-info");
+  if (b50) b50.disabled = !enabled || blindGame.hintsUsed.h50;
+  if (bFl) bFl.disabled = !enabled || blindGame.hintsUsed.flash;
+  if (bIn) bIn.disabled = !enabled || blindGame.hintsUsed.info;
+}
+
+function startBlindBroadcast({ online = false, isBot = false, isHost = true, rivalName = "", playlist = null } = {}) {
+  if (!requireAuthenticated()) return;
+  stopBlindStage({ leaveOnline: !online });
+  const pool = getBlindPool();
+  if (pool.length < 4) return toast("Not enough cards loaded.");
+
+  blindGame.active = true;
+  blindGame.online = online;
+  blindGame.isBot = isBot;
+  blindGame.isHost = isHost;
+  blindGame.searching = false;
+  blindGame.rivalName = rivalName;
+  blindGame.round = 0;
+  blindGame.correctCount = 0;
+  blindGame.points = 0;
+  blindGame.rivalPoints = 0;
+  blindGame.opponentLeft = false;
+  blindGame.streak = 0;
+  blindGame.bestStreak = 0;
+  blindGame.ownerBonusHits = 0;
+  blindGame.usedIds = new Set();
+  blindGame.playlist = Array.isArray(playlist) && playlist.length ? playlist : buildBlindPlaylist(BLIND_TOTAL_ROUNDS);
+
+  const resCard = document.getElementById("blind-results-card");
+  if (resCard) resCard.style.display = "none";
+
+  updateBlindOnlineUI();
+  nextBlindRound();
+}
+
+function maybeAdvanceOnlineBlindRound() {
+  if (!blindGame.active || !blindGame.online) return;
+  if (blindGame.myAnsweredRound && blindGame.rivalAnsweredRound) {
+    revealBlindCurrentRound(true);
+  }
+}
+
+function revealBlindCurrentRound(autoAdvance = false) {
+  if (!blindGame.active) return;
+  clearTimeout(blindGame.botBuzzTimeout);
+  cancelAnimationFrame(blindGame.raf);
+  blindGame.locked = true;
+  setBlindHintsEnabled(false);
+
+  const ans = blindGame.currentCard;
+  const shutter = document.getElementById("blind-shutter");
+  const blurImg = document.getElementById("blind-blur-img");
+  if (shutter) { shutter.classList.add("is-open"); shutter.classList.remove("is-playing"); }
+  if (blurImg && blindGame.mode === "blur") blurImg.style.filter = "blur(0px) scale(1)";
+
+  document.querySelectorAll("#blind-options-grid .blind-opt-btn").forEach(btn => {
+    btn.disabled = true;
+    if (ans && btn.dataset.cardId === ans.id) btn.classList.add("is-correct");
+  });
+
+  if (autoAdvance) {
+    clearTimeout(blindGame.autoNextTimeout);
+    blindGame.autoNextTimeout = setTimeout(() => {
+      if (!blindGame.active) return;
+      blindGame.round++;
+      nextBlindRound();
+    }, 2100);
+  }
+}
+
+function nextBlindRound() {
+  if (!blindGame.active) return;
+  if (blindGame.round >= BLIND_TOTAL_ROUNDS) {
+    finishBlindBroadcast();
+    return;
+  }
+
+  clearBlindTimers();
+
+  const item = blindGame.playlist[blindGame.round];
+  const pool = getBlindPool();
+  const answer = (item && CARD_MAP.get(item.cardId)) || pool[Math.floor(Math.random() * pool.length)];
+  const options = item && Array.isArray(item.optionIds)
+    ? item.optionIds.map(id => CARD_MAP.get(id)).filter(Boolean)
+    : pickBlindDistractors(answer, pool);
+  const startSec = item?.startSec || (35 + Math.floor(Math.random() * 25));
+
+  blindGame.currentCard = answer;
+  blindGame.options = options.length === 4 ? options : pickBlindDistractors(answer, pool);
+  blindGame.locked = false;
+  blindGame.myAnsweredRound = false;
+  blindGame.myCorrectRound = false;
+  blindGame.rivalAnsweredRound = false;
+  blindGame.rivalCorrectRound = false;
+  blindGame.firstCorrectBy = null;
+  blindGame.timeLeft = BLIND_ROUND_SEC;
+  blindGame.startedAt = performance.now();
+  blindGame.hintsUsed = { h50: false, flash: false, info: false };
+
+  const nextBtn = document.getElementById("blind-next-btn");
+  if (nextBtn) nextBtn.style.display = "none";
+  const infoChip = document.getElementById("blind-info-chip");
+  if (infoChip) { infoChip.style.display = "none"; infoChip.textContent = ""; }
+  const fb = document.getElementById("blind-feedback");
+  if (fb) fb.textContent = "";
+  const stEl = document.getElementById("blind-online-status");
+  if (stEl && blindGame.online) {
+    stEl.textContent = `${t("blindOnAir")} • ${t("blindRoundFmt")(blindGame.round + 1, BLIND_TOTAL_ROUNDS)} • vs ${blindGame.rivalName}`;
+  }
+
+  const tally = document.getElementById("blind-tally");
+  if (tally) tally.classList.add("is-live");
+
+  const ytSlot = document.getElementById("blind-yt-slot");
+  const blurImg = document.getElementById("blind-blur-img");
+  const shutter = document.getElementById("blind-shutter");
+  const shutterTxt = document.getElementById("blind-shutter-text");
+  const vid = getCachedVideoId(answer);
+
+  if (blindGame.mode === "blur") {
+    if (ytSlot) ytSlot.innerHTML = "";
+    if (shutter) {
+      shutter.classList.add("is-open");
+      shutter.classList.remove("is-playing");
+    }
+    if (blurImg) {
+      blurImg.src = vid ? getThumbnailUrl(vid) : getFallbackArtwork(answer);
+      blurImg.style.display = "block";
+      blurImg.style.filter = "blur(24px) scale(1.08)";
+    }
+  } else {
+    if (blurImg) blurImg.style.display = "none";
+    if (shutter) {
+      shutter.classList.remove("is-open");
+      shutter.classList.add("is-playing");
+    }
+    if (shutterTxt) shutterTxt.textContent = `${t("blindOnAir")} • ${t("blindRoundFmt")(blindGame.round + 1, BLIND_TOTAL_ROUNDS)}`;
+    if (ytSlot) {
+      ytSlot.innerHTML = vid
+        ? `<iframe src="https://www.youtube.com/embed/${vid}?autoplay=1&start=${startSec}&controls=0&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>`
+        : "";
+    }
+  }
+
+  // Render 4 answer options
+  const grid = document.getElementById("blind-options-grid");
+  if (grid) {
+    grid.innerHTML = "";
+    blindGame.options.forEach((opt, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "blind-opt-btn";
+      btn.dataset.cardId = opt.id;
+      btn.innerHTML = `
+        <span class="blind-opt-idx">${idx + 1}</span>
+        <img class="blind-opt-flag" src="${getFlagUrl(opt.code)}" onerror="window.__ubFlagFallback(this,'${opt.code}')" alt="${escapeHtml(opt.country)}" />
+        <div class="blind-opt-meta">
+          <div class="blind-opt-artist">${escapeHtml(opt.artist)}</div>
+          <div class="blind-opt-song">${escapeHtml(opt.song)}</div>
+        </div>
+        <span class="blind-opt-tag">S${opt.season}</span>
+      `;
+      btn.addEventListener("click", () => answerBlindRound(opt.id));
+      grid.appendChild(btn);
+    });
+  }
+
+  setBlindHintsEnabled(true);
+  updateBlindHud();
+
+  // If Online fallback is Stage Bot, schedule bot buzz
+  if (blindGame.online && blindGame.isBot) {
+    const botDelay = 3600 + Math.floor(Math.random() * 5400);
+    const botCorrect = Math.random() < 0.72;
+    blindGame.botBuzzTimeout = setTimeout(() => {
+      if (!blindGame.active || blindGame.rivalAnsweredRound) return;
+      handleRivalBlindBuzz({ round: blindGame.round, correct: botCorrect });
+    }, botDelay);
+  }
+
+  const timerFill = document.getElementById("blind-timer-fill");
+  const tick = (now) => {
+    if (!blindGame.active || (blindGame.locked && !blindGame.online)) return;
+    const elapsed = (now - blindGame.startedAt) / 1000;
+    blindGame.timeLeft = Math.max(0, BLIND_ROUND_SEC - elapsed);
+    const pct = Math.max(0, (blindGame.timeLeft / BLIND_ROUND_SEC) * 100);
+    if (timerFill) timerFill.style.width = `${pct}%`;
+
+    if (blindGame.mode === "blur" && blurImg && !blindGame.locked) {
+      const blurPx = Math.max(0, (blindGame.timeLeft / BLIND_ROUND_SEC) * 24);
+      blurImg.style.filter = `blur(${blurPx.toFixed(1)}px) scale(${(1 + blurPx * 0.003).toFixed(3)})`;
+    }
+
+    updateBlindHud();
+    if (blindGame.timeLeft <= 0) {
+      if (!blindGame.myAnsweredRound) answerBlindRound(null);
+      else if (blindGame.online) revealBlindCurrentRound(true);
+    } else {
+      blindGame.raf = requestAnimationFrame(tick);
+    }
+  };
+  blindGame.raf = requestAnimationFrame(tick);
+}
+
+function handleRivalBlindBuzz(payload) {
+  if (!blindGame.active || !blindGame.online || !payload) return;
+  if (typeof payload.round === "number" && payload.round !== blindGame.round) return;
+  if (blindGame.rivalAnsweredRound) return;
+
+  blindGame.rivalAnsweredRound = true;
+  blindGame.rivalCorrectRound = Boolean(payload.correct);
+
+  const stEl = document.getElementById("blind-online-status");
+  if (payload.correct) {
+    if (!blindGame.firstCorrectBy) {
+      blindGame.firstCorrectBy = "rival";
+      blindGame.rivalPoints += 12;
+      if (!blindGame.myAnsweredRound && stEl) {
+        stEl.textContent = t("blindRivalAnsweredFirst");
+      }
+    } else {
+      blindGame.rivalPoints += 6;
+    }
+  } else {
+    blindGame.rivalPoints = Math.max(0, blindGame.rivalPoints - 4);
+  }
+  updateBlindHud();
+  maybeAdvanceOnlineBlindRound();
+}
+
+function answerBlindRound(chosenId) {
+  if (!blindGame.active || blindGame.locked || blindGame.myAnsweredRound) return;
+  blindGame.locked = true;
+  blindGame.myAnsweredRound = true;
+  setBlindHintsEnabled(false);
+
+  const ans = blindGame.currentCard;
+  const elapsedSec = Math.min(BLIND_ROUND_SEC, (performance.now() - blindGame.startedAt) / 1000);
+  const isCorrect = chosenId === ans.id;
+  blindGame.myCorrectRound = isCorrect;
+
+  document.querySelectorAll("#blind-options-grid .blind-opt-btn").forEach(btn => {
+    btn.disabled = true;
+    if (btn.dataset.cardId === ans.id) btn.classList.add("is-correct");
+    else if (chosenId && btn.dataset.cardId === chosenId) btn.classList.add("is-wrong");
+  });
+
+  const fb = document.getElementById("blind-feedback");
+
+  if (blindGame.online) {
+    let gained = 0;
+    if (isCorrect) {
+      const ownsCard = state.collection.includes(ans.id);
+      blindGame.correctCount++;
+      blindGame.streak++;
+      if (blindGame.streak > blindGame.bestStreak) blindGame.bestStreak = blindGame.streak;
+      if (ownsCard) blindGame.ownerBonusHits++;
+      if (!blindGame.firstCorrectBy) {
+        blindGame.firstCorrectBy = "me";
+        gained = 12;
+        if (fb) fb.textContent = t("blindYouBuzzedFirst");
+      } else {
+        gained = 6;
+        if (fb) fb.textContent = t("blindYouBuzzedSecond");
+      }
+      blindGame.points += gained;
+      playCoin();
+    } else if (chosenId !== null) {
+      blindGame.streak = 0;
+      blindGame.points = Math.max(0, blindGame.points - 4);
+      playLose();
+      if (fb) fb.textContent = `${t("blindBuzzWrong")} (${ans.artist} — ${ans.song})`;
+    } else {
+      blindGame.streak = 0;
+      playLose();
+      if (fb) fb.textContent = t("blindTimeoutLog")(ans.artist, ans.song);
+    }
+
+    if (blindRoom && !blindGame.isBot) {
+      blindRoom.sendBuzz?.({ round: blindGame.round, correct: isCorrect, chosenId, elapsedSec });
+    }
+    updateBlindHud();
+
+    if (chosenId === null || blindGame.rivalAnsweredRound) {
+      revealBlindCurrentRound(true);
+    }
+    return;
+  }
+
+  // SOLO MODE
+  cancelAnimationFrame(blindGame.raf);
+  const shutter = document.getElementById("blind-shutter");
+  const blurImg = document.getElementById("blind-blur-img");
+  if (shutter) { shutter.classList.add("is-open"); shutter.classList.remove("is-playing"); }
+  if (blurImg && blindGame.mode === "blur") blurImg.style.filter = "blur(0px) scale(1)";
+
+  if (isCorrect) {
+    const pts = elapsedSec <= 4 ? 12 : elapsedSec <= 7 ? 10 : elapsedSec <= 10 ? 8 : 6;
+    const ownsCard = state.collection.includes(ans.id);
+    blindGame.correctCount++;
+    blindGame.points += pts;
+    blindGame.streak++;
+    if (blindGame.streak > blindGame.bestStreak) blindGame.bestStreak = blindGame.streak;
+    if (ownsCard) blindGame.ownerBonusHits++;
+    playCoin();
+    if (fb) fb.textContent = t("blindCorrectLog")(pts, elapsedSec.toFixed(1), ownsCard);
+  } else {
+    blindGame.streak = 0;
+    playLose();
+    if (fb) {
+      fb.textContent = chosenId === null
+        ? t("blindTimeoutLog")(ans.artist, ans.song)
+        : t("blindWrongLog")(ans.artist, ans.song);
+    }
+  }
+
+  updateBlindHud();
+  blindGame.round++;
+
+  const nextBtn = document.getElementById("blind-next-btn");
+  if (nextBtn) {
+    nextBtn.style.display = "inline-flex";
+    nextBtn.textContent = blindGame.round >= BLIND_TOTAL_ROUNDS ? t("continueBtn") : t("blindNextBtn");
+  }
+}
+
+function finishBlindBroadcast() {
+  const wasOnline = blindGame.online;
+  const rivalName = blindGame.rivalName;
+  const rivalPts = blindGame.rivalPoints;
+  const oppLeft = blindGame.opponentLeft;
+
+  stopBlindStage({ leaveOnline: true });
+
+  let isWin = false;
+  let isDraw = false;
+  if (wasOnline) {
+    isWin = oppLeft || blindGame.points > rivalPts;
+    isDraw = !oppLeft && blindGame.points === rivalPts;
+  } else {
+    isWin = blindGame.correctCount >= 3;
+  }
+
+  const baseUc = blindGame.points * 3;
+  const ownerMult = 1 + (blindGame.ownerBonusHits * 0.05);
+  const streakMult = blindGame.bestStreak >= 5 ? 2.0 : 1.0;
+  const onlineWinBonus = (wasOnline && isWin) ? 60 : (wasOnline && isDraw) ? 20 : 0;
+  const rewardUc = Math.max(10, Math.round(baseUc * ownerMult * streakMult) + onlineWinBonus);
+
+  state.coins += rewardUc;
+  if (isWin) {
+    state.wins++;
+    recordNewYearEventWin(1);
+    playWin();
+  } else if (isDraw) {
+    playCoin();
+  } else {
+    state.losses++;
+    playLose();
+  }
+  saveState();
+
+  const resCard = document.getElementById("blind-results-card");
+  if (resCard) {
+    let badgeTxt = isWin ? t("blindWinBadge") : t("blindLoseBadge");
+    if (wasOnline) {
+      badgeTxt = isWin ? t("blindOnlineWinBadge") : isDraw ? t("blindOnlineDrawBadge") : t("blindOnlineLoseBadge");
+    }
+    document.getElementById("blind-res-badge").textContent = badgeTxt;
+    document.getElementById("blind-res-correct").textContent = `${blindGame.correctCount} / ${BLIND_TOTAL_ROUNDS}`;
+    document.getElementById("blind-res-pts").textContent = String(blindGame.points);
+    document.getElementById("blind-res-streak").textContent = String(blindGame.bestStreak);
+    document.getElementById("blind-res-reward").textContent = `+${rewardUc} UC`;
+
+    const rBox = document.getElementById("blind-res-rival-box");
+    if (rBox) {
+      rBox.style.display = wasOnline ? "block" : "none";
+      if (wasOnline) {
+        document.getElementById("blind-res-rival-lbl").textContent = rivalName || "Rival";
+        document.getElementById("blind-res-rival").textContent = String(rivalPts);
+      }
+    }
+    resCard.style.display = "block";
+  }
+}
+
+function startBlindOnlineMatchmaking() {
+  if (!requireAuthenticated()) return;
+  if (blindMmSession || blindGame.searching) return;
+  stopBlindStage({ leaveOnline: true });
+
+  blindGame.searching = true;
+  blindGame.online = true;
+  updateBlindOnlineUI();
+
+  const stEl = document.getElementById("blind-online-status");
+  const scEl = document.getElementById("blind-online-score");
+  const resCard = document.getElementById("blind-results-card");
+  if (resCard) resCard.style.display = "none";
+  if (stEl) stEl.textContent = t("blindSearching");
+  if (scEl) scEl.textContent = "30s";
+
+  const userId = CURRENT_USER?.id || `u_${state.username}_${Math.floor(Math.random() * 1e5)}`;
+
+  blindMmSession = findMatchOrBot({
+    userId,
+    username: state.username,
+    mode: "blind",
+    timeoutMs: MM_TIMEOUT_MS,
+    onTick: (sec) => {
+      if (stEl) stEl.textContent = t("blindOnlineSearchingTick")(sec);
+      if (scEl) scEl.textContent = `${sec}s`;
+    },
+    onMatched: async ({ roomId, opponentName, peerId, isHost }) => {
+      blindMmSession = null;
+      if (stEl) stEl.textContent = t("blindWaitingHost");
+
+      let started = false;
+      const hostPlaylist = isHost ? buildBlindPlaylist(BLIND_TOTAL_ROUNDS) : null;
+
+      blindRoom = await joinMatchRoom(roomId, {
+        peerId,
+        username: state.username,
+        onRoundSetup: (payload) => {
+          if (started || !payload || !Array.isArray(payload.playlist)) return;
+          started = true;
+          startBlindBroadcast({
+            online: true,
+            isBot: false,
+            isHost: false,
+            rivalName: opponentName,
+            playlist: payload.playlist
+          });
+        },
+        onBuzz: (payload) => handleRivalBlindBuzz(payload),
+        onLeave: () => {
+          if (blindGame.active && blindGame.online) {
+            blindGame.opponentLeft = true;
+            toast(t("draftTechWin"));
+            finishBlindBroadcast();
+          }
+        }
+      });
+
+      if (isHost) {
+        started = true;
+        const sendSetup = () => blindRoom?.sendRoundSetup?.({ playlist: hostPlaylist });
+        sendSetup();
+        blindGame.hostResendTimers.push(setTimeout(sendSetup, 450));
+        blindGame.hostResendTimers.push(setTimeout(sendSetup, 1200));
+        startBlindBroadcast({
+          online: true,
+          isBot: false,
+          isHost: true,
+          rivalName: opponentName,
+          playlist: hostPlaylist
+        });
+      }
+    },
+    onBotFallback: () => {
+      blindMmSession = null;
+      startBlindBroadcast({
+        online: true,
+        isBot: true,
+        isHost: true,
+        rivalName: "Stage Bot"
+      });
+    }
+  });
+}
+
+function bindBlindStageGame() {
+  document.querySelectorAll("[data-blind-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-blind-mode]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      blindGame.mode = btn.dataset.blindMode;
+    });
+  });
+
+  document.getElementById("blind-start-btn")?.addEventListener("click", () => startBlindBroadcast({ online: false }));
+  document.getElementById("blind-online-btn")?.addEventListener("click", startBlindOnlineMatchmaking);
+  document.getElementById("blind-cancel-btn")?.addEventListener("click", () => {
+    stopBlindStage({ leaveOnline: true });
+    toast(t("blindCancelBtn"));
+  });
+  document.getElementById("blind-leave-btn")?.addEventListener("click", () => {
+    stopBlindStage({ leaveOnline: true });
+    toast(t("blindLeaveBtn"));
+  });
+  document.getElementById("blind-play-again-btn")?.addEventListener("click", () => startBlindBroadcast({ online: false }));
+  document.getElementById("blind-next-btn")?.addEventListener("click", nextBlindRound);
+
+  // Hint 1: 50/50 (15 UC)
+  document.getElementById("blind-hint-50")?.addEventListener("click", () => {
+    if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.h50) return;
+    if (state.coins < 15) return toast(t("notEnoughCoins")("UC"));
+    state.coins -= 15;
+    blindGame.hintsUsed.h50 = true;
+    saveState();
+    const wrongs = [...document.querySelectorAll("#blind-options-grid .blind-opt-btn")]
+      .filter(b => b.dataset.cardId !== blindGame.currentCard.id);
+    wrongs.sort(() => Math.random() - 0.5).slice(0, 2).forEach(b => {
+      b.classList.add("is-eliminated");
+      b.disabled = true;
+    });
+    setBlindHintsEnabled(true);
+    playFlip();
+  });
+
+  // Hint 2: Frame Flash (25 UC)
+  document.getElementById("blind-hint-flash")?.addEventListener("click", () => {
+    if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.flash) return;
+    if (state.coins < 25) return toast(t("notEnoughCoins")("UC"));
+    state.coins -= 25;
+    blindGame.hintsUsed.flash = true;
+    saveState();
+    const shutter = document.getElementById("blind-shutter");
+    const blurImg = document.getElementById("blind-blur-img");
+    if (blindGame.mode === "blur" && blurImg) {
+      blurImg.style.filter = "blur(2px) scale(1.01)";
+    } else if (shutter) {
+      shutter.classList.add("is-open");
+      blindGame.flashTimeout = setTimeout(() => {
+        if (blindGame.active && !blindGame.locked) shutter.classList.remove("is-open");
+      }, 1700);
+    }
+    setBlindHintsEnabled(true);
+    playFlip();
+  });
+
+  // Hint 3: Season & Status (10 UC)
+  document.getElementById("blind-hint-info")?.addEventListener("click", () => {
+    if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.info) return;
+    if (state.coins < 10) return toast(t("notEnoughCoins")("UC"));
+    state.coins -= 10;
+    blindGame.hintsUsed.info = true;
+    saveState();
+    const c = blindGame.currentCard;
+    const chip = document.getElementById("blind-info-chip");
+    if (chip && c) {
+      chip.textContent = `${c.country} • S${c.season} • ${c.status}`;
+      chip.style.display = "inline-block";
+    }
+    setBlindHintsEnabled(true);
+    playFlip();
+  });
+}
+
+// ============================================================
+// GAME 3: STAGE DRAFT («ДРАФТ ФИНАЛА» — SOLO + ONLINE 1v1 + -50% PACK UPGRADE)
+// ============================================================
+const DRAFT_UPGRADE_ROLLS = [
+  { id: "super_rare", weight: 40 },
+  { id: "epic",       weight: 32 },
+  { id: "mythic",     weight: 20 },
+  { id: "legendary",  weight: 8 }
+];
+
+let draftState = null;
+let draftMmSession = null;
+let draftRoom = null;
+let draftSearching = false;
+let draftHostTimers = [];
+
+function updateDraftOnlineUI() {
+  const soloBtn = document.getElementById("draft-start-btn");
+  const onlineBtn = document.getElementById("draft-online-btn");
+  const cancelBtn = document.getElementById("draft-cancel-btn");
+  const leaveBtn = document.getElementById("draft-leave-btn");
+  const bar = document.getElementById("draft-online-bar");
+  const scoreEl = document.getElementById("draft-online-score");
+
+  const inOnline = Boolean(draftState && draftState.online && draftState.phase !== "reward");
+  if (soloBtn) soloBtn.disabled = draftSearching || inOnline;
+  if (onlineBtn) {
+    onlineBtn.disabled = draftSearching || inOnline;
+    onlineBtn.style.display = inOnline ? "none" : "inline-flex";
+  }
+  if (cancelBtn) cancelBtn.style.display = draftSearching ? "inline-flex" : "none";
+  if (leaveBtn) leaveBtn.style.display = inOnline ? "inline-flex" : "none";
+  if (bar) bar.style.display = (draftSearching || inOnline) ? "flex" : "none";
+  if (scoreEl && inOnline) {
+    scoreEl.textContent = t("draftOnlineScoreFmt")(draftState.playerPts, draftState.aiPts, draftState.rivalName || "Rival");
+  }
+}
+
+function stopDraftOnline({ leaveOnline = false } = {}) {
+  draftHostTimers.forEach(id => clearTimeout(id));
+  draftHostTimers = [];
+  if (leaveOnline && draftMmSession) {
+    draftMmSession.cancel?.().catch(() => {});
+    draftMmSession = null;
+  }
+  if (leaveOnline && draftRoom) {
+    if (draftState?.online && !draftState.isBot && draftState.phase !== "reward") {
+      draftRoom.sendLeave?.({ username: state.username });
+    }
+    draftRoom.leave?.().catch(() => {});
+    draftRoom = null;
+  }
+  if (leaveOnline) {
+    draftSearching = false;
+    if (draftState?.online && draftState.phase !== "reward") {
+      draftState = null;
+      renderStageDraft();
+    }
+  }
+  updateDraftOnlineUI();
+}
+
+function rollDraftUpgradePack() {
+  const r = Math.random() * 100;
+  let acc = 0;
+  let pickedId = "epic";
+  for (const item of DRAFT_UPGRADE_ROLLS) {
+    acc += item.weight;
+    if (r <= acc) { pickedId = item.id; break; }
+  }
+  const pack = PACKS.find(p => p.id === pickedId) || PACKS.find(p => p.id === "epic");
+  const upgradeCost = Math.round(pack.price * 0.5); // Exact -50% of shop price!
+  return { pack, upgradeCost };
+}
+
+function rollThreeDraftChoices(usedSet) {
+  const pool = ALL_CARDS.filter(c => !usedSet.has(c.id));
+  const high = pool.filter(c => c.ovr >= 86);
+  const mid = pool.filter(c => c.ovr >= 78 && c.ovr < 86);
+  const pickRand = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const chosen = [];
+  const localSeen = new Set();
+  const addOne = (src) => {
+    const avail = src.filter(c => !localSeen.has(c.id));
+    const c = avail.length ? pickRand(avail) : pickRand(pool.filter(x => !localSeen.has(x.id)));
+    if (c) { localSeen.add(c.id); chosen.push(c); }
+  };
+  addOne(high.length ? high : pool);
+  addOne(mid.length ? mid : pool);
+  addOne(pool);
+  return chosen.sort(() => Math.random() - 0.5);
+}
+
+function generateDraftCategories() {
+  const cats = ["mel", "lyr", "ins"];
+  return Array.from({ length: 5 }, (_, i) => (i === 4 ? "ovr" : cats[Math.floor(Math.random() * cats.length)]));
+}
+
+function startNewStageDraft({ online = false, isBot = true, rivalName = "Rival", roundCategories = null } = {}) {
+  if (!requireAuthenticated()) return;
+  if (ALL_CARDS.length < 15) return toast("Not enough cards loaded.");
+  if (!online) stopDraftOnline({ leaveOnline: true });
+
+  const usedSet = new Set();
+  const choices = rollThreeDraftChoices(usedSet);
+  choices.forEach(c => usedSet.add(c.id));
+
+  draftState = {
+    online,
+    isBot,
+    rivalName,
+    phase: "pick", // "pick" | "waiting_rival" | "match" | "reward"
+    pickedCards: [],
+    usedPoolIds: usedSet,
+    currentChoices: choices,
+    aiCards: [],
+    mySquadReady: false,
+    rivalSquadReady: !online || isBot,
+    pendingRivalPlays: {}, // round -> card
+    myRoundCard: null,
+    rivalRoundCard: null,
+    opponentLeft: false,
+    round: 0,
+    playerPts: 0,
+    aiPts: 0,
+    usedHandIdx: new Set(),
+    roundCategories: Array.isArray(roundCategories) && roundCategories.length === 5 ? roundCategories : generateDraftCategories(),
+    history: [],
+    reveal: false,
+    curP: null,
+    curA: null,
+    rewardClaimed: false,
+    upgradeOffer: null
+  };
+
+  renderStageDraft();
+  updateDraftOnlineUI();
+}
+
+function enterDraftMatchPhase() {
+  if (!draftState) return;
+  if (!draftState.online || draftState.isBot) {
+    const avgOvr = draftState.pickedCards.reduce((s, c) => s + c.ovr, 0) / 5;
+    const candidates = ALL_CARDS.filter(c => Math.abs(c.ovr - avgOvr) <= 10);
+    const src = candidates.length >= 5 ? candidates : ALL_CARDS;
+    draftState.aiCards = [...src].sort(() => Math.random() - 0.5).slice(0, 5);
+  }
+  draftState.phase = "match";
+  const logEl = document.getElementById("draft-log");
+  if (logEl) logEl.textContent = t("battleSelectPrompt");
+  const stEl = document.getElementById("draft-online-status");
+  if (stEl && draftState.online) {
+    stEl.textContent = `${t("tabDraft")} • vs ${draftState.rivalName}`;
+  }
+  renderStageDraft();
+  updateDraftOnlineUI();
+}
+
+function pickDraftCard(card) {
+  if (!draftState || draftState.phase !== "pick") return;
+  playFlip();
+  draftState.pickedCards.push(card);
+
+  if (draftState.pickedCards.length >= 5) {
+    draftState.mySquadReady = true;
+    if (draftState.online && !draftState.isBot) {
+      draftRoom?.sendDraftReady?.({ count: 5 });
+      if (draftState.rivalSquadReady) {
+        enterDraftMatchPhase();
+      } else {
+        draftState.phase = "waiting_rival";
+        const stEl = document.getElementById("draft-online-status");
+        if (stEl) stEl.textContent = t("draftWaitingRivalSquad");
+        renderStageDraft();
+      }
+      return;
+    }
+    enterDraftMatchPhase();
+    return;
+  }
+
+  const nextChoices = rollThreeDraftChoices(draftState.usedPoolIds);
+  nextChoices.forEach(c => draftState.usedPoolIds.add(c.id));
+  draftState.currentChoices = nextChoices;
+  renderStageDraft();
+}
+
+function resolveDraftRoundDuel(pCard, aCard) {
+  if (!draftState || draftState.phase !== "match") return;
+  const catKey = draftState.roundCategories[draftState.round];
+  draftState.curP = pCard;
+  draftState.curA = aCard;
+  draftState.reveal = true;
+  playFlip();
+
+  const pVal = pCard[catKey];
+  const aVal = aCard[catKey];
+  const diffVal = Math.abs(pVal - aVal);
+  const log = document.getElementById("draft-log");
+
+  let pPts = 5, aPts = 5, res = "draw";
+  if (pVal > aVal) {
+    res = "win";
+    pPts = diffVal >= 8 ? 12 : diffVal >= 4 ? 10 : 8;
+    aPts = diffVal >= 8 ? 2 : diffVal >= 4 ? 4 : 6;
+    playWin();
+    log.textContent = t("roundWinLog")(pPts, STAT_META[catKey].short, pVal, aVal, aCard.country);
+  } else if (pVal < aVal) {
+    res = "lose";
+    aPts = diffVal >= 8 ? 12 : diffVal >= 4 ? 10 : 8;
+    pPts = diffVal >= 8 ? 2 : diffVal >= 4 ? 4 : 6;
+    playLose();
+    log.textContent = t("roundLoseLog")(aPts, STAT_META[catKey].short, pVal, aVal);
+  } else {
+    log.textContent = t("roundDrawLog")(STAT_META[catKey].short, pVal);
+  }
+
+  draftState.playerPts += pPts;
+  draftState.aiPts += aPts;
+  draftState.history.push({ cat: catKey, pPts, aPts, res });
+  renderStageDraft();
+  updateDraftOnlineUI();
+
+  setTimeout(() => {
+    if (!draftState || draftState.phase !== "match") return;
+    draftState.reveal = false;
+    draftState.myRoundCard = null;
+    draftState.rivalRoundCard = null;
+    draftState.round++;
+    if (draftState.round >= 5) {
+      finishStageDraftMatch();
+    } else {
+      draftState.curP = null;
+      draftState.curA = null;
+      renderStageDraft();
+    }
+  }, 1350);
+}
+
+function playDraftRoundCard(handIdx) {
+  if (!draftState || draftState.phase !== "match" || draftState.reveal || draftState.myRoundCard || draftState.usedHandIdx.has(handIdx)) return;
+
+  const pCard = draftState.pickedCards[handIdx];
+  draftState.usedHandIdx.add(handIdx);
+  draftState.myRoundCard = pCard;
+  draftState.curP = pCard;
+
+  if (draftState.online && !draftState.isBot) {
+    draftRoom?.sendDraftPlay?.({ round: draftState.round, cardId: pCard.id });
+    const queuedRival = draftState.pendingRivalPlays[draftState.round];
+    if (queuedRival) {
+      delete draftState.pendingRivalPlays[draftState.round];
+      resolveDraftRoundDuel(pCard, queuedRival);
+    } else {
+      const log = document.getElementById("draft-log");
+      if (log) log.textContent = t("draftWaitingRivalCard");
+      renderStageDraft();
+    }
+    return;
+  }
+
+  const aCard = draftState.aiCards[draftState.round];
+  resolveDraftRoundDuel(pCard, aCard);
+}
+
+function finishStageDraftMatch() {
+  if (!draftState) return;
+  draftState.phase = "reward";
+  const won = draftState.opponentLeft || draftState.playerPts > draftState.aiPts;
+  const draw = !draftState.opponentLeft && draftState.playerPts === draftState.aiPts;
+
+  if (draftRoom) {
+    draftRoom.leave?.().catch(() => {});
+    draftRoom = null;
+  }
+
+  if (won) {
+    state.wins++;
+    recordNewYearEventWin(1);
+    draftState.upgradeOffer = rollDraftUpgradePack();
+    saveState();
+    playWin();
+  } else {
+    const consolation = draw ? 35 : 15;
+    if (!draw) state.losses++;
+    state.coins += consolation;
+    saveState();
+    playLose();
+  }
+  renderStageDraft();
+  updateDraftOnlineUI();
+}
+
+function startStageDraftOnlineMatchmaking() {
+  if (!requireAuthenticated()) return;
+  if (draftMmSession || draftSearching) return;
+  stopDraftOnline({ leaveOnline: true });
+
+  draftSearching = true;
+  draftState = null;
+  renderStageDraft();
+  updateDraftOnlineUI();
+
+  const stEl = document.getElementById("draft-online-status");
+  const scEl = document.getElementById("draft-online-score");
+  if (stEl) stEl.textContent = t("draftOnlineSearchingTick")(30);
+  if (scEl) scEl.textContent = "30s";
+
+  const userId = CURRENT_USER?.id || `u_${state.username}_${Math.floor(Math.random() * 1e5)}`;
+
+  draftMmSession = findMatchOrBot({
+    userId,
+    username: state.username,
+    mode: "draft",
+    timeoutMs: MM_TIMEOUT_MS,
+    onTick: (sec) => {
+      if (stEl) stEl.textContent = t("draftOnlineSearchingTick")(sec);
+      if (scEl) scEl.textContent = `${sec}s`;
+    },
+    onMatched: async ({ roomId, opponentName, peerId, isHost }) => {
+      draftMmSession = null;
+      draftSearching = false;
+      const hostCats = isHost ? generateDraftCategories() : null;
+      let started = false;
+
+      draftRoom = await joinMatchRoom(roomId, {
+        peerId,
+        username: state.username,
+        onRoundSetup: (payload) => {
+          if (started || !payload || !Array.isArray(payload.categories)) return;
+          started = true;
+          startNewStageDraft({ online: true, isBot: false, rivalName: opponentName, roundCategories: payload.categories });
+        },
+        onDraftReady: () => {
+          if (!draftState) return;
+          draftState.rivalSquadReady = true;
+          const s = document.getElementById("draft-online-status");
+          if (s && draftState.phase === "pick") s.textContent = `${t("draftRivalReadyNote")} (${opponentName})`;
+          if (draftState.phase === "waiting_rival" && draftState.mySquadReady) {
+            enterDraftMatchPhase();
+          }
+        },
+        onDraftPlay: (payload) => {
+          if (!draftState || !payload || !payload.cardId) return;
+          const rivalCard = CARD_MAP.get(payload.cardId);
+          if (!rivalCard) return;
+          if (payload.round === draftState.round && draftState.myRoundCard && !draftState.reveal) {
+            resolveDraftRoundDuel(draftState.myRoundCard, rivalCard);
+          } else {
+            draftState.pendingRivalPlays[payload.round] = rivalCard;
+          }
+        },
+        onLeave: () => {
+          if (draftState && draftState.online && draftState.phase !== "reward") {
+            draftState.opponentLeft = true;
+            toast(t("draftTechWin"));
+            finishStageDraftMatch();
+          }
+        }
+      });
+
+      if (isHost) {
+        started = true;
+        const sendCats = () => draftRoom?.sendRoundSetup?.({ categories: hostCats });
+        sendCats();
+        draftHostTimers.push(setTimeout(sendCats, 450));
+        draftHostTimers.push(setTimeout(sendCats, 1200));
+        startNewStageDraft({ online: true, isBot: false, rivalName: opponentName, roundCategories: hostCats });
+      }
+    },
+    onBotFallback: () => {
+      draftMmSession = null;
+      draftSearching = false;
+      startNewStageDraft({ online: true, isBot: true, rivalName: "Stage Bot" });
+    }
+  });
+}
+
+function renderStageDraft() {
+  const pickEl = document.getElementById("draft-pick-phase");
+  const matchEl = document.getElementById("draft-match-phase");
+  const rewardEl = document.getElementById("draft-reward-phase");
+  if (!pickEl || !matchEl || !rewardEl) return;
+
+  if (!draftState) {
+    pickEl.style.display = "none";
+    matchEl.style.display = "none";
+    rewardEl.style.display = "none";
+    return;
+  }
+
+  pickEl.style.display = (draftState.phase === "pick" || draftState.phase === "waiting_rival") ? "block" : "none";
+  matchEl.style.display = draftState.phase === "match" ? "block" : "none";
+  rewardEl.style.display = draftState.phase === "reward" ? "block" : "none";
+
+  if (draftState.phase === "pick" || draftState.phase === "waiting_rival") {
+    const stepLbl = document.getElementById("draft-step-label");
+    if (stepLbl) {
+      stepLbl.textContent = draftState.phase === "waiting_rival"
+        ? t("draftWaitingRivalSquad")
+        : t("draftPickStepFmt")(draftState.pickedCards.length + 1);
+    }
+
+    const row = document.getElementById("draft-choices-row");
+    row.innerHTML = "";
+    if (draftState.phase === "pick") {
+      draftState.currentChoices.forEach(card => {
+        const col = document.createElement("div");
+        col.className = "draft-pick-col";
+        col.appendChild(createCardElement(card, { applyUpgrade: false, onClick: () => pickDraftCard(card) }));
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-sm btn-primary";
+        btn.style.width = "100%";
+        btn.textContent = t("pickCard");
+        btn.addEventListener("click", () => pickDraftCard(card));
+        col.appendChild(btn);
+        row.appendChild(col);
+      });
+    } else {
+      row.innerHTML = `<p style="color:var(--accent-2);font-weight:700;padding:18px">${escapeHtml(t("draftWaitingRivalSquad"))}</p>`;
+    }
+
+    const strip = document.getElementById("draft-lineup-strip");
+    strip.innerHTML = "";
+    for (let i = 0; i < 5; i++) {
+      const c = draftState.pickedCards[i];
+      const cell = document.createElement("div");
+      if (c) {
+        cell.className = `home-squad-mini rarity-${c.rarity}`;
+        cell.innerHTML = `
+          <div class="home-squad-mini-ovr">${c.ovr}</div>
+          <img class="home-squad-mini-flag" src="${getFlagUrl(c.code)}" onerror="window.__ubFlagFallback(this,'${c.code}')" alt="${escapeHtml(c.country)}" />
+          <div class="home-squad-mini-name">${escapeHtml(c.artist)}</div>
+        `;
+      } else {
+        cell.className = "home-squad-mini is-empty";
+        cell.textContent = String(i + 1);
+      }
+      strip.appendChild(cell);
+    }
+    const avg = draftState.pickedCards.length
+      ? Math.round(draftState.pickedCards.reduce((s, c) => s + c.ovr, 0) / draftState.pickedCards.length)
+      : 0;
+    const ovrEl = document.getElementById("draft-lineup-ovr");
+    if (ovrEl) ovrEl.textContent = `OVR ${avg}`;
+    return;
+  }
+
+  if (draftState.phase === "match") {
+    const totalPts = Math.max(1, draftState.playerPts + draftState.aiPts);
+    const pPct = draftState.playerPts + draftState.aiPts === 0 ? 50 : Math.round((draftState.playerPts / totalPts) * 100);
+    document.getElementById("draft-bar-player").style.width = `${pPct}%`;
+    document.getElementById("draft-bar-ai").style.width = `${100 - pPct}%`;
+    document.getElementById("draft-round-label").textContent = t("battleRoundLabel")(Math.min(5, draftState.round + 1), t("tabDraft"));
+    document.getElementById("draft-score-label").textContent = t("draftOnlineScoreFmt")(draftState.playerPts, draftState.aiPts, draftState.rivalName || "Rival");
+
+    const catKey = draftState.roundCategories[Math.min(draftState.round, 4)];
+    document.getElementById("draft-cat-banner").textContent = t("battleCatBanner")(STAT_META[catKey].label);
+
+    const pSlot = document.getElementById("draft-player-slot");
+    const aSlot = document.getElementById("draft-ai-slot");
+    pSlot.innerHTML = "";
+    aSlot.innerHTML = "";
+    if (draftState.curP) pSlot.appendChild(createCardElement(draftState.curP, { applyUpgrade: false, onClick: () => {} }));
+    else pSlot.innerHTML = `<div class="empty-slot" style="cursor:default"><span>${escapeHtml(t("pickCard"))}</span></div>`;
+
+    if (draftState.reveal && draftState.curA) aSlot.appendChild(createCardElement(draftState.curA, { applyUpgrade: false, onClick: () => {} }));
+    else aSlot.innerHTML = `<div class="empty-slot" style="cursor:default"><span>?</span><span>${escapeHtml(t("hiddenEntry"))}</span></div>`;
+
+    const histEl = document.getElementById("draft-history");
+    histEl.innerHTML = draftState.history.map((h, i) => `<span class="round-chip">R${i + 1} (${STAT_META[h.cat].short}): ${h.pPts}:${h.aPts}</span>`).join("");
+
+    const handEl = document.getElementById("draft-hand");
+    handEl.innerHTML = "";
+    draftState.pickedCards.forEach((card, idx) => {
+      const used = draftState.usedHandIdx.has(idx);
+      const mini = document.createElement("div");
+      mini.className = `mini-hand-card rarity-${card.rarity} ${used ? "used" : ""}`;
+      mini.innerHTML = `
+        <div class="mini-hand-top">
+          <span class="mini-hand-ovr">${card.ovr}</span>
+          <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${escapeHtml(card.country)}" style="width:27px;height:18px" />
+        </div>
+        <div class="mini-hand-name" title="${escapeHtml(card.artist)}">${escapeHtml(card.artist)}</div>
+        <div style="font-size:0.68rem;opacity:0.84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(card.song)}</div>
+        <div class="mini-hand-stats"><span>M:${card.mel}</span><span>L:${card.lyr}</span><span>S:${card.ins}</span></div>
+      `;
+      if (!used && !draftState.reveal && !draftState.myRoundCard) {
+        mini.addEventListener("click", () => playDraftRoundCard(idx));
+      }
+      handEl.appendChild(mini);
+    });
+    return;
+  }
+
+  if (draftState.phase === "reward") {
+    const won = draftState.opponentLeft || draftState.playerPts > draftState.aiPts;
+    const draw = !draftState.opponentLeft && draftState.playerPts === draftState.aiPts;
+    const choicesBox = document.getElementById("draft-reward-choices");
+    const consBox = document.getElementById("draft-consolation-box");
+    const badge = document.getElementById("draft-res-badge");
+    const head = document.getElementById("draft-reward-heading");
+    const sub = document.getElementById("draft-reward-sub");
+
+    if (won && draftState.upgradeOffer) {
+      const { pack, upgradeCost } = draftState.upgradeOffer;
+      const packName = t(pack.i18nKey) || pack.name;
+      badge.textContent = t("draftWinBadge");
+      head.textContent = t("draftRewardTitle");
+      sub.textContent = draftState.opponentLeft
+        ? t("draftTechWin")
+        : t("draftOnlineScoreFmt")(draftState.playerPts, draftState.aiPts, draftState.rivalName || "Rival");
+      choicesBox.style.display = "grid";
+      consBox.style.display = "none";
+
+      const prevWrap = document.getElementById("draft-upgrade-pack-preview");
+      if (prevWrap) prevWrap.className = `pack-box pack-${pack.id} draft-mini-pack-wrap`;
+      document.getElementById("draft-upgrade-foil-tier").textContent = packName;
+      document.getElementById("draft-upgrade-foil-bar").textContent = `-50% • ${upgradeCost} UC`;
+      document.getElementById("draft-upgrade-title").textContent = packName;
+      document.getElementById("draft-upgrade-desc").textContent = t("draftUpgradeSubFmt")(packName, pack.price, upgradeCost);
+
+      const rareBtn = document.getElementById("draft-claim-rare-btn");
+      const upBtn = document.getElementById("draft-upgrade-btn");
+      rareBtn.disabled = draftState.rewardClaimed;
+      upBtn.disabled = draftState.rewardClaimed;
+      upBtn.textContent = t("draftUpgradeBtnFmt")(packName, upgradeCost);
+    } else {
+      const consolation = draw ? 35 : 15;
+      badge.textContent = draw ? "DRAW" : "DEFEAT";
+      head.textContent = t("draftOnlineScoreFmt")(draftState.playerPts, draftState.aiPts, draftState.rivalName || "Rival");
+      sub.textContent = "";
+      choicesBox.style.display = "none";
+      consBox.style.display = "block";
+      document.getElementById("draft-consolation-txt").textContent = draw
+        ? t("matchDrawLog")(draftState.playerPts, draftState.aiPts, consolation)
+        : t("matchLoseLog")(draftState.playerPts, draftState.aiPts, consolation);
+    }
+  }
+}
+
+function bindStageDraftGame() {
+  document.getElementById("draft-start-btn")?.addEventListener("click", () => startNewStageDraft({ online: false }));
+  document.getElementById("draft-online-btn")?.addEventListener("click", startStageDraftOnlineMatchmaking);
+  document.getElementById("draft-cancel-btn")?.addEventListener("click", () => {
+    stopDraftOnline({ leaveOnline: true });
+    toast(t("draftCancelBtn"));
+  });
+  document.getElementById("draft-leave-btn")?.addEventListener("click", () => {
+    stopDraftOnline({ leaveOnline: true });
+    toast(t("draftLeaveBtn"));
+  });
+  document.getElementById("draft-play-again-btn")?.addEventListener("click", () => startNewStageDraft({ online: false }));
+
+  document.getElementById("draft-claim-rare-btn")?.addEventListener("click", () => {
+    if (!draftState || draftState.rewardClaimed) return;
+    draftState.rewardClaimed = true;
+    if (!Array.isArray(state.packInventory)) state.packInventory = [];
+    state.packInventory.push("rare");
+    saveState();
+    playCoin();
+    renderStageDraft();
+    toast(t("draftClaimedRareToast")());
+  });
+
+  document.getElementById("draft-upgrade-btn")?.addEventListener("click", () => {
+    if (!draftState || draftState.rewardClaimed || !draftState.upgradeOffer) return;
+    const { pack, upgradeCost } = draftState.upgradeOffer;
+    if (state.coins < upgradeCost) {
+      return toast(t("notEnoughCoins")(`${upgradeCost} UC`));
+    }
+    state.coins -= upgradeCost;
+    draftState.rewardClaimed = true;
+    if (!Array.isArray(state.packInventory)) state.packInventory = [];
+    state.packInventory.push(pack.id);
+    saveState();
+    playGoldWalkout();
+    renderStageDraft();
+    toast(t("draftUpgradedToast")(t(pack.i18nKey) || pack.name, upgradeCost));
+  });
+}
+
+// ============================================================
+// GAME 4: ROCKET MULTIPLIER — TELEMETRY REDESIGN + ADMIN ODDS
+// (NOTE: Rocket wins NEVER count toward the New Year Global Event!)
+// ============================================================
+const ROCKET_CFG_LOCAL_KEY = "ub_rocket_cfg_v31";
+const DEFAULT_ROCKET_CFG = {
+  instantCrashPct: 6,   // % chance of immediate crash (<1.10x)
+  returnFactor: 0.96,   // formula: returnFactor / (1 - r)
+  maxMult: 25,          // maximum crash cap
+  speedMult: 1.0        // flight speed multiplier
+};
+
+let rocketConfig = { ...DEFAULT_ROCKET_CFG };
+let rocket = { flying: false, mult: 1, crashAt: 2, bet: 0, cur: "uc", raf: null, history: [1.42, 2.85, 1.12, 5.40, 1.88] };
+
+function normalizeRocketConfig(raw) {
+  const c = raw || {};
+  return {
+    instantCrashPct: Math.max(0, Math.min(50, Number(c.instantCrashPct ?? DEFAULT_ROCKET_CFG.instantCrashPct))),
+    returnFactor: Math.max(0.5, Math.min(1.2, Number(c.returnFactor ?? DEFAULT_ROCKET_CFG.returnFactor))),
+    maxMult: Math.max(2, Math.min(100, Number(c.maxMult ?? DEFAULT_ROCKET_CFG.maxMult))),
+    speedMult: Math.max(0.4, Math.min(2.5, Number(c.speedMult ?? DEFAULT_ROCKET_CFG.speedMult)))
+  };
+}
+
+function applyRocketConfig(cfg, { persistLocal = true } = {}) {
+  rocketConfig = normalizeRocketConfig(cfg);
+  if (persistLocal) {
+    try { localStorage.setItem(ROCKET_CFG_LOCAL_KEY, JSON.stringify(rocketConfig)); } catch {}
+  }
+  const tag = document.getElementById("rocket-odds-tag");
+  if (tag) {
+    const effRtp = Math.round((1 - rocketConfig.instantCrashPct / 100) * rocketConfig.returnFactor * 100);
+    tag.textContent = `RTP ~${Math.min(99, effRtp)}% • MAX ${rocketConfig.maxMult}×`;
+  }
+  syncAdminRocketOddsUI();
+}
+
+function syncAdminRocketOddsUI() {
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+  setVal("adm-rk-instant", rocketConfig.instantCrashPct);
+  setVal("adm-rk-return", rocketConfig.returnFactor.toFixed(2));
+  setVal("adm-rk-max", rocketConfig.maxMult);
+  setVal("adm-rk-speed", rocketConfig.speedMult.toFixed(1));
+  renderAdminRocketOddsPreview();
+}
+
+function renderAdminRocketOddsPreview() {
+  const box = document.getElementById("adm-rocket-preview-pills");
+  if (!box) return;
+  const inst = Math.max(0, Math.min(50, parseFloat(document.getElementById("adm-rk-instant")?.value) || 0)) / 100;
+  const ret = Math.max(0.5, Math.min(1.2, parseFloat(document.getElementById("adm-rk-return")?.value) || 0.96));
+  const maxM = Math.max(2, Math.min(100, parseFloat(document.getElementById("adm-rk-max")?.value) || 25));
+
+  const probReach = (x) => {
+    if (x > maxM) return 0;
+    return Math.max(0, Math.min(100, Math.round((1 - inst) * Math.min(1, ret / x) * 100)));
+  };
+  box.innerHTML = `
+    <span class="econ-stat-chip">≥1.5×: <strong>${probReach(1.5)}%</strong></span>
+    <span class="econ-stat-chip is-uc">≥2.0×: <strong>${probReach(2.0)}%</strong></span>
+    <span class="econ-stat-chip is-ud">≥5.0×: <strong>${probReach(5.0)}%</strong></span>
+    <span class="econ-stat-chip">≥10×: <strong>${probReach(10.0)}%</strong></span>
+  `;
+}
 
 function rollCrashPoint() {
+  const instProb = rocketConfig.instantCrashPct / 100;
+  if (Math.random() < instProb) return Number((1.01 + Math.random() * 0.08).toFixed(2));
   const r = Math.random();
-  if (r < 0.06) return 1.05;
-  return Math.max(1.1, Math.min(25, Number((0.96 / (1 - r)).toFixed(2))));
+  const raw = rocketConfig.returnFactor / Math.max(0.001, 1 - r);
+  return Math.max(1.10, Math.min(rocketConfig.maxMult, Number(raw.toFixed(2))));
 }
 
 function drawRocketCanvas(progress, mode = "idle") {
   const canvas = document.getElementById("rocket-canvas");
-  if (!canvas) return;
+  if (!canvas) return null;
   const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
+  if (!rect.width || !rect.height) return null;
   if (canvas.width !== Math.round(rect.width) || canvas.height !== Math.round(rect.height)) {
     canvas.width = Math.round(rect.width);
     canvas.height = Math.round(rect.height);
@@ -5071,68 +6439,77 @@ function drawRocketCanvas(progress, mode = "idle") {
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle radar grid
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
-  ctx.lineWidth = 1;
-  for (let gx = 40; gx < w; gx += 52) {
-    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
-  }
-  for (let gy = 36; gy < h; gy += 46) {
-    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
-  }
+  const padL = 44;
+  const padR = 24;
+  const padT = 26;
+  const padB = 28;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
 
-  // Starfield
-  if (!rocket.stars.length) {
-    for (let i = 0; i < 36; i++) {
-      rocket.stars.push({ x: Math.random(), y: Math.random(), r: 0.8 + Math.random() * 1.6, a: 0.25 + Math.random() * 0.65 });
-    }
-  }
-  rocket.stars.forEach(st => {
-    if (mode === "flying") {
-      st.x -= 0.0025;
-      st.y += 0.0012;
-      if (st.x < 0) st.x = 1;
-      if (st.y > 1) st.y = 0;
-    }
-    ctx.fillStyle = `rgba(255, 255, 255, ${st.a})`;
-    ctx.beginPath();
-    ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
-    ctx.fill();
+  // Clean technical telemetry grid & horizontal multiplier marks
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+  ctx.lineWidth = 1;
+  ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
+  const yTicks = [1, 2, 3, 4];
+  yTicks.forEach((step, idx) => {
+    const gy = padT + (plotH * idx) / 4;
+    ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+    const labelMult = (1 + (4 - idx) * 1.0).toFixed(1) + "×";
+    ctx.fillText(labelMult, 6, gy + 3);
   });
 
-  if (progress <= 0) return { x: 24, y: h - 24 };
-
-  const padX = 28;
-  const padY = 28;
-  const endX = padX + progress * (w - padX * 2.5);
-  const endY = (h - padY) - Math.pow(progress, 1.35) * (h - padY * 2.4);
-
-  const strokeColor = mode === "crashed" ? "#ef4444" : mode === "cashed" ? "#22c55e" : "#38bdf8";
-  const fillTop = mode === "crashed" ? "rgba(239, 68, 68, 0.28)" : mode === "cashed" ? "rgba(34, 197, 94, 0.26)" : "rgba(124, 58, 237, 0.34)";
-
-  // Area under curve
-  const grad = ctx.createLinearGradient(0, endY, 0, h - padY);
-  grad.addColorStop(0, fillTop);
-  grad.addColorStop(1, "rgba(15, 8, 26, 0)");
-
+  // Baseline axes
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
   ctx.beginPath();
-  ctx.moveTo(padX, h - padY);
-  ctx.quadraticCurveTo(padX + (endX - padX) * 0.55, h - padY, endX, endY);
-  ctx.lineTo(endX, h - padY);
+  ctx.moveTo(padL, padT);
+  ctx.lineTo(padL, h - padB);
+  ctx.lineTo(w - padR, h - padB);
+  ctx.stroke();
+
+  if (progress <= 0) return { x: padL, y: h - padB };
+
+  const endX = padL + progress * plotW;
+  const endY = (h - padB) - Math.pow(progress, 1.32) * plotH;
+
+  const accentHex = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ff4d2e";
+  const strokeColor = mode === "crashed" ? "#ef4444" : mode === "cashed" ? "#22c55e" : accentHex;
+  const fillAlpha = mode === "crashed" ? "rgba(239, 68, 68, 0.14)" : mode === "cashed" ? "rgba(34, 197, 94, 0.14)" : "rgba(255, 255, 255, 0.08)";
+
+  // Flat architectural area fill (zero neon glow)
+  ctx.beginPath();
+  ctx.moveTo(padL, h - padB);
+  ctx.quadraticCurveTo(padL + (endX - padL) * 0.58, h - padB, endX, endY);
+  ctx.lineTo(endX, h - padB);
   ctx.closePath();
-  ctx.fillStyle = grad;
+  ctx.fillStyle = fillAlpha;
   ctx.fill();
 
-  // Glowing curve line
+  // Sharp crisp trajectory vector
   ctx.beginPath();
-  ctx.moveTo(padX, h - padY);
-  ctx.quadraticCurveTo(padX + (endX - padX) * 0.55, h - padY, endX, endY);
+  ctx.moveTo(padL, h - padB);
+  ctx.quadraticCurveTo(padL + (endX - padL) * 0.58, h - padB, endX, endY);
   ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = 3.5;
-  ctx.shadowColor = strokeColor;
-  ctx.shadowBlur = 14;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
-  ctx.shadowBlur = 0;
+
+  // Crosshair dashed guides to active tip
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, endY);
+  ctx.lineTo(endX, endY);
+  ctx.lineTo(endX, h - padB);
+  ctx.stroke();
+  ctx.restore();
+
+  // Solid telemetry tip dot
+  ctx.fillStyle = strokeColor;
+  ctx.beginPath();
+  ctx.arc(endX, endY, 4.5, 0, Math.PI * 2);
+  ctx.fill();
 
   return { x: endX, y: endY };
 }
@@ -5140,6 +6517,69 @@ function drawRocketCanvas(progress, mode = "idle") {
 function bindRocketGame() {
   const actionBtn = document.getElementById("rocket-action-btn");
   if (!actionBtn) return;
+
+  // Load local + cloud Rocket config
+  try {
+    const raw = localStorage.getItem(ROCKET_CFG_LOCAL_KEY);
+    if (raw) applyRocketConfig(JSON.parse(raw), { persistLocal: false });
+    else applyRocketConfig(DEFAULT_ROCKET_CFG, { persistLocal: false });
+  } catch {
+    applyRocketConfig(DEFAULT_ROCKET_CFG, { persistLocal: false });
+  }
+
+  if (isSupabaseConfigured()) {
+    fetchRocketConfigCloud().then(cfg => {
+      if (cfg) applyRocketConfig(cfg);
+    }).catch(() => {});
+    subscribeToRocketConfig((cfg) => {
+      if (cfg) applyRocketConfig(cfg);
+    }).catch(() => {});
+  }
+
+  // Admin Rocket Odds bindings
+  ["adm-rk-instant", "adm-rk-return", "adm-rk-max", "adm-rk-speed"].forEach(id => {
+    document.getElementById(id)?.addEventListener("input", renderAdminRocketOddsPreview);
+  });
+
+  document.getElementById("adm-rk-save-btn")?.addEventListener("click", async () => {
+    if (!isAdminUser()) return toast(t("adminOnlyApi"));
+    const nextCfg = normalizeRocketConfig({
+      instantCrashPct: parseFloat(document.getElementById("adm-rk-instant")?.value),
+      returnFactor: parseFloat(document.getElementById("adm-rk-return")?.value),
+      maxMult: parseFloat(document.getElementById("adm-rk-max")?.value),
+      speedMult: parseFloat(document.getElementById("adm-rk-speed")?.value)
+    });
+    applyRocketConfig(nextCfg);
+    if (isSupabaseConfigured() && CURRENT_USER) {
+      try {
+        await saveRocketConfigCloud(nextCfg);
+      } catch (err) {
+        toast(`Saved locally (cloud error: ${err.message || err})`);
+        return;
+      }
+    }
+    playCoin();
+    toast(t("admRocketSavedToast"));
+  });
+
+  document.getElementById("adm-rk-reset-btn")?.addEventListener("click", async () => {
+    if (!isAdminUser()) return toast(t("adminOnlyApi"));
+    applyRocketConfig({ ...DEFAULT_ROCKET_CFG });
+    if (isSupabaseConfigured() && CURRENT_USER) {
+      try { await saveRocketConfigCloud({ ...DEFAULT_ROCKET_CFG }); } catch {}
+    }
+    toast(t("admRocketSavedToast"));
+  });
+
+  // Segmented currency selector
+  document.querySelectorAll("[data-rocket-cur]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-rocket-cur]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const sel = document.getElementById("rocket-currency");
+      if (sel) sel.value = btn.dataset.rocketCur;
+    });
+  });
 
   renderRocketHistory();
   setTimeout(() => drawRocketCanvas(0, "idle"), 80);
@@ -5158,6 +6598,11 @@ function bindRocketGame() {
     const inp = document.getElementById("rocket-bet");
     inp.value = Math.max(1, (parseInt(inp.value, 10) || 10) * 2);
   });
+  document.getElementById("rocket-max-btn")?.addEventListener("click", () => {
+    const cur = document.getElementById("rocket-currency")?.value || "uc";
+    const bal = cur === "ud" ? Math.floor(state.ud || 0) : Math.floor(state.coins || 0);
+    document.getElementById("rocket-bet").value = Math.max(1, bal);
+  });
 
   const performCashOut = () => {
     const screen = document.getElementById("rocket-screen");
@@ -5172,23 +6617,21 @@ function bindRocketGame() {
     else state.coins += payout;
     if (payout > rocket.bet) {
       addDailyQuestProgress("rocketWon", 1);
-      if (rocket.mult >= 1.2) {
-        recordNewYearEventWin(1);
-      }
+      // Rocket intentionally does NOT count toward the New Year Global Event!
     }
     saveState();
     playWin();
 
-    const prog = Math.min(1, (rocket.mult - 1) / 4.5);
+    const prog = Math.min(1, (rocket.mult - 1) / 4.2);
     drawRocketCanvas(prog, "cashed");
     screen.classList.remove("flying");
     screen.classList.add("cashed");
-    statusEl.textContent = `Cashed out at ${rocket.mult.toFixed(2)}x`;
+    statusEl.textContent = `Cashed out @ ${rocket.mult.toFixed(2)}×`;
     if (payoutPill) {
       payoutPill.style.display = "inline-block";
       payoutPill.textContent = `+${payout} ${rocket.cur.toUpperCase()}`;
     }
-    log.textContent = `Won +${payout} ${rocket.cur.toUpperCase()}!`;
+    log.textContent = `+${payout} ${rocket.cur.toUpperCase()}`;
     actionBtn.classList.remove("is-cashout");
     actionBtn.textContent = t("rocketLaunchBtn");
     rocket.history.unshift(rocket.mult);
@@ -5213,7 +6656,7 @@ function bindRocketGame() {
     const bet = Math.max(1, parseInt(document.getElementById("rocket-bet").value, 10) || 1);
     const autoCash = parseFloat(document.getElementById("rocket-autocash")?.value || "0") || 0;
     const bal = cur === "ud" ? (state.ud || 0) : state.coins;
-    if (bal < bet) return toast(`Not enough ${cur.toUpperCase()}.`);
+    if (bal < bet) return toast(t("notEnoughCoins")(cur.toUpperCase()));
 
     if (cur === "ud") state.ud = Number((state.ud - bet).toFixed(2));
     else state.coins -= bet;
@@ -5226,7 +6669,7 @@ function bindRocketGame() {
     rocket.crashAt = rollCrashPoint();
     screen.classList.remove("crashed", "cashed");
     screen.classList.add("flying");
-    statusEl.textContent = autoCash >= 1.1 ? `Flying... Auto cash-out at ${autoCash.toFixed(2)}x` : "Flying... Cash out before crash!";
+    statusEl.textContent = autoCash >= 1.1 ? `AUTO @ ${autoCash.toFixed(2)}×` : "IN FLIGHT";
     if (payoutPill) payoutPill.style.display = "inline-block";
     log.textContent = "";
     actionBtn.classList.add("is-cashout");
@@ -5237,26 +6680,26 @@ function bindRocketGame() {
       if (!rocket.flying) return;
       const dt = (now - last) / 1000;
       last = now;
-      rocket.mult += dt * (0.42 + rocket.mult * 0.22);
+      rocket.mult += dt * (0.42 + rocket.mult * 0.22) * rocketConfig.speedMult;
 
       if (autoCash >= 1.1 && rocket.mult >= autoCash && rocket.mult < rocket.crashAt) {
         rocket.mult = autoCash;
-        multEl.textContent = `${rocket.mult.toFixed(2)}x`;
+        multEl.textContent = `${rocket.mult.toFixed(2)}×`;
         performCashOut();
         return;
       }
 
-      multEl.textContent = `${rocket.mult.toFixed(2)}x`;
+      multEl.textContent = `${rocket.mult.toFixed(2)}×`;
       const liveWin = rocket.cur === "ud" ? (rocket.bet * rocket.mult).toFixed(2) : Math.floor(rocket.bet * rocket.mult);
       if (payoutPill) payoutPill.textContent = `+${liveWin} ${rocket.cur.toUpperCase()}`;
-      actionBtn.textContent = `Cash Out (+${liveWin} ${rocket.cur.toUpperCase()})`;
+      actionBtn.textContent = `CASH OUT (+${liveWin} ${rocket.cur.toUpperCase()})`;
 
-      const prog = Math.min(1, (rocket.mult - 1) / 4.5);
+      const prog = Math.min(1, (rocket.mult - 1) / 4.2);
       const pt = drawRocketCanvas(prog, "flying");
       if (pt && craft) {
-        craft.style.left = `${pt.x - 28}px`;
-        craft.style.bottom = `${(screen.clientHeight || 330) - pt.y - 28}px`;
-        craft.style.transform = `rotate(${Math.min(18, prog * 14)}deg)`;
+        craft.style.left = `${pt.x - 17}px`;
+        craft.style.bottom = `${(screen.clientHeight || 320) - pt.y - 17}px`;
+        craft.style.transform = `rotate(${Math.min(16, prog * 12)}deg)`;
       }
 
       if (rocket.mult >= rocket.crashAt) {
@@ -5264,10 +6707,10 @@ function bindRocketGame() {
         drawRocketCanvas(prog, "crashed");
         screen.classList.remove("flying");
         screen.classList.add("crashed");
-        multEl.textContent = `${rocket.crashAt.toFixed(2)}x`;
-        statusEl.textContent = "CRASHED!";
+        multEl.textContent = `${rocket.crashAt.toFixed(2)}×`;
+        statusEl.textContent = "CRASHED";
         if (payoutPill) payoutPill.style.display = "none";
-        log.textContent = `Lost ${rocket.bet} ${rocket.cur.toUpperCase()}.`;
+        log.textContent = `-${rocket.bet} ${rocket.cur.toUpperCase()}`;
         actionBtn.classList.remove("is-cashout");
         actionBtn.textContent = t("rocketLaunchBtn");
         playLose();
@@ -5284,9 +6727,9 @@ function bindRocketGame() {
 function renderRocketHistory() {
   const el = document.getElementById("rocket-history");
   if (!el) return;
-  el.innerHTML = rocket.history.slice(0, 10).map(v => {
+  el.innerHTML = rocket.history.slice(0, 12).map(v => {
     const tier = v >= 5 ? "tier-mega" : v >= 2 ? "tier-high" : v >= 1.5 ? "tier-mid" : "tier-low";
-    return `<span class="rocket-chip ${tier}">${v.toFixed(2)}x</span>`;
+    return `<span class="rocket-chip ${tier}">${v.toFixed(2)}×</span>`;
   }).join("");
 }
 
@@ -7111,6 +8554,8 @@ bindCollectionBook();
 bindAvatarUpload();
 bindCurrencyExchange();
 bindDropGame();
+bindBlindStageGame();
+bindStageDraftGame();
 bindRocketGame();
 init();
 initUpdateChecker();

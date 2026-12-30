@@ -187,7 +187,7 @@ export function findMatchOrBot({
  */
 export async function joinMatchRoom(
   roomId,
-  { peerId = "", username = "Player", onPick, onHit, onRoundDone, onFinalScore, onLeave } = {}
+  { peerId = "", username = "Player", onPick, onHit, onRoundDone, onFinalScore, onRoundSetup, onBuzz, onDraftReady, onDraftPlay, onLeave } = {}
 ) {
   const sb = await initSupabase();
   if (!sb || !roomId) return null;
@@ -208,6 +208,10 @@ export async function joinMatchRoom(
     .on("broadcast", { event: "hit" }, (msg) => onHit?.(msg.payload))
     .on("broadcast", { event: "round_done" }, (msg) => onRoundDone?.(msg.payload))
     .on("broadcast", { event: "final_score" }, (msg) => onFinalScore?.(msg.payload))
+    .on("broadcast", { event: "round_setup" }, (msg) => onRoundSetup?.(msg.payload))
+    .on("broadcast", { event: "buzz" }, (msg) => onBuzz?.(msg.payload))
+    .on("broadcast", { event: "draft_ready" }, (msg) => onDraftReady?.(msg.payload))
+    .on("broadcast", { event: "draft_play" }, (msg) => onDraftPlay?.(msg.payload))
     .on("broadcast", { event: "leave" }, (msg) => {
       if (!leftNotified && !leavingSelf) {
         leftNotified = true;
@@ -255,6 +259,10 @@ export async function joinMatchRoom(
     sendHit: (payload) => safeSend("hit", payload),
     sendRoundDone: (payload) => safeSend("round_done", payload),
     sendFinalScore: (payload) => safeSend("final_score", payload),
+    sendRoundSetup: (payload) => safeSend("round_setup", payload),
+    sendBuzz: (payload) => safeSend("buzz", payload),
+    sendDraftReady: (payload) => safeSend("draft_ready", payload),
+    sendDraftPlay: (payload) => safeSend("draft_play", payload),
     sendLeave: (payload) => safeSend("leave", payload || { username }),
     leave: async () => {
       leavingSelf = true;
