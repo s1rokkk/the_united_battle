@@ -4334,21 +4334,31 @@ async function init() {
   const cardsRes = await fetch("./data/cards.json");
   const baseCards = await cardsRes.json();
 
+  const mainSeasonsAvailable = new Set(
+    baseCards.filter(c => !c.isNationalFinal && !c.hidden).map(c => c.season)
+  );
+  const isCardVisible = (c) => !c.hidden || mainSeasonsAvailable.has(c.season);
+
   const savedAdminCards = localStorage.getItem(CUSTOM_CARDS_KEY);
   if (savedAdminCards) {
     const cached = JSON.parse(savedAdminCards);
-    const freshYtMap = new Map(baseCards.filter(c => c.youtubeId).map(c => [c.id, c.youtubeId]));
+    const freshById = new Map(baseCards.map(c => [c.id, c]));
     const cachedIds = new Set(cached.map(c => c.id));
     cached.forEach(c => {
-      if (!c.youtubeId && freshYtMap.has(c.id)) c.youtubeId = freshYtMap.get(c.id);
+      const fresh = freshById.get(c.id);
+      if (fresh) {
+        if (!c.youtubeId && fresh.youtubeId) c.youtubeId = fresh.youtubeId;
+        if (fresh.hidden) c.hidden = true;
+        else delete c.hidden;
+      }
     });
     // Merge any newly added official / National Final cards from data/cards.json
     baseCards.forEach(bc => {
       if (!cachedIds.has(bc.id)) cached.push(bc);
     });
-    ALL_CARDS = cached;
+    ALL_CARDS = cached.filter(isCardVisible);
   } else {
-    ALL_CARDS = baseCards;
+    ALL_CARDS = baseCards.filter(isCardVisible);
   }
   rebuildCardMap();
   populateAdminCardSelect();
@@ -8036,7 +8046,7 @@ function renderCollectionSpread(sets, idx) {
           <span class="cb-nf-season-chip">S${grp.season}</span>
           <span class="cb-nf-frac-chip">${grpOwned}/${grp.cards.length}</span>
         </div>
-        ${mainWinner ? `<button type="button" class="cb-nf-winner-chip" title="${escapeHtml(t("cbNfWinnerLabel"))}">🏆 #1 ${escapeHtml(mainWinner.artist)} — ${escapeHtml(mainWinner.song)} (${getRarityLabel(mainWinner.baseRarity || mainWinner.rarity)})</button>` : ""}
+        ${mainWinner ? `<button type="button" class="cb-nf-winner-chip" title="${escapeHtml(t("cbNfWinnerLabel"))}">🏆 ${escapeHtml(mainWinner.artist)} — ${escapeHtml(mainWinner.song)} (${getRarityLabel(mainWinner.baseRarity || mainWinner.rarity)})</button>` : ""}
       `;
 
       if (mainWinner) {
