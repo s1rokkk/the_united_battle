@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server/server.mjs",
     "sync": "node scripts/sync-tusc.mjs",
-    "fetch-videos": "node scripts/fetch-all-youtube.mjs"
+    "fetch-videos": "node scripts/fetch-all-youtube.mjs",
+    "tg-bot": "node scripts/telegram-gift-bot.mjs",
+    "tg-bot:once": "node scripts/telegram-gift-bot.mjs --once"
   }
 }

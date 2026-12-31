@@ -1052,3 +1052,39 @@ export async function revokeGiftLinkCloud(linkId) {
     .eq("id", linkId);
   return !error;
 }
+
+
+// ============================================================
+// v3.9: TELEGRAM GIFT AUTO-POST HELPERS
+// ============================================================
+export async function getAccessToken() {
+  const client = await initSupabase();
+  if (!client) return "";
+  try {
+    const { data } = await client.auth.getSession();
+    return data?.session?.access_token || "";
+  } catch {
+    return "";
+  }
+}
+
+export async function markGiftLinkTelegramPostedCloud(linkId, { messageId = null, channelId = null } = {}) {
+  const client = await initSupabase();
+  if (!client || !linkId) return false;
+  const patch = { telegram_posted: true };
+  if (messageId) patch.telegram_message_id = Number(messageId);
+  if (channelId) patch.telegram_channel_id = String(channelId);
+  const { error } = await client.from("gift_links").update(patch).eq("id", linkId);
+  if (error && /telegram_message_id|telegram_channel_id/i.test(error.message || "")) {
+    const retry = await client.from("gift_links").update({ telegram_posted: true }).eq("id", linkId);
+    return !retry.error;
+  }
+  return !error;
+}
+
+export async function markGiftLinkTelegramClosedCloud(linkId) {
+  const client = await initSupabase();
+  if (!client || !linkId) return false;
+  const { error } = await client.from("gift_links").update({ telegram_closed: true }).eq("id", linkId);
+  return !error;
+}

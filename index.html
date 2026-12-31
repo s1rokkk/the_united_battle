@@ -1520,7 +1520,7 @@
               <h3 style="margin-bottom:3px">🎁 Генератор подарочных ссылок и QR-кодов</h3>
               <p style="font-size:0.82rem;color:var(--muted)">Создайте ссылку и QR-код на активацию пака, валюты или карточки с таймером и лимитом получателей. Готово к публикации в Telegram!</p>
             </div>
-            <span class="econ-stat-chip">✈️ Telegram-ready QR</span>
+            <span id="adm-gl-tg-status-pill" class="econ-stat-chip">🤖 ТГ-бот: настройка</span>
           </div>
 
           <div class="adm-gift-layout">
@@ -1603,6 +1603,37 @@
                 <input id="adm-gl-label" class="input" type="text" maxlength="60" placeholder="Например: Розыгрыш в Telegram-канале..." />
               </div>
 
+              <div class="adm-gl-tg-bar">
+                <label class="filter-check" style="color:var(--text);font-weight:700">
+                  <input id="adm-gl-tg-auto" type="checkbox" />
+                  <span>✈️ Автопост в Telegram-канал при создании</span>
+                </label>
+                <button id="adm-gl-tg-settings-toggle" class="btn btn-sm" type="button">⚙️ Настроить ТГ-бота</button>
+              </div>
+
+              <div id="adm-gl-tg-settings" class="adm-gl-tg-settings" style="display:none">
+                <div class="admin-row">
+                  <div class="form-group" style="margin:0">
+                    <label for="adm-gl-tg-channel">Канал (@username или -100...)</label>
+                    <input id="adm-gl-tg-channel" class="input" type="text" placeholder="@theunitedbattle или -100..." />
+                  </div>
+                  <div class="form-group" style="margin:0">
+                    <label for="adm-gl-tg-token">Токен бота (необязательно, если задан в Vercel Env)</label>
+                    <input id="adm-gl-tg-token" class="input" type="password" autocomplete="off" placeholder="123456:AAH... (из @BotFather)" />
+                  </div>
+                </div>
+                <div class="adm-gl-tg-opts">
+                  <label class="filter-check"><input id="adm-gl-tg-photo" type="checkbox" checked /><span>Отправлять с QR-карточкой PNG</span></label>
+                  <label class="filter-check"><input id="adm-gl-tg-inline-btn" type="checkbox" checked /><span>Кнопка «🎁 Активировать приз»</span></label>
+                  <label class="filter-check"><input id="adm-gl-tg-silent" type="checkbox" /><span>Без звука</span></label>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                  <button id="adm-gl-tg-save-btn" class="btn btn-sm btn-primary" type="button">💾 Сохранить настройки ТГ</button>
+                  <button id="adm-gl-tg-test-btn" class="btn btn-sm btn-gold" type="button">🧪 Проверить бота</button>
+                </div>
+                <p id="adm-gl-tg-hint" class="adm-gl-tg-hint">Добавьте бота в администраторы канала с правами «Публикация» и «Редактирование». Для максимальной безопасности задайте <code>TELEGRAM_BOT_TOKEN</code> и <code>TELEGRAM_CHANNEL_ID</code> в Vercel Environment Variables.</p>
+              </div>
+
               <button id="adm-gl-generate-btn" class="btn btn-primary" type="button" style="width:100%;padding:11px">⚡ Сгенерировать ссылку и QR-код</button>
             </div>
 
@@ -1619,8 +1650,9 @@
               <div class="gl-result-actions">
                 <button id="adm-gl-copy-btn" class="btn btn-sm btn-primary" type="button" disabled>📋 Ссылка</button>
                 <button id="adm-gl-dl-qr-btn" class="btn btn-sm btn-gold" type="button" disabled>⬇️ QR PNG</button>
-                <button id="adm-gl-tg-btn" class="btn btn-sm" type="button" disabled>✈️ Пост TG</button>
+                <button id="adm-gl-tg-btn" class="btn btn-sm" type="button" disabled>📝 Текст TG</button>
               </div>
+              <button id="adm-gl-tg-publish-btn" class="btn btn-success btn-sm" type="button" style="width:100%" disabled>✈️ Опубликовать в Telegram-канал</button>
             </div>
           </div>
 
@@ -2105,6 +2137,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.8.1</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.9</div>
 </body>
 </html>

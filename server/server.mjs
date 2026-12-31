@@ -14,6 +14,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import telegramPostHandler from "../api/telegram-post.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -70,6 +71,11 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ ok: true, basePath: BASE_PATH || "/" }));
+    }
+
+    // Telegram Gift Auto-Post Bot API endpoint (v3.9)
+    if (pathname === "/api/telegram-post") {
+      return await telegramPostHandler(req, res);
     }
 
     // Client IP endpoint (for IP tracking & anti-alt protection)

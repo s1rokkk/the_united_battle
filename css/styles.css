@@ -5531,3 +5531,59 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
 .gift-claim-label { font-size: 0.74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
 .gift-claim-prize { font-size: 1.28rem; margin: 4px 0 6px; }
 .gift-claim-meta { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+
+
+/* ============================================================
+   v3.9: TELEGRAM GIFT AUTO-POST BOT PANEL & STATUS BADGES
+   ============================================================ */
+.adm-gl-tg-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.adm-gl-tg-settings {
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+}
+.adm-gl-tg-opts {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.adm-gl-tg-hint {
+  margin-top: 8px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.adm-gl-tg-hint code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--surface-solid);
+  color: var(--text);
+}
+.gl-tg-posted-badge {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+  vertical-align: middle;
+}

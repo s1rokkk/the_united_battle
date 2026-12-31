@@ -46,7 +46,10 @@ import {
   listGiftLinksCloud,
   getGiftLinkCloud,
   claimGiftLinkCloud,
-  revokeGiftLinkCloud
+  revokeGiftLinkCloud,
+  getAccessToken,
+  markGiftLinkTelegramPostedCloud,
+  markGiftLinkTelegramClosedCloud
 } from "./supabaseClient.js";
 import { renderQrToCanvas, renderShareableQrCardDataUrl } from "./qrcode.js";
 import {
@@ -11262,6 +11265,216 @@ function populateAdminGiftCardSelect() {
   sel.appendChild(frag);
 }
 
+// -------- TELEGRAM GIFT AUTO-POST SETTINGS & BOT API CLIENT (v3.9) --------
+const TG_BOT_CFG_KEY = "ub_tg_gift_bot_cfg_v1";
+let tgServerEnvStatus = { envBotConfigured: false, envChannelConfigured: false, envChannelPreview: "" };
+
+function loadTgBotConfig() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TG_BOT_CFG_KEY) || "{}");
+    return {
+      autoPost: Boolean(raw.autoPost),
+      channelId: String(raw.channelId || "").trim(),
+      botToken: String(raw.botToken || "").trim(),
+      withPhoto: raw.withPhoto !== false,
+      withButton: raw.withButton !== false,
+      silent: Boolean(raw.silent)
+    };
+  } catch {
+    return { autoPost: false, channelId: "", botToken: "", withPhoto: true, withButton: true, silent: false };
+  }
+}
+
+function saveTgBotConfig(cfg) {
+  try {
+    localStorage.setItem(TG_BOT_CFG_KEY, JSON.stringify(cfg));
+  } catch {}
+  syncTgBotSettingsUI();
+}
+
+function syncTgBotSettingsUI() {
+  const cfg = loadTgBotConfig();
+  const autoChk = document.getElementById("adm-gl-tg-auto");
+  const chInp = document.getElementById("adm-gl-tg-channel");
+  const tokInp = document.getElementById("adm-gl-tg-token");
+  const phChk = document.getElementById("adm-gl-tg-photo");
+  const btnChk = document.getElementById("adm-gl-tg-inline-btn");
+  const silChk = document.getElementById("adm-gl-tg-silent");
+  const pill = document.getElementById("adm-gl-tg-status-pill");
+
+  if (autoChk) autoChk.checked = cfg.autoPost;
+  if (chInp && document.activeElement !== chInp) chInp.value = cfg.channelId;
+  if (tokInp && document.activeElement !== tokInp) tokInp.value = cfg.botToken;
+  if (phChk) phChk.checked = cfg.withPhoto;
+  if (btnChk) btnChk.checked = cfg.withButton;
+  if (silChk) silChk.checked = cfg.silent;
+
+  if (pill) {
+    const hasToken = Boolean(cfg.botToken || tgServerEnvStatus.envBotConfigured);
+    const hasChannel = Boolean(cfg.channelId || tgServerEnvStatus.envChannelConfigured);
+    if (hasToken && hasChannel) {
+      const chLabel = cfg.channelId || tgServerEnvStatus.envChannelPreview || "Канал";
+      pill.textContent = `🤖 ТГ-бот готов (${chLabel})`;
+      pill.classList.add("is-ud");
+    } else {
+      pill.textContent = "🤖 ТГ-бот: настройте токен/канал";
+      pill.classList.remove("is-ud");
+    }
+  }
+}
+
+async function fetchTgBotEnvStatus() {
+  try {
+    const res = await fetch("./api/telegram-post", { method: "GET", cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.ok) {
+      tgServerEnvStatus = {
+        envBotConfigured: Boolean(data.envBotConfigured),
+        envChannelConfigured: Boolean(data.envChannelConfigured),
+        envChannelPreview: String(data.envChannelPreview || "")
+      };
+      syncTgBotSettingsUI();
+    }
+  } catch {}
+}
+
+function buildGiftTelegramHtmlCaption(linkObj, url, { closedReason = "" } = {}) {
+  const prize = describeGiftPrize(linkObj);
+  if (closedReason) {
+    return [
+      `🔒 <b>РАЗДАЧА ЗАВЕРШЕНА • THE UNITED BATTLE</b>`,
+      linkObj.label ? `📌 <i>${escapeHtml(linkObj.label)}</i>` : "",
+      ``,
+      `🏆 <b>Приз:</b> ${escapeHtml(prize.title)}`,
+      `👥 <b>Активаций:</b> ${linkObj.claimed_count || 0} / ${linkObj.max_claims}`,
+      `📌 <b>Статус:</b> ${escapeHtml(closedReason)}`,
+      `🔑 <b>Код:</b> <code>${escapeHtml(linkObj.code)}</code>`
+    ].filter(Boolean).join("\n");
+  }
+  return [
+    `🎁 <b>РАЗДАЧА ПРИЗОВ • THE UNITED BATTLE</b>`,
+    linkObj.label ? `📌 <i>${escapeHtml(linkObj.label)}</i>` : "",
+    ``,
+    `🏆 <b>Приз:</b> ${escapeHtml(prize.title)}`,
+    `👥 <b>Количество мест:</b> ${linkObj.max_claims}`,
+    `⏱ <b>Действует:</b> ${escapeHtml(formatGiftTimeLeft(linkObj.expires_at))}`,
+    `🔑 <b>Код:</b> <code>${escapeHtml(linkObj.code)}</code>`,
+    ``,
+    `👉 Нажми кнопку ниже, отсканируй QR-код или перейди по ссылке:`,
+    `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`
+  ].filter(Boolean).join("\n");
+}
+
+async function callTelegramBotApi(payload) {
+  const token = await getAccessToken();
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch("./api/telegram-post", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Ошибка сервера Telegram API (${res.status})`);
+  }
+  return data;
+}
+
+async function publishGiftLinkToTelegram(linkObj, { silentToast = false } = {}) {
+  if (!isAdminUser() || !linkObj) return false;
+  const expired = Date.parse(linkObj.expires_at) <= Date.now();
+  const maxed = Number(linkObj.claimed_count || 0) >= Number(linkObj.max_claims || 1);
+  if (!linkObj.is_active || expired || maxed) {
+    toast("⚠️ Нельзя опубликовать неактуальный подарок (ссылка истекла или отключена).");
+    return false;
+  }
+
+  const cfg = loadTgBotConfig();
+  const url = buildGiftShareUrl(linkObj, { useFallbackToken: Boolean(linkObj._localOnly || linkObj._useFallbackToken) });
+  const prize = describeGiftPrize(linkObj);
+  const caption = buildGiftTelegramHtmlCaption(linkObj, url);
+
+  let photoBase64 = "";
+  if (cfg.withPhoto) {
+    const meta = `Мест: ${linkObj.max_claims} • Действует: ${formatGiftTimeLeft(linkObj.expires_at)}`;
+    photoBase64 = renderShareableQrCardDataUrl(url, {
+      title: "THE UNITED BATTLE • MONOCHROME DROP",
+      prizeLabel: prize.title,
+      metaLine: meta,
+      code: linkObj.code
+    });
+  }
+
+  try {
+    const res = await callTelegramBotApi({
+      action: "publish",
+      channelId: cfg.channelId || undefined,
+      botToken: cfg.botToken || undefined,
+      caption,
+      photoBase64: photoBase64 || undefined,
+      includeButton: cfg.withButton,
+      buttonText: `🎁 Забрать: ${prize.title}`.slice(0, 42),
+      buttonUrl: url,
+      silent: cfg.silent
+    });
+
+    linkObj.telegram_posted = true;
+    linkObj.telegram_message_id = res.messageId || null;
+    linkObj.telegram_channel_id = String(res.chatId || cfg.channelId || "");
+
+    // Persist in Supabase & local storage
+    if (linkObj.id && !linkObj._localOnly && isSupabaseConfigured() && CURRENT_USER) {
+      await markGiftLinkTelegramPostedCloud(linkObj.id, {
+        messageId: res.messageId,
+        channelId: res.chatId
+      });
+    }
+    const localDb = loadLocalGiftLinksDB();
+    const hit = localDb.find(x => x.code === linkObj.code);
+    if (hit) {
+      hit.telegram_posted = true;
+      hit.telegram_message_id = linkObj.telegram_message_id;
+      hit.telegram_channel_id = linkObj.telegram_channel_id;
+      saveLocalGiftLinksDB(localDb);
+    }
+
+    renderAdminGiftLinksList();
+    if (currentAdminGiftLink?.code === linkObj.code) {
+      showAdminGiftPreview(linkObj, { useFallbackToken: Boolean(linkObj._localOnly || linkObj._useFallbackToken) });
+    }
+    if (!silentToast) {
+      playWin();
+      toast(`✈️ Подарок ${linkObj.code} опубликован в Telegram (${res.chatTitle || "канал"})!`);
+    }
+    return true;
+  } catch (err) {
+    toast(`❌ Telegram: ${err.message || err}`);
+    return false;
+  }
+}
+
+async function closeGiftTelegramPostIfNeeded(linkObj, reason = "Отключена администратором") {
+  if (!linkObj?.telegram_posted || !linkObj?.telegram_message_id) return;
+  const cfg = loadTgBotConfig();
+  try {
+    const caption = buildGiftTelegramHtmlCaption(linkObj, "", { closedReason: reason });
+    await callTelegramBotApi({
+      action: "update_status",
+      channelId: linkObj.telegram_channel_id || cfg.channelId || undefined,
+      botToken: cfg.botToken || undefined,
+      messageId: linkObj.telegram_message_id,
+      caption,
+      hasPhoto: true
+    });
+    if (linkObj.id && !linkObj._localOnly && isSupabaseConfigured() && CURRENT_USER) {
+      await markGiftLinkTelegramClosedCloud(linkObj.id);
+    }
+  } catch {}
+}
+
 function showAdminGiftPreview(linkObj, { useFallbackToken = false } = {}) {
   currentAdminGiftLink = { ...linkObj, _useFallbackToken: useFallbackToken };
   const url = buildGiftShareUrl(linkObj, { useFallbackToken });
@@ -11275,6 +11488,7 @@ function showAdminGiftPreview(linkObj, { useFallbackToken = false } = {}) {
   const copyBtn = document.getElementById("adm-gl-copy-btn");
   const dlBtn = document.getElementById("adm-gl-dl-qr-btn");
   const tgBtn = document.getElementById("adm-gl-tg-btn");
+  const tgPubBtn = document.getElementById("adm-gl-tg-publish-btn");
 
   if (qrCanvas) renderQrToCanvas(qrCanvas, url, { size: 220, quiet: 4, fg: "#08080a", bg: "#ffffff" });
   if (qrEmpty) qrEmpty.style.display = "none";
@@ -11285,6 +11499,15 @@ function showAdminGiftPreview(linkObj, { useFallbackToken = false } = {}) {
   if (copyBtn) copyBtn.disabled = false;
   if (dlBtn) dlBtn.disabled = false;
   if (tgBtn) tgBtn.disabled = false;
+  if (tgPubBtn) {
+    const expired = Date.parse(linkObj.expires_at) <= Date.now();
+    const maxed = Number(linkObj.claimed_count || 0) >= Number(linkObj.max_claims || 1);
+    const dead = !linkObj.is_active || expired || maxed;
+    tgPubBtn.disabled = dead;
+    tgPubBtn.textContent = linkObj.telegram_posted
+      ? "✅ Опубликовано в ТГ (отправить ещё раз)"
+      : "✈️ Опубликовать в Telegram-канал";
+  }
 }
 
 function renderAdminGiftLinksList() {
@@ -11302,17 +11525,19 @@ function renderAdminGiftLinksList() {
     const maxed = Number(lnk.claimed_count || 0) >= Number(lnk.max_claims || 1);
     const dead = !lnk.is_active || expired || maxed;
     const statusTxt = !lnk.is_active ? "Отключена" : expired ? "Истекла" : maxed ? "Лимит исчерпан" : `⏱ ${formatGiftTimeLeft(lnk.expires_at)}`;
+    const tgBadge = lnk.telegram_posted ? `<span class="gl-tg-posted-badge">✈️ В ТГ</span>` : "";
 
     const row = document.createElement("div");
     row.className = `gl-item-row ${dead ? "is-dead" : ""}`;
     row.innerHTML = `
       <div class="gl-item-info">
-        <div class="gl-item-code">${escapeHtml(lnk.code)} — ${prize.icon} ${escapeHtml(prize.title)}</div>
+        <div class="gl-item-code">${escapeHtml(lnk.code)} — ${prize.icon} ${escapeHtml(prize.title)}${tgBadge}</div>
         <div class="gl-item-sub">${lnk.label ? `${escapeHtml(lnk.label)} • ` : ""}👥 ${lnk.claimed_count || 0} / ${lnk.max_claims} • ${statusTxt}</div>
       </div>
       <div class="gl-item-btns">
         <button class="btn btn-sm" type="button" data-gl-act="qr">QR</button>
         <button class="btn btn-sm btn-primary" type="button" data-gl-act="copy">📋</button>
+        ${!dead ? `<button class="btn btn-sm btn-success" type="button" data-gl-act="tg" title="Опубликовать в Telegram">✈️ ТГ</button>` : ""}
         ${lnk.is_active ? `<button class="btn btn-sm btn-danger" type="button" data-gl-act="revoke">✕</button>` : ""}
       </div>
     `;
@@ -11324,6 +11549,12 @@ function renderAdminGiftLinksList() {
       const u = buildGiftShareUrl(lnk, { useFallbackToken: Boolean(lnk._localOnly) });
       try { await navigator.clipboard.writeText(u); toast("📋 Ссылка скопирована!"); } catch { toast(u); }
     });
+    row.querySelector('[data-gl-act="tg"]')?.addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      await publishGiftLinkToTelegram(lnk);
+      b.disabled = false;
+    });
     row.querySelector('[data-gl-act="revoke"]')?.addEventListener("click", async () => {
       if (lnk.id && !lnk._localOnly && isSupabaseConfigured() && CURRENT_USER) {
         await revokeGiftLinkCloud(lnk.id);
@@ -11332,6 +11563,7 @@ function renderAdminGiftLinksList() {
       const localDb = loadLocalGiftLinksDB();
       const hit = localDb.find(x => x.code === lnk.code);
       if (hit) { hit.is_active = false; saveLocalGiftLinksDB(localDb); }
+      closeGiftTelegramPostIfNeeded(lnk, "Отключена администратором").catch(() => {});
       renderAdminGiftLinksList();
       toast(`Ссылка ${lnk.code} отключена.`);
     });
@@ -11345,6 +11577,9 @@ function renderAdminGiftLinksList() {
 
 async function loadAdminGiftLinks() {
   if (!isAdminUser()) return;
+  fetchTgBotEnvStatus().catch(() => {});
+  syncTgBotSettingsUI();
+
   let cloudList = null;
   if (isSupabaseConfigured() && CURRENT_USER) {
     cloudList = await listGiftLinksCloud();
@@ -11394,6 +11629,7 @@ async function generateAdminGiftLink() {
     claimed_count: 0,
     expires_at: expiresIso,
     is_active: true,
+    telegram_posted: false,
     _localOnly: true
   };
 
@@ -11407,7 +11643,7 @@ async function generateAdminGiftLink() {
         created = { ...res.link, _localOnly: false };
         useFallbackToken = false;
       } else if (res.mode === "schema_missing") {
-        toast("⚠️ Создано в автономном режиме (выполните блок v3.8 в supabase/schema.sql для серверного учёта лимита).");
+        toast("⚠️ Создано в автономном режиме (выполните блок v3.8–v3.9 в supabase/schema.sql для серверного учёта).");
       }
     } catch (err) {
       toast(`Ошибка создания ссылки: ${err.message || err}`);
@@ -11422,6 +11658,15 @@ async function generateAdminGiftLink() {
   showAdminGiftPreview(created, { useFallbackToken });
   await loadAdminGiftLinks();
   playCoin();
+
+  const tgCfg = loadTgBotConfig();
+  if (tgCfg.autoPost) {
+    const ok = await publishGiftLinkToTelegram(created, { silentToast: true });
+    if (ok) {
+      toast(`🎁 Подарок ${created.code} создан и автоматически опубликован в Telegram-канал!`);
+      return;
+    }
+  }
   toast(`🎁 Подарочная ссылка и QR-код (${created.code}) созданы!`);
 }
 
@@ -11692,6 +11937,68 @@ function bindGiftLinksEngine() {
     });
   });
 
+  // Telegram Bot Auto-Post settings bindings (v3.9)
+  syncTgBotSettingsUI();
+  document.getElementById("adm-gl-tg-settings-toggle")?.addEventListener("click", () => {
+    const box = document.getElementById("adm-gl-tg-settings");
+    if (box) {
+      box.style.display = box.style.display === "none" ? "block" : "none";
+      fetchTgBotEnvStatus().catch(() => {});
+    }
+  });
+  document.getElementById("adm-gl-tg-auto")?.addEventListener("change", (e) => {
+    const cfg = loadTgBotConfig();
+    cfg.autoPost = Boolean(e.target.checked);
+    saveTgBotConfig(cfg);
+    if (cfg.autoPost && !cfg.botToken && !tgServerEnvStatus.envBotConfigured) {
+      const box = document.getElementById("adm-gl-tg-settings");
+      if (box) box.style.display = "block";
+      toast("⚙️ Укажите канал и токен бота (или задайте TELEGRAM_BOT_TOKEN в Vercel).");
+    }
+  });
+
+  const readTgSettingsForm = () => ({
+    autoPost: Boolean(document.getElementById("adm-gl-tg-auto")?.checked),
+    channelId: String(document.getElementById("adm-gl-tg-channel")?.value || "").trim(),
+    botToken: String(document.getElementById("adm-gl-tg-token")?.value || "").trim(),
+    withPhoto: Boolean(document.getElementById("adm-gl-tg-photo")?.checked),
+    withButton: Boolean(document.getElementById("adm-gl-tg-inline-btn")?.checked),
+    silent: Boolean(document.getElementById("adm-gl-tg-silent")?.checked)
+  });
+
+  document.getElementById("adm-gl-tg-save-btn")?.addEventListener("click", () => {
+    saveTgBotConfig(readTgSettingsForm());
+    toast("💾 Настройки Telegram-бота сохранены!");
+  });
+
+  document.getElementById("adm-gl-tg-test-btn")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    const cfg = readTgSettingsForm();
+    saveTgBotConfig(cfg);
+    btn.disabled = true;
+    try {
+      const res = await callTelegramBotApi({
+        action: "test",
+        channelId: cfg.channelId || undefined,
+        botToken: cfg.botToken || undefined
+      });
+      playCoin();
+      toast(`✅ Бот @${res.botUsername} подключён к каналу «${res.chatTitle}»!`);
+    } catch (err) {
+      toast(`❌ ${err.message || err}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("adm-gl-tg-publish-btn")?.addEventListener("click", async (ev) => {
+    if (!currentAdminGiftLink) return;
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    await publishGiftLinkToTelegram(currentAdminGiftLink);
+    btn.disabled = false;
+  });
+
   document.getElementById("adm-gl-generate-btn")?.addEventListener("click", generateAdminGiftLink);
   document.getElementById("adm-gl-refresh-btn")?.addEventListener("click", loadAdminGiftLinks);
 
@@ -11736,7 +12043,7 @@ function bindGiftLinksEngine() {
     ].filter(Boolean).join("\n");
     try {
       await navigator.clipboard.writeText(post);
-      toast("✈️ Готовый пост для Telegram-канала скопирован!");
+      toast("📝 Текст поста для Telegram скопирован!");
     } catch {
       toast(post);
     }

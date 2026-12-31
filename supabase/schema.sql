@@ -836,3 +836,12 @@ grant insert, update, delete on table public.gift_links to authenticated;
 grant select on table public.gift_link_claims to authenticated;
 grant execute on function public.create_gift_link(text, text, text, text, numeric, integer, integer) to authenticated;
 grant execute on function public.claim_gift_link(text) to authenticated;
+
+
+-- ============================================================
+-- v3.9: АВТОПОСТИНГ GIFT-ССЫЛОК В TELEGRAM-КАНАЛ
+-- Хранение ID сообщения в канале для автообновления статуса (завершено / лимит исчерпан)
+-- ============================================================
+alter table public.gift_links add column if not exists telegram_message_id bigint;
+alter table public.gift_links add column if not exists telegram_channel_id text;
+alter table public.gift_links add column if not exists telegram_closed boolean not null default false;
