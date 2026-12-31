@@ -3,14 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0d0f12" />
+  <meta name="theme-color" content="#08080a" />
   <title>the united BATTLE — Song Contest Card Game</title>
   <link rel="preload" href="./fonts/Inerta-Regular.otf" as="font" type="font/otf" crossorigin />
   <link rel="preload" href="./fonts/Inerta-SemiBold.otf" as="font" type="font/otf" crossorigin />
   <link rel="preload" href="./fonts/Inerta-ExtraBold.otf" as="font" type="font/otf" crossorigin />
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
-<body class="auth-locked">
+<body class="auth-locked" data-liquid-glass="1" data-motion-fx="1">
+  <!-- AMBIENT KINETIC MESH FOR LIQUID GLASS DEPTH (v3.8) -->
+  <div class="ambient-mesh" aria-hidden="true"><span class="ambient-orb orb-1"></span><span class="ambient-orb orb-2"></span><span class="ambient-orb orb-3"></span></div>
   <!-- MANDATORY AUTH GATE (PLAYING WITHOUT REGISTRATION IS DISABLED) -->
   <div id="auth-gate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
     <div class="auth-gate-card">
@@ -124,6 +126,7 @@
       <div class="drawer-row">
         <button class="btn btn-sm" id="theme-drawer-btn" type="button" data-i18n="themeBtn">Colors</button>
         <button class="btn btn-sm" id="exchange-btn" type="button" title="Exchange UC / UD" data-i18n="exchangeBtn">Swap UC/UD</button>
+        <button class="btn btn-sm" id="redeem-code-btn" type="button" data-i18n="redeemCodeBtn">🎁 Код / Ссылка</button>
         <button class="btn btn-sm" id="daily-btn" type="button">
           <span data-i18n="dailyBtn">Подарки</span>
           <span id="daily-notif" class="notif-dot"></span>
@@ -698,6 +701,7 @@
         <p id="prof-rename-hint" class="prof-rename-hint"></p>
         <div class="profile-actions-row">
           <button class="btn btn-gold" id="prof-change-nick-btn" type="button" data-i18n="changeNickBtn">Сменить ник</button>
+          <button class="btn" id="prof-redeem-btn" type="button" data-i18n="redeemCodeBtn">🎁 Активировать код</button>
           <button class="btn btn-primary" id="prof-auth-btn" data-i18n="profileAuthBtn">Account / Sign In</button>
           <button class="btn" data-jump-tab="squad" data-i18n="navSquad">Squad</button>
           <button class="btn" data-jump-tab="collection" data-i18n="navCollection">Collection</button>
@@ -1508,6 +1512,127 @@
         </div>
 
 
+
+        <!-- v3.8: GIFT ACTIVATION LINK & QR GENERATOR -->
+        <div class="admin-panel-card adm-gift-card" id="adm-gift-links-card" style="grid-column:1/-1">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+            <div>
+              <h3 style="margin-bottom:3px">🎁 Генератор подарочных ссылок и QR-кодов</h3>
+              <p style="font-size:0.82rem;color:var(--muted)">Создайте ссылку и QR-код на активацию пака, валюты или карточки с таймером и лимитом получателей. Готово к публикации в Telegram!</p>
+            </div>
+            <span class="econ-stat-chip">✈️ Telegram-ready QR</span>
+          </div>
+
+          <div class="adm-gift-layout">
+            <div class="adm-gift-form">
+              <div class="admin-row">
+                <div class="form-group" style="margin:0">
+                  <label for="adm-gl-minutes">⏱ Действие ссылки (в минутах)</label>
+                  <input id="adm-gl-minutes" class="input" type="number" min="1" max="525600" value="60" />
+                  <div class="gl-quick-chips" data-gl-mins-chips>
+                    <button type="button" class="btn btn-sm" data-set-mins="5">5м</button>
+                    <button type="button" class="btn btn-sm" data-set-mins="15">15м</button>
+                    <button type="button" class="btn btn-sm" data-set-mins="60">1ч</button>
+                    <button type="button" class="btn btn-sm" data-set-mins="1440">24ч</button>
+                    <button type="button" class="btn btn-sm" data-set-mins="10080">7д</button>
+                  </div>
+                </div>
+                <div class="form-group" style="margin:0">
+                  <label for="adm-gl-max-claims">👥 Кол-во получающих</label>
+                  <input id="adm-gl-max-claims" class="input" type="number" min="1" max="100000" value="10" />
+                  <div class="gl-quick-chips">
+                    <button type="button" class="btn btn-sm" data-set-claims="1">1</button>
+                    <button type="button" class="btn btn-sm" data-set-claims="5">5</button>
+                    <button type="button" class="btn btn-sm" data-set-claims="10">10</button>
+                    <button type="button" class="btn btn-sm" data-set-claims="50">50</button>
+                    <button type="button" class="btn btn-sm" data-set-claims="100">100</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="admin-row">
+                <div class="form-group" style="margin:0">
+                  <label for="adm-gl-prize-kind">🎁 Приз</label>
+                  <select id="adm-gl-prize-kind" class="select">
+                    <option value="pack">Пак</option>
+                    <option value="currency">Валюта (UC / UD)</option>
+                    <option value="card">Карта</option>
+                  </select>
+                </div>
+
+                <!-- Dynamic Type: PACK -->
+                <div class="form-group" id="adm-gl-pack-wrap" style="margin:0">
+                  <label for="adm-gl-pack-type">Тип пака и кол-во</label>
+                  <div style="display:flex;gap:6px">
+                    <select id="adm-gl-pack-type" class="select" style="flex:1">
+                      <option value="free">Бесплатный пак</option>
+                      <option value="rare">Редкий пак</option>
+                      <option value="super_rare">Сверхредкий пак</option>
+                      <option value="epic" selected>Эпический пак</option>
+                      <option value="mythic">Мифический пак</option>
+                      <option value="legendary">Легендарный пак</option>
+                      <option value="elite">Элитный пак</option>
+                      <option value="ultra">Ультра пак (10 карт)</option>
+                      <option value="new_year">Новогодний пак</option>
+                    </select>
+                    <input id="adm-gl-pack-qty" class="input" type="number" min="1" max="50" value="1" style="width:68px" title="Кол-во паков" />
+                  </div>
+                </div>
+
+                <!-- Dynamic Type: CURRENCY -->
+                <div class="form-group" id="adm-gl-currency-wrap" style="margin:0;display:none">
+                  <label for="adm-gl-currency-type">Тип валюты и сумма</label>
+                  <div style="display:flex;gap:6px">
+                    <select id="adm-gl-currency-type" class="select" style="width:92px">
+                      <option value="uc">UC</option>
+                      <option value="ud">UD</option>
+                    </select>
+                    <input id="adm-gl-currency-amount" class="input" type="number" min="1" step="any" value="1000" style="flex:1" />
+                  </div>
+                </div>
+
+                <!-- Dynamic Type: CARD -->
+                <div class="form-group" id="adm-gl-card-wrap" style="margin:0;display:none">
+                  <label for="adm-gl-card-type">Тип карты (конкретная или рандом)</label>
+                  <select id="adm-gl-card-type" class="select"></select>
+                </div>
+              </div>
+
+              <div class="form-group" style="margin-bottom:12px">
+                <label for="adm-gl-label">📝 Название / подпись (необязательно)</label>
+                <input id="adm-gl-label" class="input" type="text" maxlength="60" placeholder="Например: Розыгрыш в Telegram-канале..." />
+              </div>
+
+              <button id="adm-gl-generate-btn" class="btn btn-primary" type="button" style="width:100%;padding:11px">⚡ Сгенерировать ссылку и QR-код</button>
+            </div>
+
+            <!-- QR & LINK RESULT PREVIEW -->
+            <div class="adm-gift-preview" id="adm-gl-preview">
+              <div class="gl-qr-frame">
+                <canvas id="adm-gl-qr-canvas" width="210" height="210"></canvas>
+                <div id="adm-gl-qr-empty" class="gl-qr-empty">QR-код появится после генерации</div>
+              </div>
+              <div id="adm-gl-result-meta" class="gl-result-meta">Настройте приз и нажмите «Сгенерировать»</div>
+              <div class="gl-link-row">
+                <input id="adm-gl-url-output" class="input" type="text" readonly placeholder="https://.../?gift=UB-XXXXXX" />
+              </div>
+              <div class="gl-result-actions">
+                <button id="adm-gl-copy-btn" class="btn btn-sm btn-primary" type="button" disabled>📋 Ссылка</button>
+                <button id="adm-gl-dl-qr-btn" class="btn btn-sm btn-gold" type="button" disabled>⬇️ QR PNG</button>
+                <button id="adm-gl-tg-btn" class="btn btn-sm" type="button" disabled>✈️ Пост TG</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="adm-gl-history-wrap">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 8px">
+              <span style="font-size:0.78rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)">Созданные ссылки</span>
+              <button id="adm-gl-refresh-btn" class="btn btn-sm" type="button">↻ Обновить</button>
+            </div>
+            <div id="adm-gl-list" class="adm-gl-list"></div>
+          </div>
+        </div>
+
         <div class="admin-panel-card" style="grid-column:1/-1">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
             <div>
@@ -1799,28 +1924,28 @@
         <div class="theme-picker-row">
           <label for="thm-bg" data-i18n="themeBgLbl">Background</label>
           <div class="theme-picker-ctrl">
-            <span id="thm-bg-hex" class="theme-hex-readout">#0D0F12</span>
+            <span id="thm-bg-hex" class="theme-hex-readout">#08080A</span>
             <input id="thm-bg" class="theme-color-input" type="color" value="#0d0f12" />
           </div>
         </div>
         <div class="theme-picker-row">
           <label for="thm-surface" data-i18n="themeSurfaceLbl">Panels &amp; Cards</label>
           <div class="theme-picker-ctrl">
-            <span id="thm-surface-hex" class="theme-hex-readout">#15181E</span>
+            <span id="thm-surface-hex" class="theme-hex-readout">#121215</span>
             <input id="thm-surface" class="theme-color-input" type="color" value="#15181e" />
           </div>
         </div>
         <div class="theme-picker-row">
           <label for="thm-accent" data-i18n="themeAccentLbl">Primary Accent</label>
           <div class="theme-picker-ctrl">
-            <span id="thm-accent-hex" class="theme-hex-readout">#FF4D2E</span>
+            <span id="thm-accent-hex" class="theme-hex-readout">#FFFFFF</span>
             <input id="thm-accent" class="theme-color-input" type="color" value="#ff4d2e" />
           </div>
         </div>
         <div class="theme-picker-row">
           <label for="thm-accent2" data-i18n="themeAccent2Lbl">Secondary Accent</label>
           <div class="theme-picker-ctrl">
-            <span id="thm-accent2-hex" class="theme-hex-readout">#E5B842</span>
+            <span id="thm-accent2-hex" class="theme-hex-readout">#A1A1AA</span>
             <input id="thm-accent2" class="theme-color-input" type="color" value="#e5b842" />
           </div>
         </div>
@@ -1846,6 +1971,33 @@
           <span data-i18n="themeRadiusDefault">Стандарт (10px)</span>
           <span data-i18n="themeRadiusRound">Макс (24px)</span>
         </div>
+      </div>
+
+
+      <div class="theme-section-lbl" data-i18n="themeGlassLbl">Liquid Glass (Жидкое стекло)</div>
+      <div class="theme-radius-box">
+        <label class="theme-switch-row">
+          <span data-i18n="themeGlassToggle">Включить эффект Liquid Glass</span>
+          <input id="thm-glass-enabled" class="theme-switch-input" type="checkbox" checked />
+        </label>
+        <div class="theme-radius-head" id="thm-glass-alpha-row">
+          <span data-i18n="themeGlassAlphaLbl">Прозрачность стекла</span>
+          <strong id="thm-glass-val" class="theme-hex-readout">62%</strong>
+        </div>
+        <input id="thm-glass-alpha" class="theme-range-input" type="range" min="15" max="95" step="1" value="62" />
+        <div class="theme-radius-scale">
+          <span data-i18n="themeGlassClear">Прозрачнее</span>
+          <span data-i18n="themeGlassBalanced">Баланс</span>
+          <span data-i18n="themeGlassSolid">Плотнее</span>
+        </div>
+      </div>
+
+      <div class="theme-section-lbl" data-i18n="themeMotionLbl">Моушен-анимации</div>
+      <div class="theme-radius-box">
+        <label class="theme-switch-row">
+          <span data-i18n="themeMotionToggle">3D-наклон, блики и плавный моушен</span>
+          <input id="thm-motion-enabled" class="theme-switch-input" type="checkbox" checked />
+        </label>
       </div>
 
       <div class="theme-modal-actions">
@@ -1879,6 +2031,30 @@
       </div>
 
       <button id="rename-confirm-btn" class="btn btn-gold" type="button" style="width:100%;padding:11px" data-i18n="renameSaveBtn">Сохранить ник</button>
+    </div>
+  </div>
+
+  <!-- GIFT LINK / QR PRIZE ACTIVATION MODAL (v3.8) -->
+  <div id="gift-claim-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:460px;text-align:center">
+      <button class="modal-close" data-close-modal>X</button>
+      <div class="gift-claim-badge">🎁 THE UNITED BATTLE • GIFT</div>
+      <h2 data-i18n="giftClaimTitle" style="margin:6px 0 4px">Активация приза</h2>
+      <p data-i18n="giftClaimSub" style="color:var(--muted);font-size:0.84rem;margin-bottom:14px">Активируйте подарочную ссылку или введите код вручную.</p>
+
+      <div id="gift-manual-row" class="gift-manual-row">
+        <input id="gift-code-input" class="input" type="text" placeholder="Вставьте ссылку или код (UB-XXXX)..." />
+        <button id="gift-code-check-btn" class="btn btn-primary" type="button" data-i18n="giftClaimLoadBtn">Проверить</button>
+      </div>
+
+      <div id="gift-claim-card" class="gift-claim-card" style="display:none">
+        <div id="gift-claim-icon" class="gift-claim-icon">🎁</div>
+        <div id="gift-claim-label" class="gift-claim-label"></div>
+        <h3 id="gift-claim-prize" class="gift-claim-prize">Эпический пак ×1</h3>
+        <div id="gift-claim-meta" class="gift-claim-meta">Осталось мест: 10 / 10 • Истекает через 59м</div>
+        <div id="gift-claim-err" class="auth-gate-error" style="display:none;margin-top:10px"></div>
+        <button id="gift-claim-confirm-btn" class="btn btn-primary" type="button" style="width:100%;margin-top:14px;padding:12px;font-size:0.96rem" data-i18n="giftClaimBtn">Забрать приз</button>
+      </div>
     </div>
   </div>
 
@@ -1929,6 +2105,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.7</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.8</div>
 </body>
 </html>

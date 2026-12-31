@@ -673,3 +673,166 @@ create or replace view public.leaderboard as
   limit 50;
 
 grant select on table public.leaderboard to anon, authenticated;
+
+
+-- ============================================================
+-- v3.8: ПОДАРОЧНЫЕ ССЫЛКИ И QR-КОДЫ (GIFT LINKS & CLAIMS)
+-- Срок действия в минутах, приз (пак/валюта/карта), тип, макс. получателей
+-- + задел под будущую автопубликацию в Telegram-канал
+-- ============================================================
+create table if not exists public.gift_links (
+  id uuid primary key default gen_random_uuid(),
+  code text unique not null,
+  created_by text not null,
+  label text,
+  prize_kind text not null check (prize_kind in ('pack', 'currency', 'card')),
+  prize_type text not null,
+  prize_amount numeric(12,2) not null default 1,
+  max_claims integer not null default 1,
+  claimed_count integer not null default 0,
+  expires_at timestamptz not null,
+  is_active boolean not null default true,
+  telegram_posted boolean not null default false,
+  created_at timestamptz not null default timezone('utc'::text, now())
+);
+
+create table if not exists public.gift_link_claims (
+  id uuid primary key default gen_random_uuid(),
+  link_id uuid references public.gift_links(id) on delete cascade not null,
+  user_id uuid references public.profiles(id) on delete cascade not null,
+  username text not null,
+  claimed_at timestamptz not null default timezone('utc'::text, now()),
+  unique (link_id, user_id)
+);
+
+create index if not exists idx_gift_links_code on public.gift_links (upper(code));
+create index if not exists idx_gift_link_claims_link on public.gift_link_claims (link_id);
+
+alter table public.gift_links enable row level security;
+alter table public.gift_link_claims enable row level security;
+
+drop policy if exists "Anyone authenticated can read gift links" on public.gift_links;
+create policy "Anyone authenticated can read gift links"
+  on public.gift_links for select using (true);
+
+drop policy if exists "Only admins can manage gift links" on public.gift_links;
+create policy "Only admins can manage gift links"
+  on public.gift_links for all using (public.is_current_user_admin());
+
+drop policy if exists "Users see own claims or admins see all" on public.gift_link_claims;
+create policy "Users see own claims or admins see all"
+  on public.gift_link_claims for select
+  using (auth.uid() = user_id or public.is_current_user_admin());
+
+create or replace function public.create_gift_link(
+  p_code text,
+  p_label text default null,
+  p_prize_kind text default 'pack',
+  p_prize_type text default 'epic',
+  p_prize_amount numeric default 1,
+  p_max_claims integer default 10,
+  p_duration_minutes integer default 60
+)
+returns public.gift_links
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin_name text;
+  v_row public.gift_links;
+  v_mins integer := greatest(1, least(525600, coalesce(p_duration_minutes, 60)));
+  v_max integer := greatest(1, least(100000, coalesce(p_max_claims, 1)));
+begin
+  if not public.is_current_user_admin() then
+    raise exception 'Permission denied: admin only';
+  end if;
+
+  select username into v_admin_name from public.profiles where id = auth.uid();
+
+  insert into public.gift_links (
+    code, created_by, label, prize_kind, prize_type, prize_amount,
+    max_claims, claimed_count, expires_at, is_active
+  ) values (
+    upper(trim(p_code)),
+    coalesce(v_admin_name, 'Admin'),
+    nullif(trim(coalesce(p_label, '')), ''),
+    p_prize_kind,
+    trim(p_prize_type),
+    greatest(0.01, coalesce(p_prize_amount, 1)),
+    v_max,
+    0,
+    timezone('utc'::text, now()) + make_interval(mins => v_mins),
+    true
+  )
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.claim_gift_link(p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_uname text;
+  v_link public.gift_links;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'auth_required');
+  end if;
+
+  select username into v_uname from public.profiles where id = v_uid;
+
+  select * into v_link
+  from public.gift_links
+  where upper(code) = upper(trim(p_code))
+  for update;
+
+  if v_link.id is null then
+    return jsonb_build_object('ok', false, 'error', 'not_found');
+  end if;
+
+  if not v_link.is_active then
+    return jsonb_build_object('ok', false, 'error', 'revoked');
+  end if;
+
+  if timezone('utc'::text, now()) > v_link.expires_at then
+    return jsonb_build_object('ok', false, 'error', 'expired');
+  end if;
+
+  if exists (
+    select 1 from public.gift_link_claims
+    where link_id = v_link.id and user_id = v_uid
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'already_claimed');
+  end if;
+
+  if v_link.claimed_count >= v_link.max_claims then
+    return jsonb_build_object('ok', false, 'error', 'limit_reached');
+  end if;
+
+  insert into public.gift_link_claims (link_id, user_id, username)
+  values (v_link.id, v_uid, coalesce(v_uname, 'Player'));
+
+  update public.gift_links
+  set claimed_count = claimed_count + 1
+  where id = v_link.id
+  returning * into v_link;
+
+  return jsonb_build_object(
+    'ok', true,
+    'link', to_jsonb(v_link)
+  );
+end;
+$$;
+
+grant select on table public.gift_links to anon, authenticated;
+grant insert, update, delete on table public.gift_links to authenticated;
+grant select on table public.gift_link_claims to authenticated;
+grant execute on function public.create_gift_link(text, text, text, text, numeric, integer, integer) to authenticated;
+grant execute on function public.claim_gift_link(text) to authenticated;

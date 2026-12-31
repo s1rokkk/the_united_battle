@@ -881,3 +881,91 @@ export async function joinSitePresence({ key, userId = null, username = "Guest",
     }
   };
 }
+
+
+// ============================================================
+// v3.8: GIFT ACTIVATION LINKS & QR CODES (gift_links + RPC)
+// ============================================================
+export async function createGiftLinkCloud({
+  code,
+  label = "",
+  prizeKind = "pack",
+  prizeType = "epic",
+  prizeAmount = 1,
+  maxClaims = 10,
+  durationMinutes = 60
+}) {
+  const client = await initSupabase();
+  if (!client) return { mode: "local_only" };
+
+  const { data, error } = await client.rpc("create_gift_link", {
+    p_code: code,
+    p_label: label || null,
+    p_prize_kind: prizeKind,
+    p_prize_type: prizeType,
+    p_prize_amount: Number(prizeAmount) || 1,
+    p_max_claims: Math.max(1, parseInt(maxClaims, 10) || 1),
+    p_duration_minutes: Math.max(1, parseInt(durationMinutes, 10) || 60)
+  });
+
+  if (!error && data) {
+    return { mode: "cloud", link: data };
+  }
+
+  const msg = String(error?.message || "");
+  if (/create_gift_link|gift_links/i.test(msg) || error?.code === "PGRST202" || error?.code === "42P01" || error?.code === "PGRST205") {
+    return { mode: "schema_missing", error };
+  }
+  throw error;
+}
+
+export async function listGiftLinksCloud() {
+  const client = await initSupabase();
+  if (!client) return null;
+  const { data, error } = await client
+    .from("gift_links")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(40);
+  if (error) return null;
+  return Array.isArray(data) ? data : [];
+}
+
+export async function getGiftLinkCloud(code) {
+  const client = await initSupabase();
+  if (!client || !code) return null;
+  const { data, error } = await client
+    .from("gift_links")
+    .select("*")
+    .ilike("code", String(code).trim())
+    .limit(1)
+    .maybeSingle();
+  if (error) return null;
+  return data || null;
+}
+
+export async function claimGiftLinkCloud(code) {
+  const client = await initSupabase();
+  if (!client) return { ok: false, error: "offline" };
+  const { data, error } = await client.rpc("claim_gift_link", {
+    p_code: String(code || "").trim()
+  });
+  if (!error && data && typeof data === "object") {
+    return data;
+  }
+  const msg = String(error?.message || "");
+  if (/claim_gift_link|gift_links/i.test(msg) || error?.code === "PGRST202" || error?.code === "42P01") {
+    return { ok: false, error: "schema_missing" };
+  }
+  throw error;
+}
+
+export async function revokeGiftLinkCloud(linkId) {
+  const client = await initSupabase();
+  if (!client || !linkId) return false;
+  const { error } = await client
+    .from("gift_links")
+    .update({ is_active: false })
+    .eq("id", linkId);
+  return !error;
+}

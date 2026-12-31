@@ -27,20 +27,27 @@
    All core colors are dynamically driven by the Theme Customizer
    ============================================================ */
 :root {
-  --bg: #0d0f12;
-  --surface: #15181e;
-  --surface-2: #1d212a;
-  --surface-solid: #12151a;
-  --nav-bg: rgba(15, 18, 23, 0.94);
-  --input-bg: #0b0d10;
-  --border: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.22);
-  --text: #f3f4f6;
-  --muted: #9aa2b1;
-  --accent: #ff4d2e;
-  --accent-contrast: #ffffff;
-  --accent-soft: rgba(255, 77, 46, 0.14);
-  --accent-2: #e5b842;
+  --bg: #08080a;
+  --surface: #121215;
+  --surface-2: #1b1b20;
+  --surface-solid: #0e0e11;
+  --nav-bg: rgba(14, 14, 17, 0.84);
+  --input-bg: #09090c;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.26);
+  --text: #fafafa;
+  --muted: #9ca3af;
+  --accent: #ffffff;
+  --accent-contrast: #08080a;
+  --accent-soft: rgba(255, 255, 255, 0.14);
+  --accent-2: #a1a1aa;
+  --surface-rgb: 18, 18, 21;
+  --surface2-rgb: 27, 27, 32;
+  --accent-rgb: 255, 255, 255;
+  --accent2-rgb: 161, 161, 170;
+  --glass-alpha: 0.62;
+  --glass-alpha-2: 0.48;
+  --glass-blur: 20px;
   --accent-3: #38bdf8;
   --gold: #eab308;
   --success: #22c55e;
@@ -5008,3 +5015,519 @@ body.auth-locked .mobile-bottom-nav {
 .pass-quest-diff.is-med  { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
 .pass-quest-diff.is-hard { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
 .quest-card.is-pass-locked { opacity: 0.6; border-style: dashed; }
+
+
+/* ============================================================
+   v3.8: AMBIENT KINETIC MESH, LIQUID GLASS (ADJUSTABLE ALPHA),
+   ULTRA-FLUID MOTION ANIMATIONS & GIFT LINK / QR STUDIO
+   ============================================================ */
+
+/* Ambient floating monochrome / theme-synced orbs behind Liquid Glass */
+.ambient-mesh {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+body[data-liquid-glass="1"] .ambient-mesh {
+  opacity: 1;
+}
+.ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(88px);
+  will-change: transform;
+  opacity: 0.22;
+}
+.ambient-orb.orb-1 {
+  width: 540px;
+  height: 540px;
+  top: -160px;
+  left: -120px;
+  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.72), transparent 68%);
+  animation: orbDrift1 19s ease-in-out infinite alternate;
+}
+.ambient-orb.orb-2 {
+  width: 480px;
+  height: 480px;
+  bottom: -140px;
+  right: -100px;
+  background: radial-gradient(circle, rgba(var(--accent2-rgb), 0.65), transparent 68%);
+  animation: orbDrift2 23s ease-in-out infinite alternate;
+}
+.ambient-orb.orb-3 {
+  width: 360px;
+  height: 360px;
+  top: 42%;
+  left: 52%;
+  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.34), transparent 70%);
+  animation: orbDrift3 27s ease-in-out infinite alternate;
+}
+[data-theme-mode="light"] .ambient-orb { opacity: 0.26; }
+
+@keyframes orbDrift1 {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(130px, 90px, 0) scale(1.18); }
+}
+@keyframes orbDrift2 {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-120px, -85px, 0) scale(1.22); }
+}
+@keyframes orbDrift3 {
+  0%   { transform: translate3d(-50%, -50%, 0) scale(0.95); }
+  100% { transform: translate3d(-25%, -70%, 0) scale(1.25); }
+}
+
+/* ============================================================
+   LIQUID GLASS ENGINE (Apple/visionOS Specular Frosted Refraction)
+   ============================================================ */
+body[data-liquid-glass="1"] .topbar,
+body[data-liquid-glass="1"] .mobile-bottom-nav {
+  background: rgba(var(--surface-rgb), calc(var(--glass-alpha) + 0.14)) !important;
+  backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(190%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+body[data-liquid-glass="1"] .home-card,
+body[data-liquid-glass="1"] .home-hero,
+body[data-liquid-glass="1"] .hero-panel,
+body[data-liquid-glass="1"] .pack-box,
+body[data-liquid-glass="1"] .ud-bundle-card,
+body[data-liquid-glass="1"] .cb-book,
+body[data-liquid-glass="1"] .battle-stage,
+body[data-liquid-glass="1"] .admin-panel-card,
+body[data-liquid-glass="1"] .quest-card,
+body[data-liquid-glass="1"] .pass-hero,
+body[data-liquid-glass="1"] .pass-tier-card,
+body[data-liquid-glass="1"] .pass-doubler-bar,
+body[data-liquid-glass="1"] .pass-track-shell,
+body[data-liquid-glass="1"] .home-pass-banner,
+body[data-liquid-glass="1"] .home-ny-banner,
+body[data-liquid-glass="1"] .time-upgrade-shop,
+body[data-liquid-glass="1"] .filters-bar,
+body[data-liquid-glass="1"] .ny-hero,
+body[data-liquid-glass="1"] .ny-progress-card,
+body[data-liquid-glass="1"] .ny-milestone-card,
+body[data-liquid-glass="1"] .ny-pack-showcase,
+body[data-liquid-glass="1"] .daily-all-bonus-box,
+body[data-liquid-glass="1"] .auth-gate-card {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(var(--surface-rgb), var(--glass-alpha)) 38%,
+    rgba(var(--surface-rgb), calc(var(--glass-alpha) + 0.08)) 100%
+  ) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  border-color: rgba(255, 255, 255, 0.2) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    0 14px 36px rgba(0, 0, 0, 0.34);
+}
+
+body[data-liquid-glass="1"] .modal-box {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(var(--surface-rgb), min(0.94, calc(var(--glass-alpha) + 0.2))) 45%,
+    rgba(var(--surface-rgb), min(0.97, calc(var(--glass-alpha) + 0.26))) 100%
+  ) !important;
+  backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(200%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 8px)) saturate(200%);
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 26px 68px rgba(0, 0, 0, 0.62);
+}
+
+body[data-liquid-glass="1"] .currency-pill,
+body[data-liquid-glass="1"] .online-pill,
+body[data-liquid-glass="1"] .icon-action-btn,
+body[data-liquid-glass="1"] .drawer-chevron-btn,
+body[data-liquid-glass="1"] .hero-stat,
+body[data-liquid-glass="1"] .summary-pill,
+body[data-liquid-glass="1"] .ny-stat-pill,
+body[data-liquid-glass="1"] .home-game-tile,
+body[data-liquid-glass="1"] .home-mini-stat,
+body[data-liquid-glass="1"] .home-lb-row,
+body[data-liquid-glass="1"] .home-pack-chip,
+body[data-liquid-glass="1"] .time-step-tile {
+  background: rgba(var(--surface2-rgb), var(--glass-alpha-2)) !important;
+  backdrop-filter: blur(12px) saturate(165%);
+  -webkit-backdrop-filter: blur(12px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+[data-theme-mode="light"] body[data-liquid-glass="1"] .home-card,
+[data-theme-mode="light"] body[data-liquid-glass="1"] .hero-panel,
+[data-theme-mode="light"] body[data-liquid-glass="1"] .modal-box {
+  border-color: rgba(15, 23, 42, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 14px 34px rgba(15, 23, 42, 0.12);
+}
+
+/* Theme switch toggle row */
+.theme-switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.theme-switch-input {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 99px;
+  background: var(--input-bg);
+  border: 1.5px solid var(--border-strong);
+  position: relative;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+  flex-shrink: 0;
+}
+.theme-switch-input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.24s cubic-bezier(0.22, 1.4, 0.36, 1), background-color 0.2s ease;
+}
+.theme-switch-input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.theme-switch-input:checked::after {
+  transform: translateX(18px);
+  background: var(--accent-contrast);
+}
+
+/* Theme Presets Grid — compact scrollable 3-col layout for 16 colorful themes */
+.theme-presets-grid {
+  max-height: 224px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+/* ============================================================
+   ULTRA-FLUID MOTION ANIMATIONS ENGINE (v3.8)
+   ============================================================ */
+body[data-motion-fx="1"] .section.active {
+  animation: motionSectionIn 0.44s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes motionSectionIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.985);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+/* Staggered kinetic card cascade on section switch / render */
+body[data-motion-fx="1"] .motion-wave {
+  animation: motionCardRise 0.52s cubic-bezier(0.22, 1.24, 0.36, 1) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 14) * 34ms);
+}
+@keyframes motionCardRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Elastic spring modals */
+body[data-motion-fx="1"] .modal-backdrop.open {
+  animation: motionBackdropIn 0.22s ease-out both;
+}
+body[data-motion-fx="1"] .modal-backdrop.open .modal-box {
+  animation: motionModalSpring 0.38s cubic-bezier(0.18, 1.32, 0.32, 1) both;
+}
+@keyframes motionBackdropIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes motionModalSpring {
+  0%   { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.91); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* 3D Interactive Pointer Tilt + Moving Specular Glare */
+body[data-motion-fx="1"] .fx-tilt-active {
+  transform: perspective(900px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translate3d(0, -5px, 0) scale(1.018) !important;
+  transition: transform 0.08s linear, box-shadow 0.18s ease !important;
+  will-change: transform;
+}
+body[data-motion-fx="1"] .home-card,
+body[data-motion-fx="1"] .pack-box,
+body[data-motion-fx="1"] .pass-tier-card,
+body[data-motion-fx="1"] .ud-bundle-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.34s cubic-bezier(0.22, 1.25, 0.36, 1), border-color 0.2s ease, box-shadow 0.24s ease;
+}
+body[data-motion-fx="1"] .home-card::before,
+body[data-motion-fx="1"] .pack-box::before,
+body[data-motion-fx="1"] .pass-tier-card::before,
+body[data-motion-fx="1"] .ud-bundle-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--glare-x, 50%) var(--glare-y, 50%),
+    rgba(255, 255, 255, 0.16),
+    transparent 62%
+  );
+  transition: opacity 0.25s ease;
+  z-index: 1;
+}
+body[data-motion-fx="1"] .fx-tilt-active::before {
+  opacity: 1 !important;
+}
+
+/* Spring tactile buttons + click shockwave ripple */
+body[data-motion-fx="1"] .btn {
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.22, 1.45, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.2s ease, filter 0.16s ease;
+}
+body[data-motion-fx="1"] .btn:hover:not(:disabled) {
+  transform: translate3d(0, -2px, 0) scale(1.015);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+body[data-motion-fx="1"] .btn:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0) scale(0.96);
+}
+.fx-ripple {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 70%);
+  pointer-events: none;
+  width: 140px;
+  height: 140px;
+  animation: fxRippleBurst 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 3;
+}
+@keyframes fxRippleBurst {
+  0%   { transform: translate(-50%, -50%) scale(0.1); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+}
+
+/* Currency kinetic pop & floating delta */
+.currency-pill.fx-pop {
+  animation: currencyKineticPop 0.48s cubic-bezier(0.22, 1.5, 0.36, 1);
+}
+@keyframes currencyKineticPop {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.16); box-shadow: 0 0 22px rgba(var(--accent-rgb), 0.4); }
+  100% { transform: scale(1); }
+}
+.fx-coin-delta {
+  position: fixed;
+  z-index: 500;
+  pointer-events: none;
+  font-size: 0.84rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  animation: fxDeltaFloat 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.fx-coin-delta.is-pos { color: #4ade80; border-color: rgba(34, 197, 94, 0.6); }
+.fx-coin-delta.is-neg { color: #f87171; border-color: rgba(239, 68, 68, 0.55); }
+@keyframes fxDeltaFloat {
+  0%   { opacity: 0; transform: translate3d(-50%, 6px, 0) scale(0.8); }
+  20%  { opacity: 1; transform: translate3d(-50%, -10px, 0) scale(1.06); }
+  100% { opacity: 0; transform: translate3d(-50%, -44px, 0) scale(0.95); }
+}
+
+/* Pack rip multi-ring kinetic shockwave */
+body[data-motion-fx="1"] .rip-pack.ripping::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  transform: translate(-50%, -50%) scale(0.5);
+  animation: ripShockRing 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: none;
+  z-index: 9;
+}
+@keyframes ripShockRing {
+  0%   { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(15); opacity: 0; }
+}
+
+/* ============================================================
+   GIFT LINK & QR CODE GENERATOR (ADMIN) + CLAIM MODAL (PLAYER)
+   ============================================================ */
+.adm-gift-layout {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 860px) { .adm-gift-layout { grid-template-columns: 1fr; } }
+
+.gl-quick-chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.gl-quick-chips .btn {
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  min-height: 26px;
+}
+
+.adm-gift-preview {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.gl-qr-frame {
+  position: relative;
+  width: 214px;
+  height: 214px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+}
+.gl-qr-frame canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  display: block;
+}
+.gl-qr-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: var(--surface-solid);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.gl-result-meta {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.gl-link-row {
+  width: 100%;
+}
+.gl-link-row .input {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  text-align: center;
+}
+.gl-result-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+.gl-result-actions .btn { padding: 7px 6px; font-size: 0.74rem; }
+
+.adm-gl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+.gl-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.gl-item-row.is-dead { opacity: 0.52; }
+.gl-item-info { display: flex; flex-direction: column; gap: 2px; min-width: 180px; flex: 1; }
+.gl-item-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+.gl-item-sub { font-size: 0.74rem; color: var(--muted); }
+.gl-item-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Player Gift Claim Modal */
+.gift-claim-badge {
+  display: inline-block;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.gift-manual-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.gift-manual-row .input { flex: 1; min-width: 0; }
+.gift-claim-card {
+  padding: 18px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1.5px solid var(--border-strong);
+}
+.gift-claim-icon { font-size: 2.6rem; line-height: 1; margin-bottom: 6px; }
+.gift-claim-label { font-size: 0.74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.gift-claim-prize { font-size: 1.28rem; margin: 4px 0 6px; }
+.gift-claim-meta { font-size: 0.8rem; color: var(--muted); font-weight: 600; }

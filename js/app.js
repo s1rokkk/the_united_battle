@@ -40,8 +40,14 @@ import {
   saveRocketConfigCloud,
   subscribeToRocketConfig,
   changeCloudUsername,
-  joinSitePresence
+  joinSitePresence,
+  createGiftLinkCloud,
+  listGiftLinksCloud,
+  getGiftLinkCloud,
+  claimGiftLinkCloud,
+  revokeGiftLinkCloud
 } from "./supabaseClient.js";
+import { renderQrToCanvas, renderShareableQrCardDataUrl } from "./qrcode.js";
 import {
   isMuted,
   toggleMute,
@@ -820,8 +826,12 @@ function syncAuthGateUI({ checking = false } = {}) {
   }
 
   if (isAuthenticatedPlayer()) {
+    const wasLocked = document.body.classList.contains("auth-locked");
     document.body.classList.remove("auth-locked");
     setAuthGateError("");
+    if (wasLocked && typeof checkPendingGiftLink === "function") {
+      setTimeout(() => checkPendingGiftLink(), 250);
+    }
   } else {
     document.body.classList.add("auth-locked");
     if (loadingEl) loadingEl.style.display = "none";
@@ -1146,10 +1156,42 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
 }
 
 // ---------------- UI Updates ----------------
+let _prevDisplayedUc = null;
+let _prevDisplayedUd = null;
+
+function spawnCurrencyDeltaFX(pillSelector, diff, sym) {
+  if (!diff || document.body.dataset.motionFx !== "1") return;
+  const pill = document.querySelector(pillSelector);
+  if (!pill) return;
+  pill.classList.remove("fx-pop");
+  void pill.offsetWidth;
+  pill.classList.add("fx-pop");
+  const rect = pill.getBoundingClientRect();
+  if (!rect.width) return;
+  const el = document.createElement("div");
+  el.className = `fx-coin-delta ${diff > 0 ? "is-pos" : "is-neg"}`;
+  const fmt = Number.isInteger(diff) ? Math.abs(diff).toLocaleString() : Math.abs(diff).toFixed(2);
+  el.textContent = `${diff > 0 ? "+" : "−"}${fmt} ${sym}`;
+  el.style.left = `${rect.left + rect.width / 2}px`;
+  el.style.top = `${rect.bottom + 4}px`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1100);
+}
+
 function updateTopbar() {
+  const coinAmt = Number(state.coins || 0);
+  const udFmt = Number((state.ud || 0).toFixed(2));
+  if (_prevDisplayedUc !== null && _prevDisplayedUc !== coinAmt && isAuthenticatedPlayer()) {
+    spawnCurrencyDeltaFX(".uc-pill", coinAmt - _prevDisplayedUc, "UC");
+  }
+  if (_prevDisplayedUd !== null && Math.abs(_prevDisplayedUd - udFmt) >= 0.005 && isAuthenticatedPlayer()) {
+    spawnCurrencyDeltaFX(".ud-pill", Number((udFmt - _prevDisplayedUd).toFixed(2)), "UD");
+  }
+  _prevDisplayedUc = coinAmt;
+  _prevDisplayedUd = udFmt;
+
   document.getElementById("coin-amount").textContent = `${state.coins} UC`;
   const udEl = document.getElementById("ud-amount");
-  const udFmt = Number((state.ud || 0).toFixed(2));
   if (udEl) udEl.textContent = `${udFmt} UD`;
   const exUc = document.getElementById("ex-uc-bal");
   const exUd = document.getElementById("ex-ud-bal");
@@ -4220,7 +4262,8 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (tab === "quests") renderQuests();
   if (tab === "squad") renderSquad();
   if (tab === "event") { renderNewYearEventPage(); refreshGlobalEventFromCloud().catch(() => {}); }
-  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); if (typeof renderAdminUnitedPassCard === "function") renderAdminUnitedPassCard(); if (typeof syncAdminRocketOddsUI === "function") syncAdminRocketOddsUI(); refreshGlobalEventFromCloud().catch(() => {}); }
+  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); if (typeof renderAdminUnitedPassCard === "function") renderAdminUnitedPassCard(); if (typeof syncAdminRocketOddsUI === "function") syncAdminRocketOddsUI(); if (typeof loadAdminGiftLinks === "function") loadAdminGiftLinks(); refreshGlobalEventFromCloud().catch(() => {}); }
+  if (typeof triggerMotionWave === "function" && secEl) triggerMotionWave(secEl);
 }
 
 // ---------------- Navigation & Boot ----------------
@@ -4611,6 +4654,8 @@ function bindLanguagePicker() {
   syncNewYearEventVisibility();
   renderAdminNewYearCard();
   renderHomeDashboard({ refreshLeaderboard: true });
+  if (typeof populateAdminGiftCardSelect === "function") populateAdminGiftCardSelect();
+  if (typeof checkPendingGiftLink === "function") checkPendingGiftLink();
 }
 
 
@@ -9133,9 +9178,18 @@ function bindNewYearEvent() {
 // ============================================================
 // SITE COLOR & THEME CUSTOMIZER (v3.0 — Keeps Inerta Font)
 // ============================================================
-const THEME_STORAGE_KEY = "ub_theme_colors_v3";
+const THEME_STORAGE_KEY = "ub_theme_colors_v38";
 
 const THEME_PRESETS = [
+  {
+    id: "monochrome",
+    i18nKey: "presetMono",
+    bg: "#08080a",
+    surface: "#121215",
+    accent: "#ffffff",
+    accent2: "#a1a1aa",
+    text: "#fafafa"
+  },
   {
     id: "carbon",
     i18nKey: "presetCarbon",
@@ -9173,26 +9227,113 @@ const THEME_PRESETS = [
     text: "#fdf2f8"
   },
   {
-    id: "monochrome",
-    i18nKey: "presetMono",
-    bg: "#0a0a0b",
-    surface: "#141416",
-    accent: "#ffffff",
-    accent2: "#a1a1aa",
-    text: "#fafafa"
+    id: "cyber_violet",
+    i18nKey: "presetCyberViolet",
+    bg: "#0b0717",
+    surface: "#161029",
+    accent: "#a855f7",
+    accent2: "#38bdf8",
+    text: "#f5f3ff"
+  },
+  {
+    id: "sunset_coral",
+    i18nKey: "presetSunsetCoral",
+    bg: "#160b12",
+    surface: "#24121d",
+    accent: "#fb7185",
+    accent2: "#fbbf24",
+    text: "#fff1f2"
+  },
+  {
+    id: "arctic_cyan",
+    i18nKey: "presetArcticCyan",
+    bg: "#06131a",
+    surface: "#0d202b",
+    accent: "#06b6d4",
+    accent2: "#67e8f9",
+    text: "#ecfeff"
+  },
+  {
+    id: "solar_amber",
+    i18nKey: "presetSolarAmber",
+    bg: "#120e07",
+    surface: "#1f180c",
+    accent: "#f59e0b",
+    accent2: "#fde047",
+    text: "#fffbeb"
+  },
+  {
+    id: "sakura_rose",
+    i18nKey: "presetSakuraRose",
+    bg: "#170a14",
+    surface: "#261121",
+    accent: "#ec4899",
+    accent2: "#f9a8d4",
+    text: "#fdf2f8"
+  },
+  {
+    id: "toxic_lime",
+    i18nKey: "presetToxicLime",
+    bg: "#090f0a",
+    surface: "#121d14",
+    accent: "#84cc16",
+    accent2: "#22d3ee",
+    text: "#f7fee7"
+  },
+  {
+    id: "ocean_teal",
+    i18nKey: "presetOceanTeal",
+    bg: "#051416",
+    surface: "#0c2226",
+    accent: "#14b8a6",
+    accent2: "#38bdf8",
+    text: "#f0fdfa"
+  },
+  {
+    id: "royal_crimson",
+    i18nKey: "presetRoyalCrimson",
+    bg: "#15070a",
+    surface: "#230e13",
+    accent: "#ef4444",
+    accent2: "#facc15",
+    text: "#fef2f2"
+  },
+  {
+    id: "indigo_pulse",
+    i18nKey: "presetIndigoPulse",
+    bg: "#080b1a",
+    surface: "#121630",
+    accent: "#6366f1",
+    accent2: "#f472b6",
+    text: "#eef2ff"
   },
   {
     id: "paper",
     i18nKey: "presetPaper",
     bg: "#f2f0ea",
     surface: "#ffffff",
-    accent: "#d9381e",
-    accent2: "#b45309",
+    accent: "#14161a",
+    accent2: "#71717a",
     text: "#14161a"
+  },
+  {
+    id: "lavender_light",
+    i18nKey: "presetLavenderLight",
+    bg: "#f3f0ff",
+    surface: "#ffffff",
+    accent: "#7c3aed",
+    accent2: "#db2777",
+    text: "#1e1b4b"
   }
 ];
 
-let currentTheme = { ...THEME_PRESETS[0] };
+let currentTheme = {
+  ...THEME_PRESETS[0],
+  radius: 10,
+  glassEnabled: true,
+  glassAlpha: 62,
+  motionFx: true
+};
 
 function hexToRgb(hex) {
   const clean = String(hex || "").replace("#", "").trim();
@@ -9229,6 +9370,11 @@ function relativeLuminance(hex) {
 function applyThemeColors(theme, { persist = true } = {}) {
   const rawRadius = theme.radius !== undefined ? Number(theme.radius) : (currentTheme?.radius ?? 10);
   const safeRadius = Number.isFinite(rawRadius) ? Math.max(0, Math.min(24, Math.round(rawRadius))) : 10;
+  const rawGlassAlpha = theme.glassAlpha !== undefined ? Number(theme.glassAlpha) : (currentTheme?.glassAlpha ?? 62);
+  const safeGlassAlpha = Number.isFinite(rawGlassAlpha) ? Math.max(15, Math.min(95, Math.round(rawGlassAlpha))) : 62;
+  const glassEnabled = theme.glassEnabled !== undefined ? Boolean(theme.glassEnabled) : (currentTheme?.glassEnabled ?? true);
+  const motionFx = theme.motionFx !== undefined ? Boolean(theme.motionFx) : (currentTheme?.motionFx ?? true);
+
   const merged = {
     id: theme.id || "custom",
     bg: theme.bg || THEME_PRESETS[0].bg,
@@ -9236,27 +9382,47 @@ function applyThemeColors(theme, { persist = true } = {}) {
     accent: theme.accent || THEME_PRESETS[0].accent,
     accent2: theme.accent2 || THEME_PRESETS[0].accent2,
     text: theme.text || THEME_PRESETS[0].text,
-    radius: safeRadius
+    radius: safeRadius,
+    glassEnabled,
+    glassAlpha: safeGlassAlpha,
+    motionFx
   };
   currentTheme = merged;
 
   const isLight = relativeLuminance(merged.bg) > 0.42;
   const root = document.documentElement;
   root.setAttribute("data-theme-mode", isLight ? "light" : "dark");
+  if (document.body) {
+    document.body.dataset.liquidGlass = glassEnabled ? "1" : "0";
+    document.body.dataset.motionFx = motionFx ? "1" : "0";
+  }
 
   const surface2 = isLight ? mixHex(merged.surface, "#000000", 0.055) : mixHex(merged.surface, "#ffffff", 0.06);
   const surfaceSolid = isLight ? merged.surface : mixHex(merged.bg, merged.surface, 0.55);
   const inputBg = isLight ? mixHex(merged.surface, "#000000", 0.04) : mixHex(merged.bg, "#000000", 0.22);
-  const navRgb = hexToRgb(merged.surface);
+  const surfRgb = hexToRgb(merged.surface);
+  const surf2Rgb = hexToRgb(surface2);
   const accRgb = hexToRgb(merged.accent);
+  const acc2Rgb = hexToRgb(merged.accent2);
   const muted = mixHex(merged.text, merged.bg, isLight ? 0.48 : 0.38);
-  const accentContrast = relativeLuminance(merged.accent) > 0.48 ? "#0f1115" : "#ffffff";
+  const accentContrast = relativeLuminance(merged.accent) > 0.48 ? "#08080a" : "#ffffff";
+
+  const alphaFloat = Number((safeGlassAlpha / 100).toFixed(2));
+  const alpha2Float = Number(Math.max(0.12, alphaFloat - 0.14).toFixed(2));
+  const blurPx = Math.round(12 + ((100 - safeGlassAlpha) / 85) * 16);
 
   root.style.setProperty("--bg", merged.bg);
   root.style.setProperty("--surface", merged.surface);
   root.style.setProperty("--surface-2", surface2);
   root.style.setProperty("--surface-solid", surfaceSolid);
-  root.style.setProperty("--nav-bg", `rgba(${navRgb.r}, ${navRgb.g}, ${navRgb.b}, 0.94)`);
+  root.style.setProperty("--surface-rgb", `${surfRgb.r}, ${surfRgb.g}, ${surfRgb.b}`);
+  root.style.setProperty("--surface2-rgb", `${surf2Rgb.r}, ${surf2Rgb.g}, ${surf2Rgb.b}`);
+  root.style.setProperty("--accent-rgb", `${accRgb.r}, ${accRgb.g}, ${accRgb.b}`);
+  root.style.setProperty("--accent2-rgb", `${acc2Rgb.r}, ${acc2Rgb.g}, ${acc2Rgb.b}`);
+  root.style.setProperty("--glass-alpha", String(alphaFloat));
+  root.style.setProperty("--glass-alpha-2", String(alpha2Float));
+  root.style.setProperty("--glass-blur", `${blurPx}px`);
+  root.style.setProperty("--nav-bg", `rgba(${surfRgb.r}, ${surfRgb.g}, ${surfRgb.b}, ${glassEnabled ? Math.min(0.95, alphaFloat + 0.14) : 0.94})`);
   root.style.setProperty("--input-bg", inputBg);
   root.style.setProperty("--text", merged.text);
   root.style.setProperty("--muted", muted);
@@ -9264,8 +9430,8 @@ function applyThemeColors(theme, { persist = true } = {}) {
   root.style.setProperty("--accent-contrast", accentContrast);
   root.style.setProperty("--accent-soft", `rgba(${accRgb.r}, ${accRgb.g}, ${accRgb.b}, 0.14)`);
   root.style.setProperty("--accent-2", merged.accent2);
-  root.style.setProperty("--border", isLight ? "rgba(15, 23, 42, 0.13)" : "rgba(255, 255, 255, 0.11)");
-  root.style.setProperty("--border-strong", isLight ? "rgba(15, 23, 42, 0.26)" : "rgba(255, 255, 255, 0.24)");
+  root.style.setProperty("--border", isLight ? "rgba(15, 23, 42, 0.13)" : "rgba(255, 255, 255, 0.12)");
+  root.style.setProperty("--border-strong", isLight ? "rgba(15, 23, 42, 0.26)" : "rgba(255, 255, 255, 0.26)");
   root.style.setProperty("--radius-sm", `${Math.round(safeRadius * 0.6)}px`);
   root.style.setProperty("--radius-md", `${safeRadius}px`);
   root.style.setProperty("--radius-lg", `${Math.round(safeRadius * 1.4)}px`);
@@ -9296,6 +9462,21 @@ function syncThemeModalInputs() {
   const rNum = currentTheme?.radius ?? 10;
   if (rInp) rInp.value = String(rNum);
   if (rVal) rVal.textContent = `${rNum}px`;
+
+  const gChk = document.getElementById("thm-glass-enabled");
+  const gInp = document.getElementById("thm-glass-alpha");
+  const gVal = document.getElementById("thm-glass-val");
+  const gAlpha = currentTheme?.glassAlpha ?? 62;
+  if (gChk) gChk.checked = Boolean(currentTheme?.glassEnabled);
+  if (gInp) {
+    gInp.value = String(gAlpha);
+    gInp.disabled = !currentTheme?.glassEnabled;
+  }
+  if (gVal) gVal.textContent = `${gAlpha}%`;
+
+  const mChk = document.getElementById("thm-motion-enabled");
+  if (mChk) mChk.checked = Boolean(currentTheme?.motionFx);
+
   document.querySelectorAll("#theme-presets-grid .theme-preset-btn").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.presetId === currentTheme.id);
   });
@@ -9319,7 +9500,15 @@ function renderThemePresets() {
   grid.querySelectorAll(".theme-preset-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       const preset = THEME_PRESETS.find(p => p.id === btn.dataset.presetId);
-      if (preset) applyThemeColors({ ...preset, radius: currentTheme?.radius ?? 10 });
+      if (preset) {
+        applyThemeColors({
+          ...preset,
+          radius: currentTheme?.radius ?? 10,
+          glassEnabled: currentTheme?.glassEnabled ?? true,
+          glassAlpha: currentTheme?.glassAlpha ?? 62,
+          motionFx: currentTheme?.motionFx ?? true
+        });
+      }
     });
   });
 }
@@ -9335,7 +9524,7 @@ function loadSavedTheme() {
       }
     }
   } catch {}
-  applyThemeColors(THEME_PRESETS[0], { persist: false });
+  applyThemeColors({ ...THEME_PRESETS[0], radius: 10, glassEnabled: true, glassAlpha: 62, motionFx: true }, { persist: false });
 }
 
 function bindThemeCustomizer() {
@@ -9367,8 +9556,20 @@ function bindThemeCustomizer() {
     applyThemeColors({ ...currentTheme, radius: Number(e.target.value) });
   });
 
+  document.getElementById("thm-glass-enabled")?.addEventListener("change", (e) => {
+    applyThemeColors({ ...currentTheme, glassEnabled: Boolean(e.target.checked) });
+  });
+
+  document.getElementById("thm-glass-alpha")?.addEventListener("input", (e) => {
+    applyThemeColors({ ...currentTheme, glassAlpha: Number(e.target.value) });
+  });
+
+  document.getElementById("thm-motion-enabled")?.addEventListener("change", (e) => {
+    applyThemeColors({ ...currentTheme, motionFx: Boolean(e.target.checked) });
+  });
+
   document.getElementById("theme-reset-btn")?.addEventListener("click", () => {
-    applyThemeColors({ ...THEME_PRESETS[0], radius: 10 });
+    applyThemeColors({ ...THEME_PRESETS[0], radius: 10, glassEnabled: true, glassAlpha: 62, motionFx: true });
     toast(t("themeResetToast"));
   });
 }
@@ -10593,3 +10794,747 @@ function bindUnitedPass() {
 
 initActiveTimeRewards();
 bindUnitedPass();
+
+
+// ============================================================
+// v3.8 ENGINE 1: ULTRA-FLUID MOTION ANIMATIONS ENGINE
+// 3D Tilt + Dynamic Liquid Glare + Click Shockwave Ripples + Staggered Wave
+// ============================================================
+function triggerMotionWave(rootEl) {
+  if (!rootEl || document.body.dataset.motionFx !== "1") return;
+  const targets = rootEl.querySelectorAll(
+    ".home-card, .pack-box, .ud-bundle-card, .pass-tier-card, .quest-card, .ny-milestone-card, .cb-set-card, .tusc-card, .admin-panel-card"
+  );
+  targets.forEach((el, idx) => {
+    if (idx > 24) return;
+    el.style.setProperty("--stagger-i", String(idx));
+    el.classList.remove("motion-wave");
+    void el.offsetWidth;
+    el.classList.add("motion-wave");
+  });
+}
+
+function initMotionEngine() {
+  const TILT_SEL = ".tusc-card, .pack-box, .home-card, .pass-tier-card, .ud-bundle-card";
+  let activeTiltEl = null;
+
+  document.addEventListener("pointermove", (e) => {
+    if (document.body.dataset.motionFx !== "1") return;
+    if (e.pointerType === "touch") return;
+    const target = e.target.closest?.(TILT_SEL);
+
+    if (activeTiltEl && activeTiltEl !== target) {
+      activeTiltEl.classList.remove("fx-tilt-active");
+      activeTiltEl.style.removeProperty("--tilt-x");
+      activeTiltEl.style.removeProperty("--tilt-y");
+      activeTiltEl = null;
+    }
+    if (!target) return;
+
+    const rect = target.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    const maxDeg = target.classList.contains("tusc-card") ? 11 : 5.5;
+    const rx = ((0.5 - py) * maxDeg).toFixed(2);
+    const ry = ((px - 0.5) * maxDeg).toFixed(2);
+
+    target.classList.add("fx-tilt-active");
+    target.style.setProperty("--tilt-x", `${rx}deg`);
+    target.style.setProperty("--tilt-y", `${ry}deg`);
+    target.style.setProperty("--glare-x", `${(px * 100).toFixed(1)}%`);
+    target.style.setProperty("--glare-y", `${(py * 100).toFixed(1)}%`);
+    activeTiltEl = target;
+  }, { passive: true });
+
+  document.addEventListener("pointerleave", () => {
+    if (activeTiltEl) {
+      activeTiltEl.classList.remove("fx-tilt-active");
+      activeTiltEl = null;
+    }
+  }, true);
+
+  // Tactile click shockwave ripple on buttons & nav tabs
+  document.addEventListener("pointerdown", (e) => {
+    if (document.body.dataset.motionFx !== "1") return;
+    const btn = e.target.closest?.(".btn:not(:disabled), .nav-btn, .mob-nav-btn");
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const rip = document.createElement("span");
+    rip.className = "fx-ripple";
+    rip.style.left = `${e.clientX - rect.left}px`;
+    rip.style.top = `${e.clientY - rect.top}px`;
+    btn.appendChild(rip);
+    setTimeout(() => rip.remove(), 600);
+  }, { passive: true });
+}
+
+// ============================================================
+// v3.8 ENGINE 2: GIFT ACTIVATION LINKS & QR CODE GENERATOR + PLAYER CLAIM
+// ============================================================
+const GIFT_LINKS_LOCAL_KEY = "ub_gift_links_local_v1";
+const GIFT_PENDING_SESSION_KEY = "ub_pending_gift_token_v1";
+
+let currentAdminGiftLink = null;
+let currentClaimCandidate = null;
+let adminGiftLinksCache = [];
+
+function loadLocalGiftLinksDB() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(GIFT_LINKS_LOCAL_KEY) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalGiftLinksDB(list) {
+  try {
+    localStorage.setItem(GIFT_LINKS_LOCAL_KEY, JSON.stringify(list.slice(0, 60)));
+  } catch {}
+}
+
+function generateGiftCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "UB-";
+  for (let i = 0; i < 8; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function encodeFallbackGiftPayload(linkObj) {
+  try {
+    const compact = {
+      c: linkObj.code,
+      l: linkObj.label || "",
+      k: linkObj.prize_kind,
+      t: linkObj.prize_type,
+      a: Number(linkObj.prize_amount || 1),
+      m: Number(linkObj.max_claims || 1),
+      e: Date.parse(linkObj.expires_at)
+    };
+    const json = JSON.stringify(compact);
+    const bytes = new TextEncoder().encode(json);
+    let bin = "";
+    bytes.forEach(b => { bin += String.fromCharCode(b); });
+    return "TK1_" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  } catch {
+    return linkObj.code;
+  }
+}
+
+function decodeFallbackGiftPayload(token) {
+  try {
+    const s = String(token || "").trim();
+    if (!s.startsWith("TK1_")) return null;
+    const b64 = s.slice(4).replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const obj = JSON.parse(new TextDecoder().decode(bytes));
+    if (!obj || !obj.c || !obj.k || !obj.t) return null;
+    return {
+      code: obj.c,
+      label: obj.l || "",
+      prize_kind: obj.k,
+      prize_type: obj.t,
+      prize_amount: Number(obj.a || 1),
+      max_claims: Number(obj.m || 1),
+      claimed_count: 0,
+      expires_at: new Date(Number(obj.e || 0)).toISOString(),
+      is_active: true,
+      _isTokenFallback: true
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildGiftShareUrl(linkObj, { useFallbackToken = false } = {}) {
+  const origin = (window.location.origin && window.location.origin !== "null")
+    ? window.location.origin
+    : "https://theunitedbattle.vercel.app";
+  const param = useFallbackToken ? encodeFallbackGiftPayload(linkObj) : linkObj.code;
+  return `${origin}/?gift=${encodeURIComponent(param)}`;
+}
+
+function describeGiftPrize(linkObj) {
+  if (!linkObj) return { icon: "🎁", title: "Приз" };
+  const kind = linkObj.prize_kind;
+  const pType = linkObj.prize_type;
+  const amt = Number(linkObj.prize_amount || 1);
+
+  if (kind === "pack") {
+    const pack = PACKS.find(p => p.id === pType);
+    const pName = pack ? (t(pack.i18nKey) || pack.name) : pType;
+    return { icon: pack?.starIcon || "🎁", title: `${pName}${amt > 1 ? ` ×${amt}` : ""}` };
+  }
+  if (kind === "currency") {
+    const sym = String(pType || "uc").toUpperCase();
+    const fmt = sym === "UD" ? Number(amt.toFixed(2)) : Math.floor(amt).toLocaleString();
+    return { icon: sym === "UD" ? "💵" : "🪙", title: `+${fmt} ${sym}` };
+  }
+  if (kind === "card") {
+    if (String(pType).startsWith("random:")) {
+      const rar = String(pType).slice(7);
+      return { icon: "🃏", title: `Рандомная карта (${getRarityLabel(rar)})` };
+    }
+    const card = CARD_MAP.get(pType);
+    if (card) {
+      return { icon: "🃏", title: `${card.artist} — ${card.song} (${card.country})` };
+    }
+    return { icon: "🃏", title: `Карточка #${pType}` };
+  }
+  return { icon: "🎁", title: "Подарок" };
+}
+
+function formatGiftTimeLeft(expiresIso) {
+  const ms = Date.parse(expiresIso || "") - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "Истекла";
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return `${mins} мин`;
+  const hrs = Math.floor(mins / 60);
+  const remM = mins % 60;
+  if (hrs < 48) return remM ? `${hrs}ч ${remM}м` : `${hrs}ч`;
+  const days = Math.floor(hrs / 24);
+  return `${days}д ${hrs % 24}ч`;
+}
+
+function populateAdminGiftCardSelect() {
+  const sel = document.getElementById("adm-gl-card-type");
+  if (!sel) return;
+  const frag = document.createDocumentFragment();
+
+  const randGroup = document.createElement("optgroup");
+  randGroup.label = "🎲 Случайная карта по редкости";
+  [
+    ["random:ultra", "🖤 Рандом ULTRA (115–125)"],
+    ["random:ultra_legendary", "🌈 Рандом Сверхлегендарная (>100)"],
+    ["random:legendary", "🌟 Рандом Легендарная"],
+    ["random:mythic", "🔴 Рандом Мифическая"],
+    ["random:epic", "🟣 Рандом Эпическая"],
+    ["random:super_rare", "🔵 Рандом Сверхредкая"],
+    ["random:rare", "🟢 Рандом Редкая"],
+    ["random:common", "⚪ Рандом Обычная"]
+  ].forEach(([val, lbl]) => {
+    const o = document.createElement("option");
+    o.value = val;
+    o.textContent = lbl;
+    randGroup.appendChild(o);
+  });
+  frag.appendChild(randGroup);
+
+  const specGroup = document.createElement("optgroup");
+  specGroup.label = "🃏 Конкретная карточка";
+  const sorted = [...ALL_CARDS].sort((a, b) => b.ovr - a.ovr || a.season - b.season);
+  sorted.forEach(c => {
+    const o = document.createElement("option");
+    o.value = c.id;
+    o.textContent = `[${c.ovr} • S${c.season}] ${c.artist} — ${c.song} (${c.country})`;
+    specGroup.appendChild(o);
+  });
+  frag.appendChild(specGroup);
+
+  sel.innerHTML = "";
+  sel.appendChild(frag);
+}
+
+function showAdminGiftPreview(linkObj, { useFallbackToken = false } = {}) {
+  currentAdminGiftLink = { ...linkObj, _useFallbackToken: useFallbackToken };
+  const url = buildGiftShareUrl(linkObj, { useFallbackToken });
+  const prize = describeGiftPrize(linkObj);
+  const leftStr = formatGiftTimeLeft(linkObj.expires_at);
+
+  const qrCanvas = document.getElementById("adm-gl-qr-canvas");
+  const qrEmpty = document.getElementById("adm-gl-qr-empty");
+  const metaEl = document.getElementById("adm-gl-result-meta");
+  const urlInp = document.getElementById("adm-gl-url-output");
+  const copyBtn = document.getElementById("adm-gl-copy-btn");
+  const dlBtn = document.getElementById("adm-gl-dl-qr-btn");
+  const tgBtn = document.getElementById("adm-gl-tg-btn");
+
+  if (qrCanvas) renderQrToCanvas(qrCanvas, url, { size: 220, quiet: 4, fg: "#08080a", bg: "#ffffff" });
+  if (qrEmpty) qrEmpty.style.display = "none";
+  if (metaEl) {
+    metaEl.textContent = `${prize.icon} ${prize.title} • 👥 ${linkObj.claimed_count || 0}/${linkObj.max_claims} • ⏱ ${leftStr}`;
+  }
+  if (urlInp) urlInp.value = url;
+  if (copyBtn) copyBtn.disabled = false;
+  if (dlBtn) dlBtn.disabled = false;
+  if (tgBtn) tgBtn.disabled = false;
+}
+
+function renderAdminGiftLinksList() {
+  const listEl = document.getElementById("adm-gl-list");
+  if (!listEl) return;
+  if (!adminGiftLinksCache.length) {
+    listEl.innerHTML = `<div style="font-size:0.8rem;color:var(--muted);padding:10px 0">Пока не создано ни одной подарочной ссылки.</div>`;
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  adminGiftLinksCache.forEach((lnk) => {
+    const prize = describeGiftPrize(lnk);
+    const expired = Date.parse(lnk.expires_at) <= Date.now();
+    const maxed = Number(lnk.claimed_count || 0) >= Number(lnk.max_claims || 1);
+    const dead = !lnk.is_active || expired || maxed;
+    const statusTxt = !lnk.is_active ? "Отключена" : expired ? "Истекла" : maxed ? "Лимит исчерпан" : `⏱ ${formatGiftTimeLeft(lnk.expires_at)}`;
+
+    const row = document.createElement("div");
+    row.className = `gl-item-row ${dead ? "is-dead" : ""}`;
+    row.innerHTML = `
+      <div class="gl-item-info">
+        <div class="gl-item-code">${escapeHtml(lnk.code)} — ${prize.icon} ${escapeHtml(prize.title)}</div>
+        <div class="gl-item-sub">${lnk.label ? `${escapeHtml(lnk.label)} • ` : ""}👥 ${lnk.claimed_count || 0} / ${lnk.max_claims} • ${statusTxt}</div>
+      </div>
+      <div class="gl-item-btns">
+        <button class="btn btn-sm" type="button" data-gl-act="qr">QR</button>
+        <button class="btn btn-sm btn-primary" type="button" data-gl-act="copy">📋</button>
+        ${lnk.is_active ? `<button class="btn btn-sm btn-danger" type="button" data-gl-act="revoke">✕</button>` : ""}
+      </div>
+    `;
+
+    row.querySelector('[data-gl-act="qr"]')?.addEventListener("click", () => {
+      showAdminGiftPreview(lnk, { useFallbackToken: Boolean(lnk._localOnly) });
+    });
+    row.querySelector('[data-gl-act="copy"]')?.addEventListener("click", async () => {
+      const u = buildGiftShareUrl(lnk, { useFallbackToken: Boolean(lnk._localOnly) });
+      try { await navigator.clipboard.writeText(u); toast("📋 Ссылка скопирована!"); } catch { toast(u); }
+    });
+    row.querySelector('[data-gl-act="revoke"]')?.addEventListener("click", async () => {
+      if (lnk.id && !lnk._localOnly && isSupabaseConfigured() && CURRENT_USER) {
+        await revokeGiftLinkCloud(lnk.id);
+      }
+      lnk.is_active = false;
+      const localDb = loadLocalGiftLinksDB();
+      const hit = localDb.find(x => x.code === lnk.code);
+      if (hit) { hit.is_active = false; saveLocalGiftLinksDB(localDb); }
+      renderAdminGiftLinksList();
+      toast(`Ссылка ${lnk.code} отключена.`);
+    });
+
+    frag.appendChild(row);
+  });
+
+  listEl.innerHTML = "";
+  listEl.appendChild(frag);
+}
+
+async function loadAdminGiftLinks() {
+  if (!isAdminUser()) return;
+  let cloudList = null;
+  if (isSupabaseConfigured() && CURRENT_USER) {
+    cloudList = await listGiftLinksCloud();
+  }
+  const localList = loadLocalGiftLinksDB();
+  if (Array.isArray(cloudList)) {
+    const cloudCodes = new Set(cloudList.map(x => x.code));
+    adminGiftLinksCache = [...cloudList, ...localList.filter(x => !cloudCodes.has(x.code))];
+  } else {
+    adminGiftLinksCache = localList;
+  }
+  renderAdminGiftLinksList();
+}
+
+async function generateAdminGiftLink() {
+  if (!isAdminUser()) return toast(t("adminOnlyApi"));
+  const mins = Math.max(1, Math.min(525600, parseInt(document.getElementById("adm-gl-minutes")?.value, 10) || 60));
+  const maxClaims = Math.max(1, Math.min(100000, parseInt(document.getElementById("adm-gl-max-claims")?.value, 10) || 10));
+  const prizeKind = document.getElementById("adm-gl-prize-kind")?.value || "pack";
+  const label = (document.getElementById("adm-gl-label")?.value || "").trim();
+
+  let prizeType = "epic";
+  let prizeAmount = 1;
+  if (prizeKind === "pack") {
+    prizeType = document.getElementById("adm-gl-pack-type")?.value || "epic";
+    prizeAmount = Math.max(1, Math.min(50, parseInt(document.getElementById("adm-gl-pack-qty")?.value, 10) || 1));
+  } else if (prizeKind === "currency") {
+    prizeType = document.getElementById("adm-gl-currency-type")?.value || "uc";
+    prizeAmount = Math.max(0.01, parseFloat(document.getElementById("adm-gl-currency-amount")?.value) || 500);
+  } else if (prizeKind === "card") {
+    prizeType = document.getElementById("adm-gl-card-type")?.value || "random:epic";
+    prizeAmount = 1;
+  }
+
+  const code = generateGiftCode();
+  const expiresIso = new Date(Date.now() + mins * 60 * 1000).toISOString();
+
+  let created = {
+    id: `local-${Date.now()}`,
+    code,
+    created_by: state.username,
+    label,
+    prize_kind: prizeKind,
+    prize_type: prizeType,
+    prize_amount: prizeAmount,
+    max_claims: maxClaims,
+    claimed_count: 0,
+    expires_at: expiresIso,
+    is_active: true,
+    _localOnly: true
+  };
+
+  let useFallbackToken = true;
+  if (isSupabaseConfigured() && CURRENT_USER) {
+    try {
+      const res = await createGiftLinkCloud({
+        code, label, prizeKind, prizeType, prizeAmount, maxClaims, durationMinutes: mins
+      });
+      if (res.mode === "cloud" && res.link) {
+        created = { ...res.link, _localOnly: false };
+        useFallbackToken = false;
+      } else if (res.mode === "schema_missing") {
+        toast("⚠️ Создано в автономном режиме (выполните блок v3.8 в supabase/schema.sql для серверного учёта лимита).");
+      }
+    } catch (err) {
+      toast(`Ошибка создания ссылки: ${err.message || err}`);
+      return;
+    }
+  }
+
+  const localDb = loadLocalGiftLinksDB();
+  localDb.unshift(created);
+  saveLocalGiftLinksDB(localDb);
+
+  showAdminGiftPreview(created, { useFallbackToken });
+  await loadAdminGiftLinks();
+  playCoin();
+  toast(`🎁 Подарочная ссылка и QR-код (${created.code}) созданы!`);
+}
+
+// -------- PLAYER GIFT LINK / CODE REDEMPTION --------
+function extractGiftTokenFromText(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    if (s.includes("gift=")) {
+      const u = new URL(s.startsWith("http") ? s : `https://x.local/${s.replace(/^\/+/, "")}`);
+      return (u.searchParams.get("gift") || "").trim();
+    }
+  } catch {}
+  return s;
+}
+
+function awardGiftPrizeToPlayer(linkObj) {
+  const kind = linkObj.prize_kind;
+  const pType = linkObj.prize_type;
+  const amt = Number(linkObj.prize_amount || 1);
+  const prize = describeGiftPrize(linkObj);
+
+  if (kind === "pack") {
+    if (!Array.isArray(state.packInventory)) state.packInventory = [];
+    const qty = Math.max(1, Math.min(50, Math.floor(amt)));
+    for (let i = 0; i < qty; i++) state.packInventory.push(pType);
+    saveState();
+    playWin();
+    toast(t("giftClaimSuccessToast")(prize.title));
+  } else if (kind === "currency") {
+    if (String(pType).toLowerCase() === "ud") {
+      state.ud = Number(((state.ud || 0) + amt).toFixed(2));
+    } else {
+      state.coins += Math.floor(amt);
+    }
+    saveState();
+    playCoin();
+    toast(t("giftClaimSuccessToast")(prize.title));
+  } else if (kind === "card") {
+    let picked = null;
+    let targetRar = null;
+    if (String(pType).startsWith("random:")) {
+      targetRar = String(pType).slice(7);
+      let pool = (targetRar === "ultra" || targetRar === "ultra_legendary")
+        ? ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary")
+        : ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRar);
+      if (!pool.length) pool = ALL_CARDS;
+      picked = pool[Math.floor(Math.random() * pool.length)];
+    } else {
+      picked = CARD_MAP.get(pType) || ALL_CARDS[0];
+    }
+
+    if (picked) {
+      state.collection.push(picked.id);
+      if (targetRar === "ultra") {
+        if (!state.cardUpgrades) state.cardUpgrades = {};
+        const baseEff = getEffectiveCard(picked, { usePlayerUpgrade: false });
+        state.cardUpgrades[picked.id] = baseEff.maxSteps;
+      } else if (targetRar === "ultra_legendary") {
+        if (!state.cardUpgrades) state.cardUpgrades = {};
+        const baseEff = getEffectiveCard(picked, { usePlayerUpgrade: false });
+        const ulStep = Math.max(0, RARITY_ORDER.indexOf("ultra_legendary") - RARITY_ORDER.indexOf(baseEff.baseRarity));
+        state.cardUpgrades[picked.id] = Math.max(state.cardUpgrades[picked.id] || 0, Math.min(baseEff.maxSteps, ulStep));
+      }
+      saveState();
+      renderCollection();
+      const eff = getEffectiveCard(picked);
+      if (eff.rarity === "ultra") {
+        triggerUltraWalkout(eff, { subtitlePrefix: "🎁 GIFT" });
+      } else if (eff.rarity === "ultra_legendary" || eff.rarity === "legendary") {
+        triggerWalkout(eff, { title: "🎁 ПОДАРОЧНАЯ КАРТА!", ultra: eff.rarity === "ultra_legendary" });
+      } else {
+        playWin();
+      }
+      toast(t("giftClaimSuccessToast")(`${picked.artist} — ${picked.song}`));
+    }
+  }
+}
+
+async function inspectGiftCodeInModal(rawInput) {
+  const token = extractGiftTokenFromText(rawInput);
+  const cardBox = document.getElementById("gift-claim-card");
+  const iconEl = document.getElementById("gift-claim-icon");
+  const lblEl = document.getElementById("gift-claim-label");
+  const prizeEl = document.getElementById("gift-claim-prize");
+  const metaEl = document.getElementById("gift-claim-meta");
+  const errEl = document.getElementById("gift-claim-err");
+  const confirmBtn = document.getElementById("gift-claim-confirm-btn");
+
+  if (!token) return;
+  if (cardBox) cardBox.style.display = "block";
+  if (errEl) errEl.style.display = "none";
+  if (confirmBtn) confirmBtn.disabled = true;
+
+  let linkObj = decodeFallbackGiftPayload(token);
+  if (!linkObj && isSupabaseConfigured()) {
+    linkObj = await getGiftLinkCloud(token);
+  }
+  if (!linkObj) {
+    const localDb = loadLocalGiftLinksDB();
+    linkObj = localDb.find(x => (x.code || "").toUpperCase() === token.toUpperCase()) || null;
+  }
+
+  if (!linkObj) {
+    currentClaimCandidate = null;
+    if (iconEl) iconEl.textContent = "❓";
+    if (lblEl) lblEl.textContent = token;
+    if (prizeEl) prizeEl.textContent = t("giftClaimErrNotFound");
+    if (metaEl) metaEl.textContent = "";
+    return;
+  }
+
+  currentClaimCandidate = linkObj;
+  const prize = describeGiftPrize(linkObj);
+  const expired = Date.parse(linkObj.expires_at) <= Date.now();
+  const maxed = !linkObj._isTokenFallback && Number(linkObj.claimed_count || 0) >= Number(linkObj.max_claims || 1);
+  const claimedLocal = Boolean(state.quests?.claimedGiftCodes?.[linkObj.code]);
+
+  if (iconEl) iconEl.textContent = prize.icon;
+  if (lblEl) lblEl.textContent = linkObj.label || linkObj.code;
+  if (prizeEl) prizeEl.textContent = prize.title;
+
+  const spotsLeft = Math.max(0, Number(linkObj.max_claims || 1) - Number(linkObj.claimed_count || 0));
+  if (metaEl) {
+    metaEl.textContent = `👥 Мест: ${spotsLeft} / ${linkObj.max_claims} • ⏱ ${formatGiftTimeLeft(linkObj.expires_at)}`;
+  }
+
+  let errMsg = "";
+  if (!linkObj.is_active) errMsg = t("giftClaimErrRevoked");
+  else if (expired) errMsg = t("giftClaimErrExpired");
+  else if (claimedLocal) errMsg = t("giftClaimErrAlready");
+  else if (maxed) errMsg = t("giftClaimErrLimit");
+
+  if (errMsg) {
+    if (errEl) { errEl.textContent = errMsg; errEl.style.display = "block"; }
+    if (confirmBtn) confirmBtn.disabled = true;
+  } else {
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+}
+
+async function confirmGiftClaim() {
+  if (!requireAuthenticated() || !currentClaimCandidate) return;
+  const errEl = document.getElementById("gift-claim-err");
+  const confirmBtn = document.getElementById("gift-claim-confirm-btn");
+  if (confirmBtn) confirmBtn.disabled = true;
+
+  const lnk = currentClaimCandidate;
+  let finalLink = lnk;
+
+  if (!lnk._isTokenFallback && !lnk._localOnly && isSupabaseConfigured() && CURRENT_USER) {
+    try {
+      const res = await claimGiftLinkCloud(lnk.code);
+      if (!res?.ok) {
+        const errMap = {
+          not_found: t("giftClaimErrNotFound"),
+          expired: t("giftClaimErrExpired"),
+          limit_reached: t("giftClaimErrLimit"),
+          already_claimed: t("giftClaimErrAlready"),
+          revoked: t("giftClaimErrRevoked")
+        };
+        if (errEl) {
+          errEl.textContent = errMap[res?.error] || String(res?.error || "Ошибка");
+          errEl.style.display = "block";
+        }
+        return;
+      }
+      if (res.link) finalLink = res.link;
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || "Error"; errEl.style.display = "block"; }
+      return;
+    }
+  } else {
+    // Local / fallback token validation
+    if (Date.parse(lnk.expires_at) <= Date.now()) {
+      if (errEl) { errEl.textContent = t("giftClaimErrExpired"); errEl.style.display = "block"; }
+      return;
+    }
+    if (state.quests?.claimedGiftCodes?.[lnk.code]) {
+      if (errEl) { errEl.textContent = t("giftClaimErrAlready"); errEl.style.display = "block"; }
+      return;
+    }
+    const localDb = loadLocalGiftLinksDB();
+    const rec = localDb.find(x => x.code === lnk.code);
+    if (rec) {
+      if (!rec.is_active) {
+        if (errEl) { errEl.textContent = t("giftClaimErrRevoked"); errEl.style.display = "block"; }
+        return;
+      }
+      if ((rec.claimed_count || 0) >= (rec.max_claims || 1)) {
+        if (errEl) { errEl.textContent = t("giftClaimErrLimit"); errEl.style.display = "block"; }
+        return;
+      }
+      rec.claimed_count = (rec.claimed_count || 0) + 1;
+      saveLocalGiftLinksDB(localDb);
+    }
+  }
+
+  ensureMskDailyFreshness();
+  if (!state.quests.claimedGiftCodes || typeof state.quests.claimedGiftCodes !== "object") {
+    state.quests.claimedGiftCodes = {};
+  }
+  state.quests.claimedGiftCodes[finalLink.code] = Date.now();
+  awardGiftPrizeToPlayer(finalLink);
+  document.getElementById("gift-claim-modal")?.classList.remove("open");
+  currentClaimCandidate = null;
+}
+
+function openGiftClaimModal(prefillToken = "") {
+  const modal = document.getElementById("gift-claim-modal");
+  const inp = document.getElementById("gift-code-input");
+  const cardBox = document.getElementById("gift-claim-card");
+  if (!modal) return;
+  if (inp) {
+    inp.placeholder = t("giftClaimInputPh");
+    inp.value = prefillToken || "";
+  }
+  if (cardBox && !prefillToken) cardBox.style.display = "none";
+  modal.classList.add("open");
+  if (prefillToken) inspectGiftCodeInModal(prefillToken);
+}
+
+function checkPendingGiftLink() {
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    const urlGift = sp.get("gift") || sp.get("claim");
+    if (urlGift) {
+      sessionStorage.setItem(GIFT_PENDING_SESSION_KEY, urlGift);
+      if (window.location.protocol !== "file:") {
+        sp.delete("gift");
+        sp.delete("claim");
+        const clean = sp.toString();
+        history.replaceState(history.state, "", window.location.pathname + (clean ? `?${clean}` : ""));
+      }
+    }
+    const pending = sessionStorage.getItem(GIFT_PENDING_SESSION_KEY);
+    if (pending && isAuthenticatedPlayer()) {
+      sessionStorage.removeItem(GIFT_PENDING_SESSION_KEY);
+      openGiftClaimModal(pending);
+    }
+  } catch {}
+}
+
+function bindGiftLinksEngine() {
+  const kindSel = document.getElementById("adm-gl-prize-kind");
+  const syncKindUI = () => {
+    const k = kindSel?.value || "pack";
+    const pW = document.getElementById("adm-gl-pack-wrap");
+    const cW = document.getElementById("adm-gl-currency-wrap");
+    const kW = document.getElementById("adm-gl-card-wrap");
+    if (pW) pW.style.display = k === "pack" ? "block" : "none";
+    if (cW) cW.style.display = k === "currency" ? "block" : "none";
+    if (kW) kW.style.display = k === "card" ? "block" : "none";
+  };
+  kindSel?.addEventListener("change", syncKindUI);
+  syncKindUI();
+
+  document.querySelectorAll("[data-set-mins]").forEach(b => {
+    b.addEventListener("click", () => {
+      const inp = document.getElementById("adm-gl-minutes");
+      if (inp) inp.value = b.dataset.setMins;
+    });
+  });
+  document.querySelectorAll("[data-set-claims]").forEach(b => {
+    b.addEventListener("click", () => {
+      const inp = document.getElementById("adm-gl-max-claims");
+      if (inp) inp.value = b.dataset.setClaims;
+    });
+  });
+
+  document.getElementById("adm-gl-generate-btn")?.addEventListener("click", generateAdminGiftLink);
+  document.getElementById("adm-gl-refresh-btn")?.addEventListener("click", loadAdminGiftLinks);
+
+  document.getElementById("adm-gl-copy-btn")?.addEventListener("click", async () => {
+    const url = document.getElementById("adm-gl-url-output")?.value;
+    if (!url) return;
+    try { await navigator.clipboard.writeText(url); toast("📋 Ссылка скопирована!"); } catch { toast(url); }
+  });
+
+  document.getElementById("adm-gl-dl-qr-btn")?.addEventListener("click", () => {
+    if (!currentAdminGiftLink) return;
+    const url = document.getElementById("adm-gl-url-output")?.value || "";
+    const prize = describeGiftPrize(currentAdminGiftLink);
+    const meta = `Мест: ${currentAdminGiftLink.max_claims} • Действует: ${formatGiftTimeLeft(currentAdminGiftLink.expires_at)}`;
+    const dataUrl = renderShareableQrCardDataUrl(url, {
+      title: "THE UNITED BATTLE • MONOCHROME DROP",
+      prizeLabel: prize.title,
+      metaLine: meta,
+      code: currentAdminGiftLink.code
+    });
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `UB-QR-${currentAdminGiftLink.code}.png`;
+    a.click();
+    toast("⬇️ QR-карточка PNG скачана (готова для Telegram)!");
+  });
+
+  document.getElementById("adm-gl-tg-btn")?.addEventListener("click", async () => {
+    if (!currentAdminGiftLink) return;
+    const url = document.getElementById("adm-gl-url-output")?.value || "";
+    const prize = describeGiftPrize(currentAdminGiftLink);
+    const post = [
+      `🎁 РАЗДАЧА ПРИЗОВ • THE UNITED BATTLE`,
+      currentAdminGiftLink.label ? `📌 ${currentAdminGiftLink.label}` : "",
+      ``,
+      `🏆 Приз: ${prize.title}`,
+      `👥 Количество мест: ${currentAdminGiftLink.max_claims}`,
+      `⏱ Действует: ${formatGiftTimeLeft(currentAdminGiftLink.expires_at)}`,
+      `🔑 Код: ${currentAdminGiftLink.code}`,
+      ``,
+      `👉 Активировать по ссылке: ${url}`
+    ].filter(Boolean).join("\n");
+    try {
+      await navigator.clipboard.writeText(post);
+      toast("✈️ Готовый пост для Telegram-канала скопирован!");
+    } catch {
+      toast(post);
+    }
+  });
+
+  // Player modal bindings
+  document.getElementById("redeem-code-btn")?.addEventListener("click", () => {
+    document.getElementById("topbar-drawer")?.classList.remove("open");
+    document.getElementById("drawer-toggle-btn")?.classList.remove("open");
+    openGiftClaimModal("");
+  });
+  document.getElementById("prof-redeem-btn")?.addEventListener("click", () => openGiftClaimModal(""));
+  document.getElementById("gift-code-check-btn")?.addEventListener("click", () => {
+    inspectGiftCodeInModal(document.getElementById("gift-code-input")?.value || "");
+  });
+  document.getElementById("gift-code-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") inspectGiftCodeInModal(e.target.value);
+  });
+  document.getElementById("gift-claim-confirm-btn")?.addEventListener("click", confirmGiftClaim);
+}
+
+initMotionEngine();
+bindGiftLinksEngine();
