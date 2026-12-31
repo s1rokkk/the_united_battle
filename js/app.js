@@ -4479,6 +4479,7 @@ const TAB_TO_ROUTE = {
   collection: "/CollectionPage",
   inventory:  "/InventoryPage",
   battle:     "/MiniGamesPage",
+  nonstop:    "/NonStopHits",
   profile:    "/MyProfilePage",
   squad:      "/SquadPage",
   quests:     "/QuestsPage",
@@ -4498,6 +4499,7 @@ const TAB_PAGE_TITLES = {
   collection: "Collection Book",
   inventory:  "Inventory",
   battle:     "Mini-Games",
+  nonstop:    "Non Stop Hits 24/7",
   profile:    "My Profile",
   squad:      "Squad",
   quests:     "Quests",
@@ -4549,6 +4551,9 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
     if (typeof stopBlindStage === "function") stopBlindStage({ leaveOnline: true });
     if (typeof stopDraftOnline === "function") stopDraftOnline({ leaveOnline: true });
   }
+  if (tab !== "nonstop" && typeof onLeaveNonStopHitsTab === "function") {
+    onLeaveNonStopHitsTab();
+  }
   document.getElementById("topbar-drawer")?.classList.remove("open");
   document.getElementById("drawer-toggle-btn")?.classList.remove("open");
 
@@ -4569,6 +4574,7 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   }
 
   if (tab === "home") renderHomeDashboard({ refreshLeaderboard: true });
+  if (tab === "nonstop" && typeof onEnterNonStopHitsTab === "function") onEnterNonStopHitsTab();
   if (tab === "mypacks") renderMyPacks();
   if (tab === "profile") renderProfileSection();
   if (tab === "pass" && typeof renderUnitedPassPage === "function") renderUnitedPassPage();
@@ -12609,3 +12615,692 @@ function bindPromotionsEngine() {
 }
 
 bindPromotionsEngine();
+
+
+// ============================================================
+// v3.11 ENGINE: THE UNITED NON STOP HITS (24/7 SYNCHRONOUS BROADCAST)
+// Random Main-Contest YouTube Videos + Exact Broadcast Overlays:
+// - Bottom-Left Pill (120px/120px, rounded, 25px padding, blue->dark gradient, white left text):
+//   Country S1 | Artist - Song Name | 1st / 2nd / 3rd / 4th / NQ
+// - Top-Right Watermark (120px/120px): theunitedsong.online
+// - Hidden YouTube UI + Fullscreen & Windowed + Mute Audio + Mute Video + Settings
+// ============================================================
+const NSH_SETTINGS_KEY = "ub_nonstop_settings_v1";
+const NSH_SLOT_FALLBACK_SEC = 195; // 3m15s deterministic sync slot for 24/7 live schedule
+
+const nshDefaultSettings = {
+  mode: "live",        // "live" (24/7 synced) | "personal" (personal random)
+  pillMode: "always",  // "always" | "intro" | "hidden"
+  cropYt: true,
+  autoHideHud: true,
+  includeNq: true,
+  bgPlay: false,
+  seasons: [1, 2, 3, 4, 5, 6, 7, 8],
+  volume: 80,
+  audioMuted: false,
+  videoMuted: false
+};
+
+let nshSettings = { ...nshDefaultSettings };
+let nshYtPlayer = null;
+let nshYtReady = false;
+let nshActive = false;
+let nshCurrentCard = null;
+let nshCurrentIdx = 0;
+let nshCurrentOrder = [];
+let nshCurrentDayKey = "";
+let nshPendingStartSec = 0;
+let nshCurtainTimer = null;
+let nshPillHideTimer = null;
+let nshHudHideTimer = null;
+let nshStallWatchTimer = null;
+let nshConsecutiveErrors = 0;
+let nshResizeObs = null;
+
+function loadNshSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NSH_SETTINGS_KEY) || "{}");
+    nshSettings = {
+      ...nshDefaultSettings,
+      ...raw,
+      seasons: Array.isArray(raw.seasons) && raw.seasons.length ? raw.seasons.map(Number) : [...nshDefaultSettings.seasons]
+    };
+  } catch {
+    nshSettings = { ...nshDefaultSettings };
+  }
+}
+
+function saveNshSettings() {
+  try {
+    localStorage.setItem(NSH_SETTINGS_KEY, JSON.stringify(nshSettings));
+  } catch {}
+}
+
+function formatNshOrdinalPlace(card) {
+  if (!card) return "NQ";
+  const st = String(card.status || "").toUpperCase();
+  const rawPlace = card.place;
+  if (rawPlace == null || rawPlace === "" || Number.isNaN(Number(rawPlace)) || st.includes("NQ")) {
+    return "NQ";
+  }
+  const n = Math.floor(Number(rawPlace));
+  if (n <= 0) return "NQ";
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  const mod10 = n % 10;
+  if (mod10 === 1) return `${n}st`;
+  if (mod10 === 2) return `${n}nd`;
+  if (mod10 === 3) return `${n}rd`;
+  return `${n}th`;
+}
+
+// Deterministic seeded PRNG (Mulberry32) for synchronized 24/7 random broadcast order
+function nshMulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function nshHashString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function getNshMainContestPool({ ignoreFilters = false } = {}) {
+  const base = (ALL_CARDS || []).filter(c => !c.isNationalFinal && c.youtubeId);
+  if (ignoreFilters || nshSettings.mode === "live") {
+    return base;
+  }
+  const seasonSet = new Set((nshSettings.seasons || []).map(Number));
+  const filtered = base.filter(c => {
+    if (seasonSet.size && !seasonSet.has(Number(c.season))) return false;
+    if (!nshSettings.includeNq && formatNshOrdinalPlace(c) === "NQ") return false;
+    return true;
+  });
+  return filtered.length ? filtered : base;
+}
+
+function buildNshSeededOrder(pool, seedKey) {
+  const arr = [...pool].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const rng = nshMulberry32(nshHashString(seedKey));
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function computeNshLiveSlot(nowMs = Date.now()) {
+  const pool = getNshMainContestPool({ ignoreFilters: true });
+  if (!pool.length) return { order: [], index: 0, startSec: 0, dayKey: "" };
+  const d = new Date(nowMs);
+  const dayKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  const order = buildNshSeededOrder(pool, `theunited-nonstophits-247-${dayKey}`);
+  const secOfDay = Math.floor((nowMs % 86400000) / 1000);
+  const slotTotal = Math.floor(secOfDay / NSH_SLOT_FALLBACK_SEC);
+  const index = slotTotal % order.length;
+  const startSec = secOfDay % NSH_SLOT_FALLBACK_SEC;
+  return { order, index, startSec, dayKey };
+}
+
+function updateNshResponsiveScale() {
+  const stage = document.getElementById("nsh-stage");
+  if (!stage) return;
+  const isFs = Boolean(document.fullscreenElement === stage || document.webkitFullscreenElement === stage);
+  stage.classList.toggle("is-fullscreen", isFs);
+  const rect = stage.getBoundingClientRect();
+  const w = rect.width || window.innerWidth || 1280;
+  // In desktop fullscreen (>= 1024px) keep exact 120px / 25px broadcast specs; scale smoothly in smaller windows
+  let scale;
+  if (isFs && w >= 1024) {
+    scale = Math.min(1, Math.max(0.78, w / 1920));
+    if (w >= 1400) scale = 1;
+  } else {
+    scale = Math.min(1, Math.max(0.36, w / 1920));
+  }
+  stage.style.setProperty("--nsh-scale", scale.toFixed(4));
+}
+
+function showNshCurtain(ms = 1450) {
+  const curtain = document.getElementById("nsh-curtain");
+  if (!curtain) return;
+  clearTimeout(nshCurtainTimer);
+  curtain.classList.add("is-visible");
+  if (ms > 0) {
+    nshCurtainTimer = setTimeout(() => {
+      curtain.classList.remove("is-visible");
+    }, ms);
+  }
+}
+
+function hideNshCurtain() {
+  clearTimeout(nshCurtainTimer);
+  document.getElementById("nsh-curtain")?.classList.remove("is-visible");
+}
+
+function updateNshOverlayForCard(card) {
+  if (!card) return;
+  const placeStr = formatNshOrdinalPlace(card);
+  const pill = document.getElementById("nsh-info-pill");
+  const pillText = document.getElementById("nsh-pill-text");
+  if (pillText) {
+    pillText.innerHTML = `${escapeHtml(card.country)} S${escapeHtml(String(card.season))}<span class="nsh-pill-sep">|</span>${escapeHtml(card.artist)} - ${escapeHtml(card.song)}<span class="nsh-pill-sep">|</span><span class="nsh-pill-place">${escapeHtml(placeStr)}</span>`;
+  }
+  clearTimeout(nshPillHideTimer);
+  if (pill) {
+    if (nshSettings.pillMode === "hidden") {
+      pill.classList.add("is-hidden");
+    } else {
+      pill.classList.remove("is-hidden");
+      if (nshSettings.pillMode === "intro") {
+        nshPillHideTimer = setTimeout(() => pill.classList.add("is-hidden"), 15000);
+      }
+    }
+  }
+
+  // Update windowed info strip below stage
+  const nowTitle = document.getElementById("nsh-now-title");
+  const nowMeta = document.getElementById("nsh-now-meta");
+  if (nowTitle) nowTitle.textContent = `${card.artist} — ${card.song}`;
+  if (nowMeta) {
+    nowMeta.textContent = `${card.country} • Сезон ${card.season} • Результат: ${placeStr} • Режим: ${nshSettings.mode === "live" ? "Общий эфир 24/7" : "Личный рандом"}`;
+  }
+
+  const upEl = document.getElementById("nsh-upnext-list");
+  if (upEl && nshCurrentOrder.length) {
+    const items = [];
+    for (let k = 1; k <= 3; k++) {
+      const nextCard = nshCurrentOrder[(nshCurrentIdx + k) % nshCurrentOrder.length];
+      if (!nextCard) continue;
+      const pStr = formatNshOrdinalPlace(nextCard);
+      items.push(`
+        <div class="nsh-upnext-row">
+          <span><strong>${escapeHtml(nextCard.country)} S${nextCard.season}</strong> • ${escapeHtml(nextCard.artist)} — ${escapeHtml(nextCard.song)}</span>
+          <span class="nsh-upnext-place">${escapeHtml(pStr)}</span>
+        </div>
+      `);
+    }
+    upEl.innerHTML = items.join("");
+  }
+}
+
+function syncNshControlsUI() {
+  const stage = document.getElementById("nsh-stage");
+  if (stage) {
+    stage.classList.toggle("is-crop-on", Boolean(nshSettings.cropYt));
+    stage.classList.toggle("is-video-muted", Boolean(nshSettings.videoMuted));
+    if (!nshSettings.autoHideHud) stage.classList.remove("is-hud-hidden");
+  }
+
+  const isLive = nshSettings.mode === "live";
+  const headBadge = document.getElementById("nsh-head-live-badge");
+  const hudModePill = document.getElementById("nsh-hud-mode-pill");
+  const syncBtn = document.getElementById("nsh-sync-btn");
+  const nextBtn = document.getElementById("nsh-next-btn");
+  const poolChip = document.getElementById("nsh-pool-count-chip");
+
+  if (headBadge) {
+    headBadge.classList.toggle("is-personal", !isLive);
+    headBadge.innerHTML = isLive
+      ? '<span class="nsh-live-dot"></span> LIVE 24/7'
+      : '🔀 ЛИЧНЫЙ РАНДОМ';
+  }
+  if (hudModePill) {
+    hudModePill.innerHTML = isLive
+      ? '<span class="nsh-live-dot"></span> LIVE 24/7'
+      : '🔀 РАНДОМ';
+  }
+  if (syncBtn) syncBtn.style.display = isLive ? "inline-flex" : "none";
+  if (nextBtn) nextBtn.style.display = isLive ? "none" : "inline-flex";
+  if (poolChip) {
+    const cnt = getNshMainContestPool().length;
+    poolChip.textContent = `${cnt} хитов основного конкурса • S1–S8`;
+  }
+
+  const muteAudioBtn = document.getElementById("nsh-mute-audio-btn");
+  if (muteAudioBtn) {
+    muteAudioBtn.textContent = nshSettings.audioMuted ? "🔇 Без звука" : "🔊 Звук";
+    muteAudioBtn.classList.toggle("is-active", Boolean(nshSettings.audioMuted));
+  }
+  const volSlider = document.getElementById("nsh-vol-slider");
+  if (volSlider) volSlider.value = String(nshSettings.volume);
+
+  const muteVideoBtn = document.getElementById("nsh-mute-video-btn");
+  if (muteVideoBtn) {
+    muteVideoBtn.textContent = nshSettings.videoMuted ? "🙈 Видео выкл" : "🎬 Видео";
+    muteVideoBtn.classList.toggle("is-active", Boolean(nshSettings.videoMuted));
+  }
+
+  const isFs = Boolean(stage && (document.fullscreenElement === stage || document.webkitFullscreenElement === stage));
+  const fsLabel = isFs ? "🗗 Изначальный" : "⛶ Полный экран";
+  const fsBtn = document.getElementById("nsh-fs-btn");
+  const headFsBtn = document.getElementById("nsh-head-fs-btn");
+  if (fsBtn) fsBtn.textContent = fsLabel;
+  if (headFsBtn) headFsBtn.textContent = fsLabel;
+
+  // Settings panel controls
+  document.querySelectorAll("[data-nsh-mode]").forEach(b => {
+    b.classList.toggle("is-active", b.dataset.nshMode === nshSettings.mode);
+  });
+  const setPill = document.getElementById("nsh-set-pill-mode");
+  if (setPill) setPill.value = nshSettings.pillMode;
+  const setCrop = document.getElementById("nsh-set-crop");
+  if (setCrop) setCrop.checked = Boolean(nshSettings.cropYt);
+  const setAuto = document.getElementById("nsh-set-autohide");
+  if (setAuto) setAuto.checked = Boolean(nshSettings.autoHideHud);
+  const setNq = document.getElementById("nsh-set-nq");
+  if (setNq) setNq.checked = Boolean(nshSettings.includeNq);
+  const setBg = document.getElementById("nsh-set-bgplay");
+  if (setBg) setBg.checked = Boolean(nshSettings.bgPlay);
+
+  if (nshCurrentCard) updateNshOverlayForCard(nshCurrentCard);
+}
+
+function applyNshAudioState() {
+  if (!nshYtPlayer || !nshYtReady) return;
+  try {
+    nshYtPlayer.setVolume(Math.max(0, Math.min(100, Number(nshSettings.volume) || 80)));
+    if (nshSettings.audioMuted) nshYtPlayer.mute();
+    else nshYtPlayer.unMute();
+  } catch {}
+}
+
+function wakeNshHud() {
+  const stage = document.getElementById("nsh-stage");
+  if (!stage) return;
+  stage.classList.remove("is-hud-hidden");
+  clearTimeout(nshHudHideTimer);
+  if (!nshSettings.autoHideHud) return;
+  const settingsOpen = document.getElementById("nsh-settings-panel")?.style.display === "block";
+  if (settingsOpen) return;
+  nshHudHideTimer = setTimeout(() => {
+    const panelOpen = document.getElementById("nsh-settings-panel")?.style.display === "block";
+    if (!panelOpen && nshSettings.autoHideHud) {
+      stage.classList.add("is-hud-hidden");
+    }
+  }, 3000);
+}
+
+function advanceNshTrack({ reason = "ended" } = {}) {
+  if (!nshActive) return;
+  // If UTC day rolled over in live mode, regenerate daily 24/7 random order
+  if (nshSettings.mode === "live") {
+    const d = new Date();
+    const todayKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    if (todayKey !== nshCurrentDayKey) {
+      const slot = computeNshLiveSlot();
+      nshCurrentOrder = slot.order;
+      nshCurrentIdx = slot.index;
+      nshCurrentDayKey = slot.dayKey;
+      playNshAtIndex(nshCurrentIdx, slot.startSec);
+      return;
+    }
+  }
+  if (!nshCurrentOrder.length) {
+    rebuildNshQueue({ startLive: nshSettings.mode === "live" });
+    return;
+  }
+  nshCurrentIdx = (nshCurrentIdx + 1) % nshCurrentOrder.length;
+  playNshAtIndex(nshCurrentIdx, 0);
+}
+
+function rebuildNshQueue({ startLive = false } = {}) {
+  if (startLive || nshSettings.mode === "live") {
+    const slot = computeNshLiveSlot();
+    nshCurrentOrder = slot.order;
+    nshCurrentIdx = slot.index;
+    nshCurrentDayKey = slot.dayKey;
+    playNshAtIndex(nshCurrentIdx, slot.startSec);
+  } else {
+    const pool = getNshMainContestPool({ ignoreFilters: false });
+    nshCurrentOrder = buildNshSeededOrder(pool, `personal-${Date.now()}-${Math.random()}`);
+    nshCurrentIdx = 0;
+    nshCurrentDayKey = "";
+    playNshAtIndex(0, 0);
+  }
+}
+
+async function ensureNshYtPlayer(initialVideoId, startSec = 0) {
+  const apiOk = await ensureBlindYtApi();
+  if (!apiOk || !window.YT || !window.YT.Player) {
+    toast("Не удалось загрузить YouTube плеер. Проверьте подключение.");
+    return false;
+  }
+  if (nshYtPlayer && nshYtReady) {
+    try {
+      nshYtPlayer.loadVideoById({ videoId: initialVideoId, startSeconds: Math.max(0, Math.floor(startSec || 0)) });
+      applyNshAudioState();
+      return true;
+    } catch {}
+  }
+
+  const mount = document.getElementById("nsh-yt-mount");
+  if (!mount) return false;
+  mount.innerHTML = '<div id="nsh-yt-iframe"></div>';
+
+  return new Promise((resolve) => {
+    nshYtReady = false;
+    try {
+      nshYtPlayer = new window.YT.Player("nsh-yt-iframe", {
+        width: "100%",
+        height: "100%",
+        videoId: initialVideoId,
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          iv_load_policy: 3,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          start: Math.max(0, Math.floor(startSec || 0)),
+          origin: window.location.origin && window.location.origin.startsWith("http") ? window.location.origin : undefined
+        },
+        events: {
+          onReady: (ev) => {
+            nshYtReady = true;
+            try {
+              ev.target.setVolume(Math.max(0, Math.min(100, Number(nshSettings.volume) || 80)));
+              if (nshSettings.audioMuted) ev.target.mute();
+              else ev.target.unMute();
+              ev.target.playVideo();
+              // Detect browser autoplay audio block after a short delay
+              setTimeout(() => {
+                if (!nshActive || !nshYtPlayer) return;
+                const st = typeof nshYtPlayer.getPlayerState === "function" ? nshYtPlayer.getPlayerState() : -1;
+                if (st !== 1 && st !== 3) {
+                  // Browser blocked unmuted autoplay -> start muted and show one-click unmute button
+                  try {
+                    nshYtPlayer.mute();
+                    nshYtPlayer.playVideo();
+                    const btn = document.getElementById("nsh-autoplay-unmute");
+                    if (btn && !nshSettings.audioMuted) btn.style.display = "inline-flex";
+                  } catch {}
+                }
+              }, 1400);
+            } catch {}
+            resolve(true);
+          },
+          onStateChange: (ev) => {
+            if (!nshActive) return;
+            const YTState = window.YT?.PlayerState || {};
+            if (ev.data === YTState.PLAYING) {
+              nshConsecutiveErrors = 0;
+              clearTimeout(nshStallWatchTimer);
+              // Check if deterministic start offset exceeded real video duration
+              try {
+                const dur = Number(ev.target.getDuration?.() || 0);
+                const cur = Number(ev.target.getCurrentTime?.() || 0);
+                if (dur > 10 && nshPendingStartSec > 0 && cur >= dur - 2.5) {
+                  nshPendingStartSec = 0;
+                  advanceNshTrack({ reason: "slot_past_end" });
+                  return;
+                }
+              } catch {}
+              nshPendingStartSec = 0;
+              // Keep curtain briefly (950ms) after playback starts so YouTube title bar fades out completely
+              showNshCurtain(950);
+            } else if (ev.data === YTState.ENDED) {
+              showNshCurtain(1800);
+              advanceNshTrack({ reason: "ended" });
+            }
+          },
+          onError: () => {
+            if (!nshActive) return;
+            nshConsecutiveErrors++;
+            clearTimeout(nshStallWatchTimer);
+            if (nshConsecutiveErrors >= 12) {
+              hideNshCurtain();
+              toast("Несколько видео подряд недоступны для встраивания. Попробуйте позже.");
+              return;
+            }
+            showNshCurtain(1800);
+            setTimeout(() => advanceNshTrack({ reason: "error" }), 450);
+          }
+        }
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function playNshAtIndex(idx, startSec = 0) {
+  if (!nshCurrentOrder.length) return;
+  const safeIdx = ((idx % nshCurrentOrder.length) + nshCurrentOrder.length) % nshCurrentOrder.length;
+  nshCurrentIdx = safeIdx;
+  const card = nshCurrentOrder[safeIdx];
+  if (!card || !card.youtubeId) {
+    advanceNshTrack({ reason: "no_yt" });
+    return;
+  }
+
+  nshCurrentCard = card;
+  nshPendingStartSec = Math.max(0, Math.floor(startSec || 0));
+  showNshCurtain(3500);
+  updateNshOverlayForCard(card);
+
+  clearTimeout(nshStallWatchTimer);
+  nshStallWatchTimer = setTimeout(() => {
+    if (!nshActive || !nshYtPlayer) return;
+    const st = typeof nshYtPlayer.getPlayerState === "function" ? nshYtPlayer.getPlayerState() : -1;
+    if (st === -1 || st === 5) {
+      advanceNshTrack({ reason: "stall" });
+    }
+  }, 9000);
+
+  await ensureNshYtPlayer(card.youtubeId, nshPendingStartSec);
+}
+
+function toggleNshFullscreen() {
+  const stage = document.getElementById("nsh-stage");
+  if (!stage) return;
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl === stage) {
+    if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  } else {
+    if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+    else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
+  }
+}
+
+function onEnterNonStopHitsTab() {
+  nshActive = true;
+  updateNshResponsiveScale();
+  syncNshControlsUI();
+  wakeNshHud();
+
+  if (nshYtPlayer && nshYtReady && nshCurrentCard) {
+    if (nshSettings.mode === "live") {
+      rebuildNshQueue({ startLive: true });
+    } else {
+      try { nshYtPlayer.playVideo(); } catch {}
+    }
+  } else {
+    rebuildNshQueue({ startLive: nshSettings.mode === "live" });
+  }
+}
+
+function onLeaveNonStopHitsTab() {
+  if (nshSettings.bgPlay) return;
+  nshActive = false;
+  clearTimeout(nshStallWatchTimer);
+  clearTimeout(nshCurtainTimer);
+  try { nshYtPlayer?.pauseVideo?.(); } catch {}
+}
+
+function bindNonStopHits() {
+  loadNshSettings();
+
+  const seasonsWrap = document.getElementById("nsh-seasons-checks");
+  if (seasonsWrap) {
+    const availSeasons = [...new Set((ALL_CARDS || []).filter(c => !c.isNationalFinal && c.youtubeId).map(c => Number(c.season)))].sort((a, b) => a - b);
+    const list = availSeasons.length ? availSeasons : [1, 2, 3, 4, 5, 6, 7, 8];
+    seasonsWrap.innerHTML = list.map(s => `
+      <label class="nsh-season-chip">
+        <input type="checkbox" value="${s}" ${nshSettings.seasons.includes(s) ? "checked" : ""} />
+        <span>S${s}</span>
+      </label>
+    `).join("");
+    seasonsWrap.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.addEventListener("change", () => {
+        const picked = [...seasonsWrap.querySelectorAll('input[type="checkbox"]:checked')].map(el => Number(el.value));
+        nshSettings.seasons = picked.length ? picked : [Number(cb.value)];
+        if (!picked.length) cb.checked = true;
+        saveNshSettings();
+        syncNshControlsUI();
+        if (nshActive && nshSettings.mode === "personal") rebuildNshQueue({ startLive: false });
+      });
+    });
+  }
+
+  const stage = document.getElementById("nsh-stage");
+  if (stage) {
+    stage.addEventListener("mousemove", wakeNshHud);
+    stage.addEventListener("touchstart", wakeNshHud, { passive: true });
+    if (typeof ResizeObserver !== "undefined") {
+      nshResizeObs = new ResizeObserver(() => updateNshResponsiveScale());
+      nshResizeObs.observe(stage);
+    }
+  }
+  window.addEventListener("resize", updateNshResponsiveScale);
+  document.addEventListener("fullscreenchange", () => {
+    updateNshResponsiveScale();
+    syncNshControlsUI();
+    wakeNshHud();
+  });
+  document.addEventListener("webkitfullscreenchange", () => {
+    updateNshResponsiveScale();
+    syncNshControlsUI();
+    wakeNshHud();
+  });
+
+  document.getElementById("nsh-shield")?.addEventListener("dblclick", toggleNshFullscreen);
+  document.getElementById("nsh-shield")?.addEventListener("click", () => {
+    const panel = document.getElementById("nsh-settings-panel");
+    if (panel && panel.style.display === "block") panel.style.display = "none";
+    wakeNshHud();
+  });
+
+  document.getElementById("nsh-fs-btn")?.addEventListener("click", toggleNshFullscreen);
+  document.getElementById("nsh-head-fs-btn")?.addEventListener("click", toggleNshFullscreen);
+
+  document.getElementById("nsh-autoplay-unmute")?.addEventListener("click", () => {
+    nshSettings.audioMuted = false;
+    saveNshSettings();
+    applyNshAudioState();
+    try { nshYtPlayer?.playVideo?.(); } catch {}
+    const btn = document.getElementById("nsh-autoplay-unmute");
+    if (btn) btn.style.display = "none";
+    syncNshControlsUI();
+  });
+
+  document.getElementById("nsh-mute-audio-btn")?.addEventListener("click", () => {
+    nshSettings.audioMuted = !nshSettings.audioMuted;
+    saveNshSettings();
+    applyNshAudioState();
+    const unmutePrompt = document.getElementById("nsh-autoplay-unmute");
+    if (unmutePrompt && !nshSettings.audioMuted) unmutePrompt.style.display = "none";
+    syncNshControlsUI();
+    wakeNshHud();
+  });
+
+  document.getElementById("nsh-vol-slider")?.addEventListener("input", (e) => {
+    const v = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+    nshSettings.volume = v;
+    if (v === 0) nshSettings.audioMuted = true;
+    else if (nshSettings.audioMuted) nshSettings.audioMuted = false;
+    saveNshSettings();
+    applyNshAudioState();
+    syncNshControlsUI();
+  });
+
+  document.getElementById("nsh-mute-video-btn")?.addEventListener("click", () => {
+    nshSettings.videoMuted = !nshSettings.videoMuted;
+    saveNshSettings();
+    syncNshControlsUI();
+    wakeNshHud();
+  });
+
+  document.getElementById("nsh-sync-btn")?.addEventListener("click", () => {
+    rebuildNshQueue({ startLive: true });
+    toast("📡 Синхронизировано с прямым эфиром 24/7!");
+    wakeNshHud();
+  });
+
+  document.getElementById("nsh-next-btn")?.addEventListener("click", () => {
+    if (nshSettings.mode !== "personal") return;
+    advanceNshTrack({ reason: "skip" });
+    wakeNshHud();
+  });
+
+  const panel = document.getElementById("nsh-settings-panel");
+  document.getElementById("nsh-settings-btn")?.addEventListener("click", () => {
+    if (!panel) return;
+    panel.style.display = panel.style.display === "block" ? "none" : "block";
+    wakeNshHud();
+  });
+  document.getElementById("nsh-settings-close")?.addEventListener("click", () => {
+    if (panel) panel.style.display = "none";
+    wakeNshHud();
+  });
+
+  document.querySelectorAll("[data-nsh-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const nextMode = btn.dataset.nshMode === "personal" ? "personal" : "live";
+      if (nshSettings.mode === nextMode) return;
+      nshSettings.mode = nextMode;
+      saveNshSettings();
+      syncNshControlsUI();
+      if (nshActive) rebuildNshQueue({ startLive: nextMode === "live" });
+    });
+  });
+
+  document.getElementById("nsh-set-pill-mode")?.addEventListener("change", (e) => {
+    nshSettings.pillMode = e.target.value;
+    saveNshSettings();
+    syncNshControlsUI();
+  });
+  document.getElementById("nsh-set-crop")?.addEventListener("change", (e) => {
+    nshSettings.cropYt = Boolean(e.target.checked);
+    saveNshSettings();
+    syncNshControlsUI();
+  });
+  document.getElementById("nsh-set-autohide")?.addEventListener("change", (e) => {
+    nshSettings.autoHideHud = Boolean(e.target.checked);
+    saveNshSettings();
+    syncNshControlsUI();
+    wakeNshHud();
+  });
+  document.getElementById("nsh-set-nq")?.addEventListener("change", (e) => {
+    nshSettings.includeNq = Boolean(e.target.checked);
+    saveNshSettings();
+    syncNshControlsUI();
+    if (nshActive && nshSettings.mode === "personal") rebuildNshQueue({ startLive: false });
+  });
+  document.getElementById("nsh-set-bgplay")?.addEventListener("change", (e) => {
+    nshSettings.bgPlay = Boolean(e.target.checked);
+    saveNshSettings();
+  });
+
+  syncNshControlsUI();
+  updateNshResponsiveScale();
+
+  // If user landed directly on /NonStopHits route, boot immediately!
+  if (document.getElementById("sec-nonstop")?.classList.contains("active")) {
+    onEnterNonStopHitsTab();
+  }
+}
+
+bindNonStopHits();
