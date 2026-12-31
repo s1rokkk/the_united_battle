@@ -245,21 +245,80 @@ export async function getCurrentUser() {
   return data?.user || null;
 }
 
-export async function loadCloudProfile(userId) {
+const UNSUPPORTED_PROFILE_COLUMNS = new Set();
+const OPTIONAL_PROFILE_COLUMNS = [
+  "avatar_url",
+  "pack_counts",
+  "total_packs",
+  "card_upgrades",
+  "ud",
+  "last_ip",
+  "known_ips",
+  "device_id",
+  "device_fp",
+  "device_info",
+  "last_seen_at",
+  "last_daily_msk",
+  "daily_streak",
+  "free_drops_msk",
+  "free_drops_used"
+];
+
+export async function loadCloudProfileDetailed(userId) {
   const client = await initSupabase();
-  if (!client || !userId) return null;
-  const { data, error } = await client
-    .from("profiles")
-    .select("*")
-    .eq("id", userId)
-    .single();
-  if (error) return null;
-  return data;
+  if (!client || !userId) return { status: "error", profile: null, error: new Error("offline") };
+
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { data, error } = await client
+        .from("profiles")
+        .select("*")
+        .eq("id", userId)
+        .maybeSingle();
+      if (!error) {
+        return data
+          ? { status: "ok", profile: data, error: null }
+          : { status: "not_found", profile: null, error: null };
+      }
+      lastError = error;
+    } catch (err) {
+      lastError = err;
+    }
+    if (attempt === 0) await new Promise(r => setTimeout(r, 350));
+  }
+  return { status: "error", profile: null, error: lastError };
+}
+
+export async function loadCloudProfile(userId) {
+  const res = await loadCloudProfileDetailed(userId);
+  return res.profile || null;
+}
+
+function detectMissingProfileColumn(error, payload) {
+  const msg = String(error?.message || error?.details || error?.hint || "");
+  if (!msg) return null;
+
+  // PostgREST schema cache error: "Could not find the 'avatar_url' column of 'profiles' in the schema cache"
+  const m1 = msg.match(/'([a-zA-Z0-9_]+)'\s+column/i);
+  if (m1 && Object.prototype.hasOwnProperty.call(payload, m1[1])) return m1[1];
+
+  // Postgres error: column "pack_counts" of relation "profiles" does not exist
+  const m2 = msg.match(/column\s+"?([a-zA-Z0-9_]+)"?\s+(?:of|does)/i);
+  if (m2 && Object.prototype.hasOwnProperty.call(payload, m2[1])) return m2[1];
+
+  // Fallback match against known optional columns mentioned in error text
+  for (const col of OPTIONAL_PROFILE_COLUMNS) {
+    if (Object.prototype.hasOwnProperty.call(payload, col) && msg.toLowerCase().includes(col)) {
+      return col;
+    }
+  }
+  return null;
 }
 
 export async function saveCloudProfile(userId, state) {
   const client = await initSupabase();
-  if (!client || !userId) return;
+  if (!client || !userId) return { ok: false, error: new Error("offline") };
   const nowIso = new Date().toISOString();
   const inv = Array.isArray(state.packInventory) ? state.packInventory : [];
   const payload = {
@@ -289,17 +348,41 @@ export async function saveCloudProfile(userId, state) {
   if (state.deviceInfo) payload.device_info = state.deviceInfo;
   payload.last_seen_at = nowIso;
 
-  const { error } = await client.from("profiles").upsert(payload);
-  if (error && /pack_counts|total_packs|avatar_url/i.test(error.message || "")) {
-    if (/pack_counts|total_packs/i.test(error.message || "")) {
-      delete payload.pack_counts;
-      delete payload.total_packs;
-    }
-    if (/avatar_url/i.test(error.message || "")) {
-      delete payload.avatar_url;
-    }
-    await client.from("profiles").upsert(payload);
+  // Pre-strip columns already known to be absent in this Supabase project's schema
+  for (const badCol of UNSUPPORTED_PROFILE_COLUMNS) {
+    delete payload[badCol];
   }
+
+  let lastError = null;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      const { error } = await client.from("profiles").upsert(payload);
+      if (!error) {
+        return { ok: true, updatedAt: nowIso };
+      }
+      lastError = error;
+
+      const missingCol = detectMissingProfileColumn(error, payload);
+      if (missingCol && missingCol !== "id" && missingCol !== "username" && missingCol !== "coins") {
+        UNSUPPORTED_PROFILE_COLUMNS.add(missingCol);
+        delete payload[missingCol];
+        continue;
+      }
+
+      // If avatar_url is oversized (413 / payload too large), strip it and retry once
+      if (payload.avatar_url && /413|too large|payload|size|limit/i.test(String(error.message || ""))) {
+        delete payload.avatar_url;
+        continue;
+      }
+
+      break;
+    } catch (err) {
+      lastError = err;
+      break;
+    }
+  }
+  console.warn("saveCloudProfile failed:", lastError);
+  return { ok: false, error: lastError };
 }
 
 export async function fetchLeaderboard() {

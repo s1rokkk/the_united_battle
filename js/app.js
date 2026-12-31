@@ -23,6 +23,7 @@ import {
   signUpUsername,
   signOutUser,
   loadCloudProfile,
+  loadCloudProfileDetailed,
   saveCloudProfile,
   fetchLeaderboard,
   fetchAllProfilesAdmin,
@@ -939,24 +940,116 @@ function syncCurrentToLocalDB() {
   }
 }
 
-function saveState() {
-  ensureMskDailyFreshness();
-  if (!state.claimedCollectionSets || typeof state.claimedCollectionSets !== "object") {
-    state.claimedCollectionSets = {};
+const CLOUD_DIRTY_KEY = "ub_cloud_dirty_v1";
+let _cloudSaveInFlight = false;
+let _cloudSaveQueued = null;
+let _cloudSaveWaiters = [];
+let _cloudRetryTimer = null;
+let _cloudRetryCount = 0;
+
+function markCloudDirty(userId, ts) {
+  if (!userId) return;
+  try {
+    localStorage.setItem(CLOUD_DIRTY_KEY, JSON.stringify({ userId, ts: Number(ts || Date.now()) }));
+  } catch {}
+}
+
+function getCloudDirty(userId) {
+  try {
+    const raw = localStorage.getItem(CLOUD_DIRTY_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (obj && obj.userId === userId) return obj;
+  } catch {}
+  return null;
+}
+
+function clearCloudDirty(userId, syncedTs) {
+  try {
+    const cur = getCloudDirty(userId);
+    if (!cur) return;
+    if (!syncedTs || Number(cur.ts || 0) <= Number(syncedTs)) {
+      localStorage.removeItem(CLOUD_DIRTY_KEY);
+    }
+  } catch {}
+}
+
+function cloneStateForCloud(st) {
+  try {
+    return JSON.parse(JSON.stringify(st));
+  } catch {
+    return { ...st };
   }
-  if (!Array.isArray(state.packInventory)) {
-    state.packInventory = [];
+}
+
+function resolveCloudWaiters() {
+  if (_cloudSaveInFlight || _cloudSaveQueued) return;
+  const list = _cloudSaveWaiters;
+  _cloudSaveWaiters = [];
+  list.forEach(fn => { try { fn(); } catch {} });
+}
+
+function enqueueCloudSave(userId) {
+  if (!userId) return;
+  _cloudSaveQueued = {
+    userId,
+    snapshot: cloneStateForCloud(state),
+    ts: Number(state._localUpdatedAt || Date.now())
+  };
+  if (_cloudRetryTimer) {
+    clearTimeout(_cloudRetryTimer);
+    _cloudRetryTimer = null;
   }
-  state.quests.claimedCollectionSets = state.claimedCollectionSets;
-  state.quests.packInventory = state.packInventory;
-  if (state.avatarDataUrl) state.quests.avatarUrl = state.avatarDataUrl;
-  else delete state.quests.avatarUrl;
-  if (state.lastUsernameChangeAt) state.quests.lastUsernameChangeAt = state.lastUsernameChangeAt;
-  localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
-  syncCurrentToLocalDB();
-  if (CURRENT_USER) {
-    saveCloudProfile(CURRENT_USER.id, state).catch(() => {});
+  if (!_cloudSaveInFlight) {
+    drainCloudSaveQueue();
   }
+}
+
+async function drainCloudSaveQueue() {
+  if (_cloudSaveInFlight) return;
+  _cloudSaveInFlight = true;
+  try {
+    while (_cloudSaveQueued) {
+      const job = _cloudSaveQueued;
+      _cloudSaveQueued = null;
+      const res = await saveCloudProfile(job.userId, job.snapshot);
+      if (res && res.ok) {
+        _cloudRetryCount = 0;
+        clearCloudDirty(job.userId, job.ts);
+      } else {
+        // Keep dirty flag so progress is never lost on reload; schedule bounded retry
+        markCloudDirty(job.userId, job.ts);
+        if (_cloudRetryCount < 3 && !_cloudSaveQueued) {
+          _cloudRetryCount++;
+          const delay = _cloudRetryCount * 3500;
+          _cloudRetryTimer = setTimeout(() => {
+            _cloudRetryTimer = null;
+            if (CURRENT_USER && CURRENT_USER.id === job.userId && getCloudDirty(job.userId)) {
+              enqueueCloudSave(job.userId);
+            }
+          }, delay);
+        }
+      }
+    }
+  } finally {
+    _cloudSaveInFlight = false;
+    resolveCloudWaiters();
+  }
+}
+
+async function flushCloudSave(timeoutMs = 4000) {
+  if (!CURRENT_USER) return;
+  if (!_cloudSaveInFlight && !_cloudSaveQueued && getCloudDirty(CURRENT_USER.id)) {
+    enqueueCloudSave(CURRENT_USER.id);
+  }
+  if (!_cloudSaveInFlight && !_cloudSaveQueued) return;
+  await Promise.race([
+    new Promise(resolve => _cloudSaveWaiters.push(resolve)),
+    new Promise(resolve => setTimeout(resolve, timeoutMs))
+  ]);
+}
+
+function refreshAllStateUI() {
   updateTopbar();
   updateHeroStats();
   updateDailyNotificationDot();
@@ -977,6 +1070,71 @@ function saveState() {
   if (typeof syncUnitedPassUI === "function") syncUnitedPassUI();
   if (typeof renderTimeRewardUI === "function") renderTimeRewardUI();
 }
+
+function saveState({ skipCloud = false } = {}) {
+  ensureMskDailyFreshness();
+  if (!state.claimedCollectionSets || typeof state.claimedCollectionSets !== "object") {
+    state.claimedCollectionSets = {};
+  }
+  if (!Array.isArray(state.packInventory)) {
+    state.packInventory = [];
+  }
+  state.quests.claimedCollectionSets = state.claimedCollectionSets;
+  state.quests.packInventory = state.packInventory;
+  if (state.avatarDataUrl) state.quests.avatarUrl = state.avatarDataUrl;
+  else delete state.quests.avatarUrl;
+  if (state.lastUsernameChangeAt) state.quests.lastUsernameChangeAt = state.lastUsernameChangeAt;
+  if (CURRENT_USER) {
+    state._ownerId = CURRENT_USER.id;
+    state._localUpdatedAt = Date.now();
+  }
+  try {
+    localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
+  } catch {}
+  syncCurrentToLocalDB();
+  if (CURRENT_USER && !skipCloud) {
+    markCloudDirty(CURRENT_USER.id, state._localUpdatedAt);
+    enqueueCloudSave(CURRENT_USER.id);
+  }
+  refreshAllStateUI();
+}
+
+// Cross-tab state sync & safe cloud flush when hiding/leaving tab (v3.8.1)
+window.addEventListener("storage", (e) => {
+  if (e.key !== LOCAL_STATE_KEY || !e.newValue) return;
+  try {
+    const incoming = JSON.parse(e.newValue);
+    if (!incoming || typeof incoming !== "object") return;
+    if (CURRENT_USER && incoming._ownerId && incoming._ownerId !== CURRENT_USER.id) return;
+    const inTs = Number(incoming._localUpdatedAt || 0);
+    const curTs = Number(state._localUpdatedAt || 0);
+    if (inTs && inTs < curTs) return;
+    if (_cloudRetryTimer) { clearTimeout(_cloudRetryTimer); _cloudRetryTimer = null; }
+    if (_cloudSaveQueued && Number(_cloudSaveQueued.ts || 0) <= inTs) {
+      _cloudSaveQueued = null;
+    }
+    state = {
+      ...state,
+      ...incoming,
+      packInventory: Array.isArray(incoming.packInventory) ? incoming.packInventory : (Array.isArray(incoming.quests?.packInventory) ? incoming.quests.packInventory : []),
+      claimedCollectionSets: incoming.claimedCollectionSets || incoming.quests?.claimedCollectionSets || {},
+      cardUpgrades: incoming.cardUpgrades || {},
+      quests: incoming.quests || state.quests
+    };
+    refreshAllStateUI();
+  } catch {}
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && CURRENT_USER) {
+    flushCloudSave(2500).catch(() => {});
+  }
+});
+window.addEventListener("pagehide", () => {
+  if (CURRENT_USER) {
+    flushCloudSave(2000).catch(() => {});
+  }
+});
 
 function loadLocalState() {
   try {
@@ -3435,7 +3593,7 @@ async function claimPendingAdminGrants({ silentEmpty = true, forceReloadProfile 
     const grants = await claimMyAdminGrants();
     if (!grants.length) {
       // Fallback: if schema.sql hasn't been deployed yet and admin sent forceReload broadcast
-      if (forceReloadProfile) {
+      if (forceReloadProfile && !getCloudDirty(CURRENT_USER.id)) {
         const fresh = await loadCloudProfile(CURRENT_USER.id);
         if (fresh) {
           let changed = false;
@@ -3992,6 +4150,9 @@ function bindModals() {
 
   document.getElementById("auth-logout-btn").addEventListener("click", async () => {
     stopLiveGrantListener();
+    try { await flushCloudSave(3500); } catch {}
+    if (_cloudRetryTimer) { clearTimeout(_cloudRetryTimer); _cloudRetryTimer = null; }
+    _cloudSaveQueued = null;
     await signOutUser();
     CURRENT_USER = null;
     state.username = t("profileGuest");
@@ -4083,7 +4244,30 @@ function renderAuthModalState() {
 async function handleCloudUserSignedIn(user) {
   await refreshClientIdentity();
   CURRENT_USER = user;
-  const profile = await loadCloudProfile(user.id);
+  const loadRes = await loadCloudProfileDetailed(user.id);
+
+  // Protect cloud profile if Supabase had a transient network/server error
+  if (loadRes.status === "error") {
+    const fallbackName = user.user_metadata?.username || "";
+    const localBelongsToUser =
+      state._ownerId === user.id ||
+      (fallbackName && state.username && state.username.toLowerCase() === fallbackName.toLowerCase());
+    if (localBelongsToUser) {
+      state.isLoggedIn = true;
+      state._ownerId = user.id;
+      saveState({ skipCloud: true });
+      renderPacks();
+      renderCollection();
+      renderSquad();
+      toast("⚠️ Нет связи с сервером — открыта локальная копия профиля. Данные защищены от сброса.");
+      return true;
+    }
+    CURRENT_USER = null;
+    toast("⚠️ Ошибка загрузки профиля из облака. Проверьте интернет и обновите страницу.");
+    return false;
+  }
+
+  const profile = loadRes.profile;
   if (profile) {
     const uname = profile.username || user.user_metadata?.username || "Игрок";
     if (profile.is_banned && !isSuperAdminName(uname)) {
@@ -4093,43 +4277,76 @@ async function handleCloudUserSignedIn(user) {
       state.isLoggedIn = false;
       state.isAdmin = false;
       state.isBanned = false;
-      saveState();
+      saveState({ skipCloud: true });
       toast("🚫 Ваш аккаунт заблокирован администратором (нарушение правил / второй аккаунт).");
       return false;
     }
+
+    // Check if this browser holds unsynced newer progress for THIS EXACT user (e.g. prior failed cloud upsert)
+    const dirty = getCloudDirty(user.id);
+    const localBelongsToUser =
+      state._ownerId === user.id ||
+      (state.isLoggedIn && state.username && state.username.toLowerCase() === uname.toLowerCase());
+    const cloudUpdatedMs = Date.parse(profile.updated_at || "") || 0;
+    const localUpdatedMs = Number(dirty?.ts || state._localUpdatedAt || 0);
+    const preserveUnsyncedLocal = Boolean(dirty && localBelongsToUser && localUpdatedMs > cloudUpdatedMs + 1500);
+
     state.username = uname;
+    state._ownerId = user.id;
     state.lastUsernameChangeAt = profile.last_username_change_at || profile.quests_data?.lastUsernameChangeAt || null;
     state.isLoggedIn = true;
     state.isAdmin = Boolean(profile.is_admin || isSuperAdminName(state.username));
     state.isBanned = false;
-    state.coins = profile.coins ?? APP_CONFIG.STARTING_COINS;
-    state.ud = Number(profile.ud || 0);
-    state.collection = Array.isArray(profile.collection) ? profile.collection : [];
-    state.cardUpgrades = profile.card_upgrades || {};
-    state.squad = Array.isArray(profile.squad) && profile.squad.length === 5 ? profile.squad : [null, null, null, null, null];
-    state.wins = profile.wins || 0;
-    state.losses = profile.losses || 0;
-    state.lastDailyMsk = profile.last_daily_msk || null;
-    state.dailyStreak = profile.daily_streak || 0;
-    state.freeDropsMsk = profile.free_drops_msk || null;
-    state.freeDropsUsed = profile.free_drops_used || 0;
-    state.quests = profile.quests_data || state.quests;
-    state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
-    state.avatarDataUrl = profile.avatar_url || state.quests?.avatarUrl || state.avatarDataUrl || "";
-    if (Array.isArray(state.quests?.packInventory) && state.quests.packInventory.length > 0) {
-      state.packInventory = [...state.quests.packInventory];
-    } else if (profile.pack_counts && typeof profile.pack_counts === "object") {
-      state.packInventory = expandPackCounts(profile.pack_counts);
-    } else {
-      state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
+
+    if (!preserveUnsyncedLocal) {
+      state.coins = profile.coins ?? APP_CONFIG.STARTING_COINS;
+      state.ud = Number(profile.ud || 0);
+      state.collection = Array.isArray(profile.collection) ? profile.collection : [];
+      state.cardUpgrades = profile.card_upgrades || {};
+      state.squad = Array.isArray(profile.squad) && profile.squad.length === 5 ? profile.squad : [null, null, null, null, null];
+      state.wins = profile.wins || 0;
+      state.losses = profile.losses || 0;
+      state.lastDailyMsk = profile.last_daily_msk || null;
+      state.dailyStreak = profile.daily_streak || 0;
+      state.freeDropsMsk = profile.free_drops_msk || null;
+      state.freeDropsUsed = profile.free_drops_used || 0;
+      state.quests = profile.quests_data || state.quests;
+      state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
+      state.avatarDataUrl = profile.avatar_url || state.quests?.avatarUrl || state.avatarDataUrl || "";
+      if (Array.isArray(state.quests?.packInventory) && state.quests.packInventory.length > 0) {
+        state.packInventory = [...state.quests.packInventory];
+      } else if (profile.pack_counts && typeof profile.pack_counts === "object") {
+        state.packInventory = expandPackCounts(profile.pack_counts);
+      } else {
+        state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
+      }
+      clearCloudDirty(user.id);
     }
+
     state.lastIp = CLIENT_IDENTITY.ip || profile.last_ip || "";
     state.knownIps = mergeKnownIps(profile.known_ips, state.lastIp);
     state.deviceId = CLIENT_IDENTITY.deviceId || profile.device_id || "";
     state.deviceFp = CLIENT_IDENTITY.deviceFp || profile.device_fp || "";
     state.deviceInfo = CLIENT_IDENTITY.deviceInfo || profile.device_info || "";
+
+    saveState();
+    if (preserveUnsyncedLocal) {
+      toast("🔄 Несинхронизированный прогресс сохранён и отправлен в облако!");
+    }
   } else {
+    // Genuinely new cloud account (profile row does not exist yet)
+    if (state._ownerId && state._ownerId !== user.id) {
+      state.coins = APP_CONFIG.STARTING_COINS;
+      state.ud = 0;
+      state.collection = [];
+      state.cardUpgrades = {};
+      state.packInventory = [];
+      state.squad = [null, null, null, null, null];
+      state.wins = 0;
+      state.losses = 0;
+    }
     state.username = user.user_metadata?.username || "Игрок";
+    state._ownerId = user.id;
     state.isLoggedIn = true;
     state.isAdmin = isSuperAdminName(state.username);
     state.isBanned = false;
@@ -4138,9 +4355,9 @@ async function handleCloudUserSignedIn(user) {
     state.deviceId = CLIENT_IDENTITY.deviceId || "";
     state.deviceFp = CLIENT_IDENTITY.deviceFp || "";
     state.deviceInfo = CLIENT_IDENTITY.deviceInfo || "";
-    await saveCloudProfile(user.id, state);
+    saveState();
+    await flushCloudSave(4000);
   }
-  saveState();
   renderPacks();
   renderCollection();
   renderSquad();
@@ -8487,6 +8704,11 @@ async function fetchLatestVersionInfo() {
 async function performAppUpdateReload(newVersion) {
   const btn = document.getElementById("update-reload-btn");
   if (btn) btn.disabled = true;
+  try {
+    if (typeof flushCloudSave === "function") {
+      await flushCloudSave(4000);
+    }
+  } catch {}
   try {
     if ("caches" in window) {
       const keys = await caches.keys();
