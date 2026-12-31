@@ -487,13 +487,16 @@ export async function sendAdminGrant({
   packId = null,
   packQty = 0,
   grantAllCards = false,
+  grantPassTier = null,
   note = null
 }) {
   const client = await initSupabase();
   if (!client) throw new Error("Сервер базы данных не подключён.");
 
-  // 1) Try atomic SECURITY DEFINER RPC first
-  const { data: rpcData, error: rpcError } = await client.rpc("admin_send_grant", {
+  const cleanPassTier = grantPassTier === "plus" ? "plus" : grantPassTier === "std" ? "std" : null;
+
+  // 1) Try atomic SECURITY DEFINER RPC first (with optional v3.10 pass tier parameter)
+  const rpcParams = {
     p_target_user_id: targetUserId,
     p_coins_delta: Math.trunc(Number(coinsDelta) || 0),
     p_ud_delta: Number((Number(udDelta) || 0).toFixed(2)),
@@ -501,7 +504,13 @@ export async function sendAdminGrant({
     p_pack_qty: Math.max(0, Math.trunc(Number(packQty) || 0)),
     p_grant_all_cards: Boolean(grantAllCards),
     p_note: note || null
-  });
+  };
+  if (cleanPassTier) rpcParams.p_grant_pass_tier = cleanPassTier;
+
+  let { data: rpcData, error: rpcError } = await client.rpc("admin_send_grant", rpcParams);
+  if (rpcError && cleanPassTier && (/p_grant_pass_tier|admin_send_grant/i.test(String(rpcError.message || "")) || rpcError.code === "PGRST202")) {
+    return { mode: "schema_missing", error: rpcError };
+  }
 
   if (!rpcError && rpcData) {
     pingUserInbox(targetUserId, { grantId: rpcData.id }).catch(() => {});
@@ -585,11 +594,20 @@ export async function fetchPendingGrantsAdmin() {
   const client = await initSupabase();
   if (!client) return [];
   try {
-    const { data, error } = await client
+    let { data, error } = await client
       .from("admin_grants")
-      .select("id, target_user_id, target_username, granted_by, coins_delta, ud_delta, pack_id, pack_qty, grant_all_cards, created_at")
+      .select("id, target_user_id, target_username, granted_by, coins_delta, ud_delta, pack_id, pack_qty, grant_all_cards, grant_pass_tier, created_at")
       .eq("claimed", false)
       .order("created_at", { ascending: false });
+    if (error && /grant_pass_tier/i.test(error.message || "")) {
+      const retry = await client
+        .from("admin_grants")
+        .select("id, target_user_id, target_username, granted_by, coins_delta, ud_delta, pack_id, pack_qty, grant_all_cards, created_at")
+        .eq("claimed", false)
+        .order("created_at", { ascending: false });
+      data = retry.data;
+      error = retry.error;
+    }
     if (error) return [];
     return Array.isArray(data) ? data : [];
   } catch {
@@ -1005,25 +1023,42 @@ export async function createGiftLinkCloud({
 export async function listGiftLinksCloud() {
   const client = await initSupabase();
   if (!client) return null;
-  const { data, error } = await client
+  let { data, error } = await client
     .from("gift_links")
-    .select("*")
+    .select("*, gift_link_claims(username, claimed_at)")
     .order("created_at", { ascending: false })
     .limit(40);
-  if (error) return null;
+  if (error) {
+    const retry = await client
+      .from("gift_links")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(40);
+    if (retry.error) return null;
+    data = retry.data;
+  }
   return Array.isArray(data) ? data : [];
 }
 
 export async function getGiftLinkCloud(code) {
   const client = await initSupabase();
   if (!client || !code) return null;
-  const { data, error } = await client
+  let { data, error } = await client
     .from("gift_links")
-    .select("*")
+    .select("*, gift_link_claims(username, claimed_at)")
     .ilike("code", String(code).trim())
     .limit(1)
     .maybeSingle();
-  if (error) return null;
+  if (error) {
+    const retry = await client
+      .from("gift_links")
+      .select("*")
+      .ilike("code", String(code).trim())
+      .limit(1)
+      .maybeSingle();
+    if (retry.error) return null;
+    data = retry.data;
+  }
   return data || null;
 }
 
@@ -1087,4 +1122,73 @@ export async function markGiftLinkTelegramClosedCloud(linkId) {
   if (!client || !linkId) return false;
   const { error } = await client.from("gift_links").update({ telegram_closed: true }).eq("id", linkId);
   return !error;
+}
+
+
+// ============================================================
+// v3.10: GLOBAL PROMOTIONS & DISCOUNTS CONFIG (__promo_config__)
+// ============================================================
+export async function fetchPromotionsCloud() {
+  const client = await initSupabase();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("custom_cards")
+      .select("payload, updated_at")
+      .eq("id", "__promo_config__")
+      .single();
+    if (error || !data?.payload) return null;
+    return data.payload;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePromotionsCloud(promosPayload) {
+  const client = await initSupabase();
+  if (!client) throw new Error("Database not connected");
+  const { data, error } = await client
+    .from("custom_cards")
+    .upsert({
+      id: "__promo_config__",
+      payload: promosPayload,
+      updated_at: new Date().toISOString()
+    })
+    .select()
+    .single();
+  if (error) throw error;
+
+  const ch = client.channel("ub_promo_config", {
+    config: { broadcast: { self: false, ack: false } }
+  });
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; clearTimeout(g); resolve(); } };
+    const g = setTimeout(finish, 1800);
+    ch.subscribe(async (status) => {
+      if (status === "SUBSCRIBED") {
+        try { await ch.send({ type: "broadcast", event: "promo_cfg", payload: promosPayload }); } catch {}
+        finish();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        finish();
+      }
+    });
+  });
+  try { await ch.unsubscribe(); } catch {}
+  return data?.payload || promosPayload;
+}
+
+export async function subscribeToPromotions(onUpdate) {
+  const client = await initSupabase();
+  if (!client) return () => {};
+  const ch = client.channel("ub_promo_config", {
+    config: { broadcast: { self: false } }
+  });
+  ch.on("broadcast", { event: "promo_cfg" }, (msg) => {
+    if (msg?.payload) onUpdate?.(msg.payload);
+  });
+  ch.subscribe();
+  return async () => {
+    try { await ch.unsubscribe(); } catch {}
+  };
 }

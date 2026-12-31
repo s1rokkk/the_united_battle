@@ -845,3 +845,86 @@ grant execute on function public.claim_gift_link(text) to authenticated;
 alter table public.gift_links add column if not exists telegram_message_id bigint;
 alter table public.gift_links add column if not exists telegram_channel_id text;
 alter table public.gift_links add column if not exists telegram_closed boolean not null default false;
+
+
+-- ============================================================
+-- v3.10: КТО ЗАБРАЛ GIFT-ССЫЛКУ + ВЫДАЧА UNITED PASS / PASS+ ИЗ АДМИНКИ
+-- ============================================================
+-- Разрешаем чтение списка получивших по gift-ссылке (никнеймы и время)
+drop policy if exists "Anyone can read gift link claims" on public.gift_link_claims;
+create policy "Anyone can read gift link claims"
+  on public.gift_link_claims for select
+  using (true);
+grant select on table public.gift_link_claims to anon, authenticated;
+
+-- Колонка для живой выдачи United Pass ('std') и United Pass+ ('plus')
+alter table public.admin_grants add column if not exists grant_pass_tier text;
+
+create or replace function public.admin_send_grant(
+  p_target_user_id uuid,
+  p_coins_delta integer default 0,
+  p_ud_delta numeric default 0,
+  p_pack_id text default null,
+  p_pack_qty integer default 0,
+  p_grant_all_cards boolean default false,
+  p_note text default null,
+  p_grant_pass_tier text default null
+)
+returns public.admin_grants
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin_name text;
+  v_target_name text;
+  v_row public.admin_grants;
+  v_pass_tier text := nullif(lower(trim(coalesce(p_grant_pass_tier, ''))), '');
+begin
+  if not public.is_current_user_admin() then
+    raise exception 'Permission denied: admin only';
+  end if;
+
+  if v_pass_tier is not null and v_pass_tier not in ('std', 'plus') then
+    raise exception 'Invalid pass tier: must be std or plus';
+  end if;
+
+  select username into v_admin_name from public.profiles where id = auth.uid();
+  select username into v_target_name from public.profiles where id = p_target_user_id;
+
+  if v_target_name is null then
+    raise exception 'Target user profile not found';
+  end if;
+
+  insert into public.admin_grants (
+    target_user_id,
+    target_username,
+    granted_by,
+    coins_delta,
+    ud_delta,
+    pack_id,
+    pack_qty,
+    grant_all_cards,
+    grant_pass_tier,
+    note,
+    claimed
+  ) values (
+    p_target_user_id,
+    v_target_name,
+    coalesce(v_admin_name, 'Admin'),
+    coalesce(p_coins_delta, 0),
+    coalesce(p_ud_delta, 0),
+    nullif(trim(coalesce(p_pack_id, '')), ''),
+    greatest(0, coalesce(p_pack_qty, 0)),
+    coalesce(p_grant_all_cards, false),
+    v_pass_tier,
+    p_note,
+    false
+  )
+  returning * into v_row;
+
+  return v_row;
+end;
+$$;
+
+grant execute on function public.admin_send_grant(uuid, integer, numeric, text, integer, boolean, text, text) to authenticated;

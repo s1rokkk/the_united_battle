@@ -217,17 +217,40 @@ function buildActiveCaption(link, url) {
   return lines.join("\n");
 }
 
-function buildClosedCaption(link, reason) {
+function formatClaimersLine(claims) {
+  const names = (Array.isArray(claims) ? claims : [])
+    .map((c) => (typeof c === "string" ? c : c?.username))
+    .filter(Boolean);
+  if (!names.length) return "";
+  const shown = names.slice(0, 12).map((n) => escapeHtml(n)).join(", ");
+  const extra = names.length > 12 ? ` и ещё ${names.length - 12}` : "";
+  return `🏅 <b>Забрали:</b> ${shown}${extra}`;
+}
+
+function buildClosedCaption(link, reason, claims = []) {
   const prizeTxt = describePrize(link);
+  const claimersLine = formatClaimersLine(claims);
   return [
     `🔒 <b>РАЗДАЧА ЗАВЕРШЕНА • THE UNITED BATTLE</b>`,
     link.label ? `📌 <i>${escapeHtml(link.label)}</i>` : "",
     ``,
     `🏆 <b>Приз:</b> ${escapeHtml(prizeTxt)}`,
     `👥 <b>Активаций:</b> ${link.claimed_count || 0} / ${link.max_claims}`,
+    claimersLine,
     `📌 <b>Статус:</b> ${escapeHtml(reason)}`,
     `🔑 <b>Код:</b> <code>${escapeHtml(link.code)}</code>`
   ].filter(Boolean).join("\n");
+}
+
+async function fetchClaimsForLink(linkId) {
+  try {
+    const rows = await sbFetch(
+      `gift_link_claims?link_id=eq.${encodeURIComponent(linkId)}&select=username,claimed_at&order=claimed_at.asc&limit=30`
+    );
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
 }
 
 async function sbFetch(pathAndQuery, options = {}) {
@@ -279,7 +302,8 @@ async function closeTelegramPost(link, reason) {
   const chatId = link.telegram_channel_id || TG_CHANNEL;
   const msgId = Number(link.telegram_message_id || 0);
   if (!chatId || !msgId) return;
-  const caption = buildClosedCaption(link, reason);
+  const claims = await fetchClaimsForLink(link.id);
+  const caption = buildClosedCaption(link, reason, claims);
   const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/editMessageCaption`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -726,6 +726,8 @@
         </div>
       </div>
 
+      <div id="shop-promo-banner" class="shop-promo-banner" style="display:none"></div>
+
       <div class="shop-category-head">
         <div>
           <h2 data-i18n="shopCatPacks">Паки</h2>
@@ -1506,9 +1508,82 @@
           <div class="adm-ny-controls">
             <button id="adm-pass-force-on-btn" class="btn btn-sm btn-success" type="button">🟢 Включить сезон сейчас (тест)</button>
             <button id="adm-pass-auto-btn" class="btn btn-sm btn-primary" type="button">🕒 Авто-режим (01.01–14.01 МСК)</button>
-            <button id="adm-pass-add-xp-btn" class="btn btn-sm btn-gold" type="button">+1 000 XP себе</button>
+            <button id="adm-pass-grant-std-self" class="btn btn-sm btn-primary" type="button">🎖 Выдать себе United Pass</button>
+            <button id="adm-pass-grant-plus-self" class="btn btn-sm btn-gold" type="button">👑 Выдать себе United Pass+</button>
+            <button id="adm-pass-add-xp-btn" class="btn btn-sm" type="button">+1 000 XP себе</button>
             <button id="adm-pass-reset-btn" class="btn btn-sm btn-danger" type="button">↺ Сбросить мой пасс</button>
           </div>
+          <p style="font-size:0.74rem;color:var(--muted);margin-top:8px">💡 Выдать <strong>United Pass</strong> или <strong>United Pass+</strong> любому другому игроку можно в таблице «Пользователи и роли» ниже (кнопки <code>🎖 +Pass</code> и <code>👑 +Pass+</code> — работает через живую доставку).</p>
+        </div>
+
+        <!-- v3.10: PROMOTIONS & DISCOUNTS EDITOR (РЕДАКТОР АКЦИЙ) -->
+        <div class="admin-panel-card adm-promo-card" id="adm-promos-card" style="grid-column:1/-1">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+            <div>
+              <h3 style="margin-bottom:3px">🏷️ Редактор акций и скидок</h3>
+              <p style="font-size:0.82rem;color:var(--muted)">Запускайте глобальные скидки (например −10% на паки, наборы UD или United Pass) для всех игроков в реальном времени.</p>
+            </div>
+            <span id="adm-promos-count-pill" class="econ-stat-chip">Активных акций: 0</span>
+          </div>
+
+          <div class="admin-row">
+            <div class="form-group" style="margin:0;grid-column:span 2">
+              <label for="adm-promo-title">Название акции</label>
+              <input id="adm-promo-title" class="input" type="text" maxlength="60" placeholder="Например: Выходная распродажа паков!" value="Скидка на паки" />
+            </div>
+            <div class="form-group" style="margin:0">
+              <label for="adm-promo-pct">Скидка (%)</label>
+              <input id="adm-promo-pct" class="input" type="number" min="1" max="90" value="10" />
+              <div class="gl-quick-chips">
+                <button type="button" class="btn btn-sm" data-set-promo-pct="10">-10%</button>
+                <button type="button" class="btn btn-sm" data-set-promo-pct="15">-15%</button>
+                <button type="button" class="btn btn-sm" data-set-promo-pct="20">-20%</button>
+                <button type="button" class="btn btn-sm" data-set-promo-pct="25">-25%</button>
+                <button type="button" class="btn btn-sm" data-set-promo-pct="30">-30%</button>
+                <button type="button" class="btn btn-sm" data-set-promo-pct="50">-50%</button>
+              </div>
+            </div>
+            <div class="form-group" style="margin:0">
+              <label for="adm-promo-mins">Длительность (мин, 0 = бессрочно)</label>
+              <input id="adm-promo-mins" class="input" type="number" min="0" max="525600" value="0" />
+              <div class="gl-quick-chips">
+                <button type="button" class="btn btn-sm" data-set-promo-mins="0">∞</button>
+                <button type="button" class="btn btn-sm" data-set-promo-mins="60">1ч</button>
+                <button type="button" class="btn btn-sm" data-set-promo-mins="360">6ч</button>
+                <button type="button" class="btn btn-sm" data-set-promo-mins="1440">24ч</button>
+                <button type="button" class="btn btn-sm" data-set-promo-mins="4320">3д</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="admin-row">
+            <div class="form-group" style="margin:0">
+              <label for="adm-promo-scope">Область действия акции</label>
+              <select id="adm-promo-scope" class="select">
+                <option value="all_packs" selected>Все платные паки</option>
+                <option value="selected_packs">Выбранные паки</option>
+                <option value="ud_bundles">Наборы UD (акции)</option>
+                <option value="pass">United Pass и Pass+</option>
+                <option value="all_shop">Весь магазин (Паки + UD + Pass)</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin:0;display:flex;align-items:flex-end">
+              <button id="adm-promo-create-btn" class="btn btn-gold" type="button" style="width:100%;padding:10px">⚡ Запустить акцию</button>
+            </div>
+          </div>
+
+          <div id="adm-promo-packs-wrap" class="promo-pack-checks" style="display:none">
+            <label class="filter-check"><input type="checkbox" value="rare" checked /><span>Редкий</span></label>
+            <label class="filter-check"><input type="checkbox" value="super_rare" checked /><span>Сверхредкий</span></label>
+            <label class="filter-check"><input type="checkbox" value="epic" checked /><span>Эпический</span></label>
+            <label class="filter-check"><input type="checkbox" value="mythic" checked /><span>Мифический</span></label>
+            <label class="filter-check"><input type="checkbox" value="legendary" checked /><span>Легендарный</span></label>
+            <label class="filter-check"><input type="checkbox" value="elite" checked /><span>Элитный</span></label>
+            <label class="filter-check"><input type="checkbox" value="ultra" checked /><span>Ультра (10 карт)</span></label>
+            <label class="filter-check"><input type="checkbox" value="new_year" checked /><span>Новогодний</span></label>
+          </div>
+
+          <div id="adm-promos-list" class="adm-promos-list"></div>
         </div>
 
 
@@ -2084,6 +2159,7 @@
         <div id="gift-claim-label" class="gift-claim-label"></div>
         <h3 id="gift-claim-prize" class="gift-claim-prize">Эпический пак ×1</h3>
         <div id="gift-claim-meta" class="gift-claim-meta">Осталось мест: 10 / 10 • Истекает через 59м</div>
+        <div id="gift-claim-claimers" class="gift-claim-claimers" style="display:none"></div>
         <div id="gift-claim-err" class="auth-gate-error" style="display:none;margin-top:10px"></div>
         <button id="gift-claim-confirm-btn" class="btn btn-primary" type="button" style="width:100%;margin-top:14px;padding:12px;font-size:0.96rem" data-i18n="giftClaimBtn">Забрать приз</button>
       </div>
@@ -2137,6 +2213,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.9</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.10</div>
 </body>
 </html>

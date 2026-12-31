@@ -49,7 +49,10 @@ import {
   revokeGiftLinkCloud,
   getAccessToken,
   markGiftLinkTelegramPostedCloud,
-  markGiftLinkTelegramClosedCloud
+  markGiftLinkTelegramClosedCloud,
+  fetchPromotionsCloud,
+  savePromotionsCloud,
+  subscribeToPromotions
 } from "./supabaseClient.js";
 import { renderQrToCanvas, renderShareableQrCardDataUrl } from "./qrcode.js";
 import {
@@ -1410,9 +1413,10 @@ function buyPackToInventory(pack, { currencyOverride = null } = {}) {
     state.freeDropsUsed = (state.freeDropsUsed || 0) + 1;
     addDailyQuestProgress("freeDrops", 1);
   } else {
+    const pricing = getPackEffectivePricing(pack);
     const useAlt = currencyOverride && pack.altCurrency && currencyOverride === pack.altCurrency;
     const payCur = useAlt ? pack.altCurrency : (pack.currency || "uc");
-    const payPrice = useAlt ? pack.altPrice : pack.price;
+    const payPrice = useAlt ? pricing.altFinalPrice : pricing.finalPrice;
 
     if (payCur === "ud") {
       if ((state.ud || 0) < payPrice) {
@@ -1692,16 +1696,17 @@ function renderDropSquadPicker() {
 function buyUdBundle(bundle) {
   if (!requireAuthenticated()) return;
   if (!bundle) return;
-  if (state.coins < bundle.ucCost) {
-    toast(t("notEnoughCoins")(`${bundle.ucCost} ${APP_CONFIG.CURRENCY_SYMBOL}`));
+  const { finalUcCost } = getUdBundleEffectivePricing(bundle);
+  if (state.coins < finalUcCost) {
+    toast(t("notEnoughCoins")(`${finalUcCost} ${APP_CONFIG.CURRENCY_SYMBOL}`));
     return;
   }
-  state.coins -= bundle.ucCost;
+  state.coins -= finalUcCost;
   state.ud = Number(((state.ud || 0) + bundle.ud).toFixed(2));
   saveState();
   playCoin();
   renderUdBundles();
-  toast(t("udBundleBoughtToast")(bundle.ud, bundle.ucCost));
+  toast(t("udBundleBoughtToast")(bundle.ud, finalUcCost));
 }
 
 function renderUdBundles() {
@@ -1710,14 +1715,18 @@ function renderUdBundles() {
   const frag = document.createDocumentFragment();
 
   UD_BUNDLES.forEach(bundle => {
+    const pricing = getUdBundleEffectivePricing(bundle);
     const card = document.createElement("article");
     card.className = `ud-bundle-card ${bundle.featured ? "is-featured" : ""}`;
-    const saved = bundle.normalUc - bundle.ucCost;
+    const saved = bundle.normalUc - pricing.finalUcCost;
+    const totalPct = Math.round((1 - pricing.finalUcCost / bundle.normalUc) * 100);
     const tagHtml = bundle.tagKey ? `<span class="ud-tag-pill">${escapeHtml(t(bundle.tagKey))}</span>` : "";
+    const promoPill = pricing.promoDiscountPct > 0 ? `<span class="ud-discount-pill" style="background:#ef4444;border-color:#ef4444;color:#fff">АКЦИЯ -${pricing.promoDiscountPct}%</span>` : "";
 
     card.innerHTML = `
       <div class="ud-bundle-badges">
-        <span class="ud-discount-pill">-${bundle.discountPct}%</span>
+        <span class="ud-discount-pill">-${totalPct}%</span>
+        ${promoPill}
         ${tagHtml}
       </div>
       <div class="ud-bundle-visual">
@@ -1726,11 +1735,11 @@ function renderUdBundles() {
       </div>
       <div class="ud-bundle-price-row">
         <span class="ud-bundle-old-price">${bundle.normalUc.toLocaleString()} UC</span>
-        <span class="ud-bundle-new-price">${bundle.ucCost.toLocaleString()} UC</span>
+        <span class="ud-bundle-new-price">${pricing.finalUcCost.toLocaleString()} UC</span>
       </div>
       <div class="ud-bundle-save">${escapeHtml(t("udBundleSave")(saved.toLocaleString()))}</div>
       <button class="btn ${bundle.featured ? "btn-gold" : "btn-success"} pack-buy-btn" type="button">
-        ${escapeHtml(t("buyFor")(bundle.ucCost.toLocaleString(), APP_CONFIG.CURRENCY_SYMBOL))}
+        ${escapeHtml(t("buyFor")(pricing.finalUcCost.toLocaleString(), APP_CONFIG.CURRENCY_SYMBOL))}
       </button>
     `;
     card.querySelector("button").addEventListener("click", () => buyUdBundle(bundle));
@@ -1742,31 +1751,39 @@ function renderUdBundles() {
 }
 
 function renderPacks() {
+  renderShopPromoBanner();
   const grid = document.getElementById("packs-grid");
   const frag = document.createDocumentFragment();
   const freeLeft = getFreeDropsRemaining();
 
   PACKS.forEach(pack => {
     if (pack.eventOnly === "ny_2027" && !isNewYearEventActive()) return;
+    const pricing = getPackEffectivePricing(pack);
+    const hasSale = !pack.isFree && pricing.discountPct > 0;
     const box = document.createElement("div");
-    box.className = `pack-box pack-${pack.id}`;
+    box.className = `pack-box pack-${pack.id} ${hasSale ? "has-promo" : ""}`;
     const btnClass = pack.id === "ultra" ? "btn-obsidian" : pack.id === "elite" ? "btn-ultra" : pack.id === "legendary" ? "btn-gold" : pack.isFree ? "btn-success" : "btn-primary";
     const priceSym = pack.currency === "ud" ? "UD" : APP_CONFIG.CURRENCY_SYMBOL;
 
     const actionsHtml = pack.altPrice
       ? `
         <div class="pack-dual-buy">
-          <button class="btn ${btnClass}" type="button" data-buy-cur="${pack.currency}">${pack.price} UD</button>
-          <button class="btn btn-gold" type="button" data-buy-cur="${pack.altCurrency}">${pack.altPrice.toLocaleString()} UC</button>
+          <button class="btn ${btnClass}" type="button" data-buy-cur="${pack.currency}">${hasSale ? `<span class="price-old">${pricing.origPrice}</span>${pricing.finalPrice} UD` : `${pack.price} UD`}</button>
+          <button class="btn btn-gold" type="button" data-buy-cur="${pack.altCurrency}">${hasSale ? `<span class="price-old">${pricing.altOrigPrice.toLocaleString()}</span>${pricing.altFinalPrice.toLocaleString()} UC` : `${pack.altPrice.toLocaleString()} UC`}</button>
         </div>
       `
       : `
         <button class="btn ${btnClass} pack-buy-btn" type="button" ${pack.isFree && freeLeft <= 0 ? "disabled" : ""}>
-          ${pack.isFree ? (freeLeft > 0 ? t("claimToMyPacks")(freeLeft, FREE_DROP_DAILY_LIMIT) : t("dailyLimitReached")) : t("buyFor")(pack.price, priceSym)}
+          ${pack.isFree
+            ? (freeLeft > 0 ? t("claimToMyPacks")(freeLeft, FREE_DROP_DAILY_LIMIT) : t("dailyLimitReached"))
+            : hasSale
+              ? `<span class="price-old">${pricing.origPrice.toLocaleString()}</span>${pricing.finalPrice.toLocaleString()} ${priceSym}`
+              : t("buyFor")(pack.price, priceSym)}
         </button>
       `;
 
     box.innerHTML = `
+      ${hasSale ? `<span class="pack-sale-badge">-${pricing.discountPct}%</span>` : ""}
       <div class="pack-foil">
         <img src="./assets/logo.png" alt="the united" class="pack-foil-logo" />
         <div class="pack-foil-tier">${t(pack.i18nKey)}</div>
@@ -1816,18 +1833,19 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
     state.freeDropsUsed = (state.freeDropsUsed || 0) + 1;
     addDailyQuestProgress("freeDrops", 1);
   } else if (!free) {
+    const pricing = getPackEffectivePricing(pack);
     if (pack.currency === "ud") {
-      if ((state.ud || 0) < pack.price) {
-        toast(`Need ${pack.price} UD! Swap UC to UD in the top bar.`);
+      if ((state.ud || 0) < pricing.finalPrice) {
+        toast(`Need ${pricing.finalPrice} UD! Swap UC to UD in the top bar.`);
         return;
       }
-      state.ud = Number(((state.ud || 0) - pack.price).toFixed(2));
+      state.ud = Number(((state.ud || 0) - pricing.finalPrice).toFixed(2));
     } else {
-      if (state.coins < pack.price) {
+      if (state.coins < pricing.finalPrice) {
         toast(`Not enough ${APP_CONFIG.CURRENCY_NAME}!`);
         return;
       }
-      state.coins -= pack.price;
+      state.coins -= pricing.finalPrice;
     }
     addDailyQuestProgress("paidDrops", 1);
   }
@@ -3290,6 +3308,8 @@ function renderAdminUsersTable() {
         pParts.push(`${formatPackShortName(pid)} ×${qty}`);
       });
       if (userPending.some((g) => g.grant_all_cards)) pParts.push("Все карты");
+      if (userPending.some((g) => g.grant_pass_tier === "plus")) pParts.push("👑 Pass+");
+      else if (userPending.some((g) => g.grant_pass_tier === "std")) pParts.push("🎖 Pass");
       pendingHtml = `<div class="pending-grant-badge" title="Игрок получит автоматически при входе или в реальном времени">⏳ В доставке: ${escapeHtml(pParts.join(", "))}</div>`;
     }
 
@@ -3312,11 +3332,19 @@ function renderAdminUsersTable() {
     if (isBanned) tr.className = "is-banned-row";
     else if (altInfo.isAlt) tr.className = "is-alt-row";
 
+    const uPassTier = u.quests_data?.unitedPass?.tierOwned || "free";
+    const passBadgeHtml = uPassTier === "plus"
+      ? `<span class="pass-user-badge is-plus">👑 Pass+</span>`
+      : uPassTier === "std"
+        ? `<span class="pass-user-badge is-std">🎖 Pass</span>`
+        : "";
+
     tr.innerHTML = `
       <td>
         <div class="lb-player-cell">
           ${renderPublicAvatarHtml(u.avatar_url || u.quests_data?.avatarUrl || "", u.username, "av-sm")}
           <strong>${escapeHtml(u.username)}</strong>
+          ${passBadgeHtml}
           ${isBanned ? `<span class="ban-badge">🚫 БАН</span>` : ""}
         </div>
         ${altInfo.isAlt ? `<div class="alt-warn-badge" title="${escapeHtml(altReasons.join(" | "))}">⚠️ Твинк • ${escapeHtml(altReasons.join(" • "))}</div>` : ""}
@@ -3360,6 +3388,10 @@ function renderAdminUsersTable() {
           <input class="input" type="number" min="1" max="100" value="1" data-pack-qty aria-label="Кол-во паков" />
           <button class="btn btn-sm btn-ultra" type="button" data-act="grant-packs">🎁 Выдать паки</button>
         </div>
+        <div class="user-pass-grant">
+          <button class="btn btn-sm btn-primary" type="button" data-act="grant-pass-std">🎖 +United Pass</button>
+          <button class="btn btn-sm btn-gold" type="button" data-act="grant-pass-plus">👑 +United Pass+</button>
+        </div>
       </td>
     `;
 
@@ -3377,6 +3409,12 @@ function renderAdminUsersTable() {
       const qty = Math.max(1, Math.min(100, parseInt(tr.querySelector('[data-pack-qty]')?.value, 10) || 1));
       adminModifyUser(u, "grant-packs", { packId, qty });
     });
+    tr.querySelector('[data-act="grant-pass-std"]')?.addEventListener("click", () => {
+      adminModifyUser(u, "grant-pass", { tier: "std" });
+    });
+    tr.querySelector('[data-act="grant-pass-plus"]')?.addEventListener("click", () => {
+      adminModifyUser(u, "grant-pass", { tier: "plus" });
+    });
 
     frag.appendChild(tr);
   });
@@ -3393,8 +3431,8 @@ async function adminModifyUser(targetUser, action, opts = {}) {
 
   const isSelf = targetUser.username.toLowerCase() === state.username.toLowerCase();
 
-  // Live delivery queue for coins / packs / all cards in Cloud mode!
-  const isGrantAction = action === "grant-coins" || action === "grant-packs" || action === "grant-all-cards";
+  // Live delivery queue for coins / packs / all cards / United Pass in Cloud mode!
+  const isGrantAction = action === "grant-coins" || action === "grant-packs" || action === "grant-all-cards" || action === "grant-pass";
   if (isGrantAction && targetUser._source === "cloud") {
     try {
       let coinsDelta = 0;
@@ -3402,6 +3440,7 @@ async function adminModifyUser(targetUser, action, opts = {}) {
       let packId = null;
       let packQty = 0;
       let grantAllCards = false;
+      let grantPassTier = null;
       let msg = "";
 
       if (action === "grant-coins") {
@@ -3422,6 +3461,10 @@ async function adminModifyUser(targetUser, action, opts = {}) {
       } else if (action === "grant-all-cards") {
         grantAllCards = true;
         msg = `🃏 Все ${ALL_CARDS.length} карт отправлены игроку ${targetUser.username} (живая доставка)!`;
+      } else if (action === "grant-pass") {
+        grantPassTier = opts.tier === "plus" ? "plus" : "std";
+        const tierLabel = grantPassTier === "plus" ? "👑 United Pass+" : "🎖 United Pass";
+        msg = `${tierLabel} отправлен игроку ${targetUser.username} (живая доставка)!`;
       }
 
       const res = await sendAdminGrant({
@@ -3432,7 +3475,8 @@ async function adminModifyUser(targetUser, action, opts = {}) {
         udDelta,
         packId,
         packQty,
-        grantAllCards
+        grantAllCards,
+        grantPassTier
       });
 
       if (res.mode === "live_queue") {
@@ -3475,6 +3519,17 @@ async function adminModifyUser(targetUser, action, opts = {}) {
           ALL_CARDS.forEach(c => { if (!set.has(c.id)) existing.push(c.id); });
           patch.collection = existing;
         }
+        if (grantPassTier) {
+          const baseQuests = (patch.quests_data || (targetUser.quests_data && typeof targetUser.quests_data === "object" ? { ...targetUser.quests_data } : {}));
+          const sched = getUnitedPassSchedule();
+          const curUp = (baseQuests.unitedPass && typeof baseQuests.unitedPass === "object") ? { ...baseQuests.unitedPass } : { seasonKey: sched.seasonKey, xp: 0, claimedRewards: {} };
+          if (!curUp.seasonKey) curUp.seasonKey = sched.seasonKey;
+          if (grantPassTier === "plus" || curUp.tierOwned !== "plus") {
+            curUp.tierOwned = grantPassTier;
+          }
+          baseQuests.unitedPass = curUp;
+          patch.quests_data = baseQuests;
+        }
         await updateProfileAdmin(targetUser.id, patch);
         pingUserInbox(targetUser.id, { forceReload: true }).catch(() => {});
         if (isSelf) {
@@ -3482,6 +3537,10 @@ async function adminModifyUser(targetUser, action, opts = {}) {
           if (patch.ud !== undefined) state.ud = patch.ud;
           if (patch.collection !== undefined) state.collection = patch.collection;
           if (patch.quests_data?.packInventory) state.packInventory = [...patch.quests_data.packInventory];
+          if (grantPassTier) {
+            const up = ensureUnitedPassState();
+            if (grantPassTier === "plus" || up.tierOwned !== "plus") up.tierOwned = grantPassTier;
+          }
           saveState();
           renderCollection();
           renderMyPacks();
@@ -3547,6 +3606,23 @@ async function adminModifyUser(targetUser, action, opts = {}) {
       total_packs: existingPacks.length
     };
     msg = `🎁 Выдано: ${t(packObj.i18nKey) || packObj.name} ×${qty} пользователю ${targetUser.username}!`;
+  } else if (action === "grant-pass") {
+    const grantTier = opts.tier === "plus" ? "plus" : "std";
+    const baseQuests = (targetUser.quests_data && typeof targetUser.quests_data === "object")
+      ? { ...targetUser.quests_data }
+      : (isSelf && state.quests ? { ...state.quests } : {});
+    const sched = getUnitedPassSchedule();
+    const curUp = (baseQuests.unitedPass && typeof baseQuests.unitedPass === "object")
+      ? { ...baseQuests.unitedPass }
+      : { seasonKey: sched.seasonKey, xp: 0, claimedRewards: {} };
+    if (!curUp.seasonKey) curUp.seasonKey = sched.seasonKey;
+    if (grantTier === "plus" || curUp.tierOwned !== "plus") {
+      curUp.tierOwned = grantTier;
+    }
+    baseQuests.unitedPass = curUp;
+    patch = { quests_data: baseQuests };
+    const tierLabel = grantTier === "plus" ? "👑 United Pass+" : "🎖 United Pass";
+    msg = `${tierLabel} выдан пользователю ${targetUser.username}!`;
   }
 
   try {
@@ -3615,10 +3691,18 @@ async function claimPendingAdminGrants({ silentEmpty = true, forceReloadProfile 
             state.packInventory = [...cloudInv];
             changed = true;
           }
+          const cloudPassTier = fresh.quests_data?.unitedPass?.tierOwned;
+          if (cloudPassTier === "std" || cloudPassTier === "plus") {
+            const up = ensureUnitedPassState();
+            if (cloudPassTier !== up.tierOwned && (cloudPassTier === "plus" || up.tierOwned === "free")) {
+              up.tierOwned = cloudPassTier;
+              changed = true;
+            }
+          }
           if (changed) {
             saveState();
             playCoin();
-            toast("🎁 Получено обновление баланса / паков от администратора!");
+            toast("🎁 Получено обновление баланса / паков / пасса от администратора!");
           }
         }
       }
@@ -3629,6 +3713,7 @@ async function claimPendingAdminGrants({ silentEmpty = true, forceReloadProfile 
     let totalUd = 0;
     const packsAdded = {};
     let grantedAllCards = false;
+    let grantedPassTier = null;
     const senders = new Set();
 
     for (const g of grants) {
@@ -3654,6 +3739,15 @@ async function claimPendingAdminGrants({ silentEmpty = true, forceReloadProfile 
         ALL_CARDS.forEach(c => { if (!owned.has(c.id)) state.collection.push(c.id); });
         grantedAllCards = true;
       }
+      if (g.grant_pass_tier === "std" || g.grant_pass_tier === "plus") {
+        const up = ensureUnitedPassState();
+        if (g.grant_pass_tier === "plus" || up.tierOwned !== "plus") {
+          up.tierOwned = g.grant_pass_tier;
+        }
+        if (g.grant_pass_tier === "plus" || grantedPassTier !== "plus") {
+          grantedPassTier = g.grant_pass_tier;
+        }
+      }
     }
 
     saveState();
@@ -3670,9 +3764,12 @@ async function claimPendingAdminGrants({ silentEmpty = true, forceReloadProfile 
       parts.push(`${pObj ? (t(pObj.i18nKey) || pObj.name) : pid} ×${qty}`);
     });
     if (grantedAllCards) parts.push(`Все ${ALL_CARDS.length} карт`);
+    if (grantedPassTier === "plus") parts.push("👑 United Pass+");
+    else if (grantedPassTier === "std") parts.push("🎖 United Pass");
 
     if (parts.length) {
-      if (grantedAllCards || Object.keys(packsAdded).length > 0) playWin();
+      if (grantedPassTier === "plus") playGoldWalkout();
+      else if (grantedPassTier === "std" || grantedAllCards || Object.keys(packsAdded).length > 0) playWin();
       else playCoin();
       const fromTxt = senders.size ? ` от ${[...senders].join(", ")}` : "";
       toast(`🎁 Живая доставка${fromTxt}: ${parts.join(", ")}!`);
@@ -4482,7 +4579,7 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (tab === "quests") renderQuests();
   if (tab === "squad") renderSquad();
   if (tab === "event") { renderNewYearEventPage(); refreshGlobalEventFromCloud().catch(() => {}); }
-  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); if (typeof renderAdminUnitedPassCard === "function") renderAdminUnitedPassCard(); if (typeof syncAdminRocketOddsUI === "function") syncAdminRocketOddsUI(); if (typeof loadAdminGiftLinks === "function") loadAdminGiftLinks(); refreshGlobalEventFromCloud().catch(() => {}); }
+  if (tab === "admin") { if (typeof renderAdminPromosList === "function") renderAdminPromosList(); loadAdminUsersList(); renderAdminNewYearCard(); if (typeof renderAdminUnitedPassCard === "function") renderAdminUnitedPassCard(); if (typeof syncAdminRocketOddsUI === "function") syncAdminRocketOddsUI(); if (typeof loadAdminGiftLinks === "function") loadAdminGiftLinks(); refreshGlobalEventFromCloud().catch(() => {}); }
   if (typeof triggerMotionWave === "function" && secEl) triggerMotionWave(secEl);
 }
 
@@ -6304,25 +6401,62 @@ function getBlindPool() {
 
 function pickBlindDistractors(answerCard, pool) {
   const others = pool.filter(c => c.id !== answerCard.id);
-  const scored = others.map(c => ({
-    card: c,
-    score: (c.season === answerCard.season ? 3 : 0)
-      + (Math.abs(c.ovr - answerCard.ovr) <= 6 ? 2 : 0)
-      + Math.random() * 4
-  })).sort((a, b) => b.score - a.score);
-  const picks = scored.slice(0, 3).map(x => x.card);
+  const picks = [];
+  const usedIds = new Set([answerCard.id]);
+  const usedSeasons = new Set([answerCard.season]);
+
+  // Group distractors by season so every option in the round comes from a DIFFERENT season!
+  const bySeason = new Map();
+  others.forEach(c => {
+    if (!bySeason.has(c.season)) bySeason.set(c.season, []);
+    bySeason.get(c.season).push(c);
+  });
+
+  const diffSeasons = [...bySeason.keys()]
+    .filter(s => s !== answerCard.season)
+    .sort(() => Math.random() - 0.5);
+
+  for (const s of diffSeasons) {
+    if (picks.length >= 3) break;
+    const candidates = bySeason.get(s).filter(c => !usedIds.has(c.id));
+    if (!candidates.length) continue;
+    // Slight preference for similar OVR for fair difficulty while strictly mixing seasons
+    const scored = candidates
+      .map(c => ({ card: c, score: (Math.abs(c.ovr - answerCard.ovr) <= 8 ? 1.5 : 0) + Math.random() * 4 }))
+      .sort((a, b) => b.score - a.score);
+    const chosen = scored[0].card;
+    picks.push(chosen);
+    usedIds.add(chosen.id);
+    usedSeasons.add(chosen.season);
+  }
+
+  // Fallback if filtered pool has fewer than 4 distinct seasons
+  if (picks.length < 3) {
+    const rest = others
+      .filter(c => !usedIds.has(c.id))
+      .sort(() => Math.random() - 0.5);
+    while (picks.length < 3 && rest.length) {
+      const c = rest.shift();
+      picks.push(c);
+      usedIds.add(c.id);
+    }
+  }
+
   return [answerCard, ...picks].sort(() => Math.random() - 0.5);
 }
 
 function buildBlindPlaylist(count = BLIND_TOTAL_ROUNDS) {
   const pool = getBlindPool();
   const used = new Set();
+  const usedAnswerSeasons = new Set();
   const list = [];
   for (let i = 0; i < count; i++) {
     const avail = pool.filter(c => !used.has(c.id));
-    const src = avail.length ? avail : pool;
+    const diffSeasonAvail = avail.filter(c => !usedAnswerSeasons.has(c.season));
+    const src = diffSeasonAvail.length ? diffSeasonAvail : (avail.length ? avail : pool);
     const ans = src[Math.floor(Math.random() * src.length)];
     used.add(ans.id);
+    usedAnswerSeasons.add(ans.season);
     const opts = pickBlindDistractors(ans, pool);
     list.push({
       cardId: ans.id,
@@ -6463,7 +6597,7 @@ function nextBlindRound({ keepRetryCount = false } = {}) {
           <div class="blind-opt-artist">${escapeHtml(opt.artist)}</div>
           <div class="blind-opt-song">${escapeHtml(opt.song)}</div>
         </div>
-        <span class="blind-opt-tag">S${opt.season}</span>
+        <span class="blind-opt-tag ${opt.isNationalFinal ? "is-nf" : ""}">${opt.isNationalFinal ? `NF • S${opt.season}` : `S${opt.season}`}</span>
       `;
       btn.addEventListener("click", () => answerBlindRound(opt.id));
       grid.appendChild(btn);
@@ -6817,7 +6951,7 @@ function bindBlindStageGame() {
     const c = blindGame.currentCard;
     const chip = document.getElementById("blind-info-chip");
     if (chip && c) {
-      chip.textContent = `${c.country} • S${c.season} • ${c.status}`;
+      chip.textContent = `${c.isNationalFinal ? "NF • " : ""}${c.country} • S${c.season} • ${c.status}`;
       chip.style.display = "inline-block";
     }
     setBlindHintsEnabled(true);
@@ -8611,6 +8745,18 @@ function renderHomeDashboard({ refreshLeaderboard = false } = {}) {
 
   // 6. Shop
   const freeLeft = getFreeDropsRemaining();
+  const epicPackObj = PACKS.find(p => p.id === "epic");
+  const elitePackObj = PACKS.find(p => p.id === "elite");
+  const epicSpan = document.querySelector(".home-pack-chip.is-epic span");
+  const eliteSpan = document.querySelector(".home-pack-chip.is-elite span");
+  if (epicPackObj && epicSpan) {
+    const ep = getPackEffectivePricing(epicPackObj);
+    epicSpan.textContent = ep.discountPct > 0 ? `${ep.finalPrice} UC (-${ep.discountPct}%)` : `${ep.origPrice} UC`;
+  }
+  if (elitePackObj && eliteSpan) {
+    const elp = getPackEffectivePricing(elitePackObj);
+    eliteSpan.textContent = elp.discountPct > 0 ? `${elp.finalPrice} UD (-${elp.discountPct}%)` : `${elp.origPrice} UD`;
+  }
   const freeSub = document.getElementById("home-shop-free-sub");
   const freeCnt = document.getElementById("home-shop-free-cnt");
   const balPill = document.getElementById("home-shop-bal-pill");
@@ -10654,10 +10800,11 @@ function buyUnitedPassTier(targetTier) {
   if (!sched.active) return toast(t("passNotStartedToast"));
   const p = ensureUnitedPassState();
 
+  const passPrices = getPassEffectivePrices();
   if (targetTier === "std") {
     if (p.tierOwned === "std" || p.tierOwned === "plus") return;
-    if (state.coins < PASS_PRICE_STD) return toast(t("notEnoughCoins")(`${PASS_PRICE_STD} UC`));
-    state.coins -= PASS_PRICE_STD;
+    if (state.coins < passPrices.std) return toast(t("notEnoughCoins")(`${passPrices.std} UC`));
+    state.coins -= passPrices.std;
     p.tierOwned = "std";
     saveState();
     playWin();
@@ -10665,7 +10812,7 @@ function buyUnitedPassTier(targetTier) {
     toast(t("passBoughtStdToast"));
   } else if (targetTier === "plus") {
     if (p.tierOwned === "plus") return;
-    const cost = p.tierOwned === "std" ? PASS_PRICE_UPGRADE : PASS_PRICE_PLUS;
+    const cost = p.tierOwned === "std" ? passPrices.upgrade : passPrices.plus;
     if (state.coins < cost) return toast(t("notEnoughCoins")(`${cost} UC`));
     state.coins -= cost;
     p.tierOwned = "plus";
@@ -10789,21 +10936,29 @@ function renderUnitedPassPage() {
   const hasStd = p.tierOwned === "std" || p.tierOwned === "plus";
   const hasPlus = p.tierOwned === "plus";
 
+  const passPrices = getPassEffectivePrices();
+  const hasPassSale = passPrices.discountPct > 0;
   if (stdBadge) {
-    stdBadge.textContent = hasStd ? t("passOwnedBadge") : "4 000 UC";
+    stdBadge.textContent = hasStd ? t("passOwnedBadge") : (hasPassSale ? `${passPrices.std.toLocaleString()} UC (-${passPrices.discountPct}%)` : "4 000 UC");
     stdBadge.className = `pass-tier-badge ${hasStd ? "is-active" : ""}`;
   }
   if (stdBtn) {
     stdBtn.disabled = hasStd || !sched.active;
-    stdBtn.textContent = hasStd ? t("passOwnedBadge") : t("passBuyStdBtn");
+    stdBtn.textContent = hasStd ? t("passOwnedBadge") : (hasPassSale ? `United Pass — ${passPrices.std.toLocaleString()} UC (-${passPrices.discountPct}%)` : t("passBuyStdBtn"));
   }
   if (plusBadge) {
-    plusBadge.textContent = hasPlus ? t("passOwnedBadge") : (hasStd ? "2 000 UC" : "6 000 UC");
+    const plusCostNow = hasStd ? passPrices.upgrade : passPrices.plus;
+    plusBadge.textContent = hasPlus ? t("passOwnedBadge") : (hasPassSale ? `${plusCostNow.toLocaleString()} UC (-${passPrices.discountPct}%)` : (hasStd ? "2 000 UC" : "6 000 UC"));
     plusBadge.className = `pass-tier-badge ${hasPlus ? "is-active" : "is-gold"}`;
   }
   if (plusBtn) {
+    const plusCostNow = hasStd ? passPrices.upgrade : passPrices.plus;
     plusBtn.disabled = hasPlus || !sched.active;
-    plusBtn.textContent = hasPlus ? t("passOwnedBadge") : (hasStd ? t("passUpgradePlusBtn") : t("passBuyPlusBtn"));
+    plusBtn.textContent = hasPlus
+      ? t("passOwnedBadge")
+      : (hasPassSale
+          ? `United Pass+ — ${plusCostNow.toLocaleString()} UC (-${passPrices.discountPct}%)`
+          : (hasStd ? t("passUpgradePlusBtn") : t("passBuyPlusBtn")));
   }
 
   // Claim All button
@@ -10993,6 +11148,24 @@ function bindUnitedPass() {
     syncUnitedPassUI();
     renderAdminUnitedPassCard();
     toast("🕒 United Pass переведён в авто-режим (старт 01.01 00:00 МСК).");
+  });
+  document.getElementById("adm-pass-grant-std-self")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const p = ensureUnitedPassState();
+    p.tierOwned = "std";
+    saveState();
+    playWin();
+    renderAdminUnitedPassCard();
+    toast("🎖 Себе выдан United Pass!");
+  });
+  document.getElementById("adm-pass-grant-plus-self")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const p = ensureUnitedPassState();
+    p.tierOwned = "plus";
+    saveState();
+    playGoldWalkout();
+    renderAdminUnitedPassCard();
+    toast("👑 Себе выдан United Pass+!");
   });
   document.getElementById("adm-pass-add-xp-btn")?.addEventListener("click", () => {
     if (!isAdminUser()) return;
@@ -11339,8 +11512,33 @@ async function fetchTgBotEnvStatus() {
   } catch {}
 }
 
+function getGiftLinkClaimers(linkObj) {
+  if (!linkObj) return [];
+  const raw = Array.isArray(linkObj.gift_link_claims) && linkObj.gift_link_claims.length
+    ? linkObj.gift_link_claims
+    : (Array.isArray(linkObj.claimed_by) ? linkObj.claimed_by : []);
+  const seen = new Set();
+  const out = [];
+  raw.forEach((item) => {
+    const username = typeof item === "string" ? item : item?.username;
+    if (!username || seen.has(username)) return;
+    seen.add(username);
+    out.push({ username, claimed_at: typeof item === "object" ? (item?.claimed_at || null) : null });
+  });
+  return out;
+}
+
+function formatGiftClaimersText(linkObj, { html = false } = {}) {
+  const claimers = getGiftLinkClaimers(linkObj);
+  if (!claimers.length) return "";
+  const shown = claimers.slice(0, 12).map(c => html ? escapeHtml(c.username) : c.username).join(", ");
+  const extra = claimers.length > 12 ? ` и ещё ${claimers.length - 12}` : "";
+  return html ? `🏅 <b>Забрали:</b> ${shown}${extra}` : `🏅 Забрали: ${shown}${extra}`;
+}
+
 function buildGiftTelegramHtmlCaption(linkObj, url, { closedReason = "" } = {}) {
   const prize = describeGiftPrize(linkObj);
+  const claimersHtml = formatGiftClaimersText(linkObj, { html: true });
   if (closedReason) {
     return [
       `🔒 <b>РАЗДАЧА ЗАВЕРШЕНА • THE UNITED BATTLE</b>`,
@@ -11348,6 +11546,7 @@ function buildGiftTelegramHtmlCaption(linkObj, url, { closedReason = "" } = {}) 
       ``,
       `🏆 <b>Приз:</b> ${escapeHtml(prize.title)}`,
       `👥 <b>Активаций:</b> ${linkObj.claimed_count || 0} / ${linkObj.max_claims}`,
+      claimersHtml,
       `📌 <b>Статус:</b> ${escapeHtml(closedReason)}`,
       `🔑 <b>Код:</b> <code>${escapeHtml(linkObj.code)}</code>`
     ].filter(Boolean).join("\n");
@@ -11358,6 +11557,7 @@ function buildGiftTelegramHtmlCaption(linkObj, url, { closedReason = "" } = {}) 
     ``,
     `🏆 <b>Приз:</b> ${escapeHtml(prize.title)}`,
     `👥 <b>Количество мест:</b> ${linkObj.max_claims}`,
+    claimersHtml,
     `⏱ <b>Действует:</b> ${escapeHtml(formatGiftTimeLeft(linkObj.expires_at))}`,
     `🔑 <b>Код:</b> <code>${escapeHtml(linkObj.code)}</code>`,
     ``,
@@ -11527,17 +11727,27 @@ function renderAdminGiftLinksList() {
     const statusTxt = !lnk.is_active ? "Отключена" : expired ? "Истекла" : maxed ? "Лимит исчерпан" : `⏱ ${formatGiftTimeLeft(lnk.expires_at)}`;
     const tgBadge = lnk.telegram_posted ? `<span class="gl-tg-posted-badge">✈️ В ТГ</span>` : "";
 
+    const claimers = getGiftLinkClaimers(lnk);
+    const claimersHtml = claimers.length
+      ? `<div class="gl-claimers-line"><span>🏅 Забрали:</span>${claimers.map(c => {
+          const tStr = c.claimed_at ? new Date(c.claimed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+          return `<span class="gl-claimer-chip">👤 ${escapeHtml(c.username)}${tStr ? ` · ${tStr}` : ""}</span>`;
+        }).join("")}</div>`
+      : `<div class="gl-claimers-line"><span>🏅 Пока никто не забрал</span></div>`;
+
     const row = document.createElement("div");
     row.className = `gl-item-row ${dead ? "is-dead" : ""}`;
     row.innerHTML = `
       <div class="gl-item-info">
         <div class="gl-item-code">${escapeHtml(lnk.code)} — ${prize.icon} ${escapeHtml(prize.title)}${tgBadge}</div>
         <div class="gl-item-sub">${lnk.label ? `${escapeHtml(lnk.label)} • ` : ""}👥 ${lnk.claimed_count || 0} / ${lnk.max_claims} • ${statusTxt}</div>
+        ${claimersHtml}
       </div>
       <div class="gl-item-btns">
         <button class="btn btn-sm" type="button" data-gl-act="qr">QR</button>
         <button class="btn btn-sm btn-primary" type="button" data-gl-act="copy">📋</button>
         ${!dead ? `<button class="btn btn-sm btn-success" type="button" data-gl-act="tg" title="Опубликовать в Telegram">✈️ ТГ</button>` : ""}
+        ${lnk.telegram_posted && lnk.telegram_message_id ? `<button class="btn btn-sm" type="button" data-gl-act="tg-sync" title="Обновить список забравших в Telegram">🔄 ТГ</button>` : ""}
         ${lnk.is_active ? `<button class="btn btn-sm btn-danger" type="button" data-gl-act="revoke">✕</button>` : ""}
       </div>
     `;
@@ -11553,6 +11763,27 @@ function renderAdminGiftLinksList() {
       const b = ev.currentTarget;
       b.disabled = true;
       await publishGiftLinkToTelegram(lnk);
+      b.disabled = false;
+    });
+    row.querySelector('[data-gl-act="tg-sync"]')?.addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      const reason = !lnk.is_active ? "Отключена администратором" : expired ? "Время действия истекло" : maxed ? "Все призы разобрали!" : "";
+      const u = buildGiftShareUrl(lnk, { useFallbackToken: Boolean(lnk._localOnly) });
+      const cfg = loadTgBotConfig();
+      try {
+        await callTelegramBotApi({
+          action: "update_status",
+          channelId: lnk.telegram_channel_id || cfg.channelId || undefined,
+          botToken: cfg.botToken || undefined,
+          messageId: lnk.telegram_message_id,
+          caption: buildGiftTelegramHtmlCaption(lnk, u, { closedReason: reason }),
+          hasPhoto: true
+        });
+        toast(`🔄 Пост ${lnk.code} в Telegram обновлён!`);
+      } catch (err) {
+        toast(`❌ ${err.message || err}`);
+      }
       b.disabled = false;
     });
     row.querySelector('[data-gl-act="revoke"]')?.addEventListener("click", async () => {
@@ -11793,6 +12024,19 @@ async function inspectGiftCodeInModal(rawInput) {
   if (metaEl) {
     metaEl.textContent = `👥 Мест: ${spotsLeft} / ${linkObj.max_claims} • ⏱ ${formatGiftTimeLeft(linkObj.expires_at)}`;
   }
+  const claimersBox = document.getElementById("gift-claim-claimers");
+  if (claimersBox) {
+    const claimers = getGiftLinkClaimers(linkObj);
+    if (claimers.length) {
+      const names = claimers.slice(0, 10).map(c => escapeHtml(c.username)).join(", ");
+      const extra = claimers.length > 10 ? ` +${claimers.length - 10}` : "";
+      claimersBox.innerHTML = `🏅 <strong>Забрали:</strong> ${names}${extra}`;
+      claimersBox.style.display = "block";
+    } else {
+      claimersBox.style.display = "none";
+      claimersBox.textContent = "";
+    }
+  }
 
   let errMsg = "";
   if (!linkObj.is_active) errMsg = t("giftClaimErrRevoked");
@@ -11861,6 +12105,10 @@ async function confirmGiftClaim() {
         return;
       }
       rec.claimed_count = (rec.claimed_count || 0) + 1;
+      if (!Array.isArray(rec.claimed_by)) rec.claimed_by = [];
+      if (!rec.claimed_by.some(x => (typeof x === "string" ? x : x?.username) === state.username)) {
+        rec.claimed_by.push({ username: state.username || "Player", claimed_at: new Date().toISOString() });
+      }
       saveLocalGiftLinksDB(localDb);
     }
   }
@@ -12067,3 +12315,297 @@ function bindGiftLinksEngine() {
 
 initMotionEngine();
 bindGiftLinksEngine();
+
+
+// ============================================================
+// v3.10 ENGINE: GLOBAL PROMOTIONS & DISCOUNTS EDITOR (РЕДАКТОР АКЦИЙ)
+// ============================================================
+const PROMOS_LOCAL_KEY = "ub_promos_config_v1";
+let promotionsList = [];
+
+const PROMO_SCOPE_LABELS = {
+  all_packs: "Все платные паки",
+  selected_packs: "Выбранные паки",
+  ud_bundles: "Наборы UD",
+  pass: "United Pass и Pass+",
+  all_shop: "Весь магазин (Паки + UD + Pass)"
+};
+
+function normalizePromotions(raw) {
+  const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.promotions) ? raw.promotions : []);
+  return arr
+    .filter(p => p && typeof p === "object")
+    .map(p => ({
+      id: String(p.id || `promo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+      title: String(p.title || "Акция").trim().slice(0, 60),
+      discountPct: Math.max(1, Math.min(90, Math.round(Number(p.discountPct) || 10))),
+      scope: PROMO_SCOPE_LABELS[p.scope] ? p.scope : "all_packs",
+      packIds: Array.isArray(p.packIds) ? p.packIds.map(String) : [],
+      enabled: p.enabled !== false,
+      expiresAt: p.expiresAt || null,
+      createdAt: p.createdAt || new Date().toISOString()
+    }));
+}
+
+function loadLocalPromotions() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROMOS_LOCAL_KEY) || "[]");
+    promotionsList = normalizePromotions(raw);
+  } catch {
+    promotionsList = [];
+  }
+}
+
+function applyPromotionsList(nextList, { persistLocal = true } = {}) {
+  promotionsList = normalizePromotions(nextList);
+  if (persistLocal) {
+    try { localStorage.setItem(PROMOS_LOCAL_KEY, JSON.stringify(promotionsList)); } catch {}
+  }
+  renderShopPromoBanner();
+  renderPacks();
+  renderHomeDashboard({ refreshLeaderboard: false });
+  if (typeof renderUnitedPassPage === "function" && document.getElementById("sec-pass")?.classList.contains("active")) {
+    renderUnitedPassPage();
+  }
+  renderAdminPromosList();
+}
+
+function getActivePromotions(nowMs = Date.now()) {
+  return promotionsList.filter(p => {
+    if (!p.enabled) return false;
+    if (p.expiresAt) {
+      const exp = Date.parse(p.expiresAt);
+      if (Number.isFinite(exp) && exp <= nowMs) return false;
+    }
+    return true;
+  });
+}
+
+function getPackEffectivePricing(pack) {
+  const origPrice = Number(pack?.price || 0);
+  const altOrigPrice = Number(pack?.altPrice || 0);
+  if (!pack || pack.isFree) {
+    return { discountPct: 0, promoTitle: "", origPrice, finalPrice: origPrice, altOrigPrice, altFinalPrice: altOrigPrice };
+  }
+  const active = getActivePromotions();
+  let bestPct = 0;
+  let bestTitle = "";
+  for (const pr of active) {
+    const matches =
+      pr.scope === "all_packs" ||
+      pr.scope === "all_shop" ||
+      (pr.scope === "selected_packs" && pr.packIds.includes(pack.id));
+    if (matches && pr.discountPct > bestPct) {
+      bestPct = pr.discountPct;
+      bestTitle = pr.title;
+    }
+  }
+  if (!bestPct) {
+    return { discountPct: 0, promoTitle: "", origPrice, finalPrice: origPrice, altOrigPrice, altFinalPrice: altOrigPrice };
+  }
+  const factor = (100 - bestPct) / 100;
+  const calc = (v, isUd) => isUd ? Math.max(0.01, Number((v * factor).toFixed(2))) : Math.max(1, Math.round(v * factor));
+  return {
+    discountPct: bestPct,
+    promoTitle: bestTitle,
+    origPrice,
+    finalPrice: calc(origPrice, pack.currency === "ud"),
+    altOrigPrice,
+    altFinalPrice: altOrigPrice ? calc(altOrigPrice, pack.altCurrency === "ud") : 0
+  };
+}
+
+function getUdBundleEffectivePricing(bundle) {
+  const active = getActivePromotions();
+  let bestPct = 0;
+  for (const pr of active) {
+    if ((pr.scope === "ud_bundles" || pr.scope === "all_shop") && pr.discountPct > bestPct) {
+      bestPct = pr.discountPct;
+    }
+  }
+  const finalUcCost = bestPct > 0
+    ? Math.max(1, Math.round(bundle.ucCost * (100 - bestPct) / 100))
+    : bundle.ucCost;
+  return { promoDiscountPct: bestPct, finalUcCost };
+}
+
+function getPassEffectivePrices() {
+  const active = getActivePromotions();
+  let bestPct = 0;
+  for (const pr of active) {
+    if ((pr.scope === "pass" || pr.scope === "all_shop") && pr.discountPct > bestPct) {
+      bestPct = pr.discountPct;
+    }
+  }
+  const factor = (100 - bestPct) / 100;
+  return {
+    discountPct: bestPct,
+    std: bestPct ? Math.max(1, Math.round(PASS_PRICE_STD * factor)) : PASS_PRICE_STD,
+    plus: bestPct ? Math.max(1, Math.round(PASS_PRICE_PLUS * factor)) : PASS_PRICE_PLUS,
+    upgrade: bestPct ? Math.max(1, Math.round(PASS_PRICE_UPGRADE * factor)) : PASS_PRICE_UPGRADE
+  };
+}
+
+function renderShopPromoBanner() {
+  const banner = document.getElementById("shop-promo-banner");
+  if (!banner) return;
+  const active = getActivePromotions();
+  if (!active.length) {
+    banner.style.display = "none";
+    banner.innerHTML = "";
+    return;
+  }
+  const top = [...active].sort((a, b) => b.discountPct - a.discountPct)[0];
+  const scopeDesc = top.scope === "selected_packs"
+    ? `Паки: ${top.packIds.map(id => formatPackShortName(id)).join(", ")}`
+    : (PROMO_SCOPE_LABELS[top.scope] || top.scope);
+  const timerTxt = top.expiresAt ? `⏱ Осталось: ${formatGiftTimeLeft(top.expiresAt)}` : "🔥 Акция активна";
+  const extraTxt = active.length > 1 ? ` • и ещё ${active.length - 1} акц.` : "";
+
+  banner.style.display = "flex";
+  banner.innerHTML = `
+    <div class="shop-promo-left">
+      <span class="shop-promo-pct">−${top.discountPct}%</span>
+      <div>
+        <div class="shop-promo-title">🏷️ ${escapeHtml(top.title)}</div>
+        <div class="shop-promo-sub">${escapeHtml(scopeDesc)}${extraTxt}</div>
+      </div>
+    </div>
+    <span class="shop-promo-timer">${escapeHtml(timerTxt)}</span>
+  `;
+}
+
+async function persistPromotionsGlobal(nextList) {
+  applyPromotionsList(nextList);
+  if (isSupabaseConfigured() && CURRENT_USER) {
+    try {
+      await savePromotionsCloud({ promotions: promotionsList });
+    } catch (err) {
+      toast(`Сохранено локально (ошибка облака: ${err.message || err})`);
+    }
+  }
+}
+
+function renderAdminPromosList() {
+  const listEl = document.getElementById("adm-promos-list");
+  const pill = document.getElementById("adm-promos-count-pill");
+  const activeCount = getActivePromotions().length;
+  if (pill) {
+    pill.textContent = `Активных акций: ${activeCount}`;
+    pill.classList.toggle("is-ud", activeCount > 0);
+  }
+  if (!listEl) return;
+  if (!promotionsList.length) {
+    listEl.innerHTML = `<div style="font-size:0.8rem;color:var(--muted);padding:8px 0">Активных акций пока нет. Создайте скидку выше — например −10% на все паки!</div>`;
+    return;
+  }
+
+  const nowMs = Date.now();
+  const frag = document.createDocumentFragment();
+  promotionsList.forEach(pr => {
+    const expired = Boolean(pr.expiresAt && Date.parse(pr.expiresAt) <= nowMs);
+    const live = pr.enabled && !expired;
+    const statusTxt = expired ? "⏱ Истекла" : live ? (pr.expiresAt ? `🟢 Активна • ⏱ ${formatGiftTimeLeft(pr.expiresAt)}` : "🟢 Активна (бессрочно)") : "⏸ На паузе";
+    const scopeTxt = pr.scope === "selected_packs"
+      ? `Паки: ${pr.packIds.map(id => formatPackShortName(id)).join(", ") || "не выбраны"}`
+      : (PROMO_SCOPE_LABELS[pr.scope] || pr.scope);
+
+    const row = document.createElement("div");
+    row.className = `adm-promo-row ${live ? "is-live" : "is-paused"}`;
+    row.innerHTML = `
+      <div style="flex:1;min-width:190px">
+        <div style="font-weight:800"><span class="adm-promo-pct-pill">−${pr.discountPct}%</span>${escapeHtml(pr.title)}</div>
+        <div style="font-size:0.74rem;color:var(--muted);margin-top:2px">${escapeHtml(scopeTxt)} • ${statusTxt}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${!expired ? `<button class="btn btn-sm ${pr.enabled ? "" : "btn-success"}" type="button" data-promo-act="toggle">${pr.enabled ? "⏸ Пауза" : "▶ Вкл"}</button>` : ""}
+        <button class="btn btn-sm btn-danger" type="button" data-promo-act="delete">✕</button>
+      </div>
+    `;
+
+    row.querySelector('[data-promo-act="toggle"]')?.addEventListener("click", async () => {
+      if (!isAdminUser()) return;
+      const next = promotionsList.map(x => x.id === pr.id ? { ...x, enabled: !x.enabled } : x);
+      await persistPromotionsGlobal(next);
+      toast(pr.enabled ? `⏸ Акция «${pr.title}» поставлена на паузу.` : `🟢 Акция «${pr.title}» включена!`);
+    });
+    row.querySelector('[data-promo-act="delete"]')?.addEventListener("click", async () => {
+      if (!isAdminUser()) return;
+      const next = promotionsList.filter(x => x.id !== pr.id);
+      await persistPromotionsGlobal(next);
+      toast(`🗑 Акция «${pr.title}» удалена.`);
+    });
+
+    frag.appendChild(row);
+  });
+
+  listEl.innerHTML = "";
+  listEl.appendChild(frag);
+}
+
+function bindPromotionsEngine() {
+  loadLocalPromotions();
+
+  const scopeSel = document.getElementById("adm-promo-scope");
+  const packsWrap = document.getElementById("adm-promo-packs-wrap");
+  const syncScope = () => {
+    if (packsWrap) packsWrap.style.display = scopeSel?.value === "selected_packs" ? "flex" : "none";
+  };
+  scopeSel?.addEventListener("change", syncScope);
+  syncScope();
+
+  document.querySelectorAll("[data-set-promo-pct]").forEach(b => {
+    b.addEventListener("click", () => {
+      const inp = document.getElementById("adm-promo-pct");
+      if (inp) inp.value = b.dataset.setPromoPct;
+    });
+  });
+  document.querySelectorAll("[data-set-promo-mins]").forEach(b => {
+    b.addEventListener("click", () => {
+      const inp = document.getElementById("adm-promo-mins");
+      if (inp) inp.value = b.dataset.setPromoMins;
+    });
+  });
+
+  document.getElementById("adm-promo-create-btn")?.addEventListener("click", async () => {
+    if (!isAdminUser()) return toast(t("adminOnlyApi"));
+    const title = (document.getElementById("adm-promo-title")?.value || "").trim() || "Скидка на паки";
+    const discountPct = Math.max(1, Math.min(90, parseInt(document.getElementById("adm-promo-pct")?.value, 10) || 10));
+    const mins = Math.max(0, Math.min(525600, parseInt(document.getElementById("adm-promo-mins")?.value, 10) || 0));
+    const scope = document.getElementById("adm-promo-scope")?.value || "all_packs";
+    const packIds = [...document.querySelectorAll('#adm-promo-packs-wrap input[type="checkbox"]:checked')].map(el => el.value);
+
+    if (scope === "selected_packs" && !packIds.length) {
+      return toast("Выберите хотя бы один пак для акции.");
+    }
+
+    const promo = {
+      id: `promo_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      title,
+      discountPct,
+      scope,
+      packIds,
+      enabled: true,
+      expiresAt: mins > 0 ? new Date(Date.now() + mins * 60 * 1000).toISOString() : null,
+      createdAt: new Date().toISOString()
+    };
+
+    await persistPromotionsGlobal([promo, ...promotionsList]);
+    playCoin();
+    toast(`🏷️ Акция «${title}» (−${discountPct}%) запущена для всех игроков!`);
+  });
+
+  if (isSupabaseConfigured()) {
+    fetchPromotionsCloud().then(payload => {
+      if (payload) applyPromotionsList(payload);
+    }).catch(() => {});
+    subscribeToPromotions(payload => {
+      if (payload) applyPromotionsList(payload);
+    }).catch(() => {});
+  }
+
+  renderShopPromoBanner();
+  renderAdminPromosList();
+}
+
+bindPromotionsEngine();

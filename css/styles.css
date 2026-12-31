@@ -5587,3 +5587,202 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
   color: #38bdf8;
   vertical-align: middle;
 }
+
+
+/* ============================================================
+   v3.10: GIFT CLAIMANTS, ADMIN PASS GRANTS, PROMOTIONS EDITOR
+   & BLIND STAGE NF BADGE
+   ============================================================ */
+.gl-claimers-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.gl-claimer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  color: #4ade80;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+[data-theme-mode="light"] .gl-claimer-chip { color: #15803d; }
+.gift-claim-claimers {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.gift-claim-claimers strong { color: var(--text); }
+
+/* User Pass badges & Admin Pass grant controls */
+.pass-user-badge {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+.pass-user-badge.is-std {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+}
+.pass-user-badge.is-plus {
+  background: rgba(234, 179, 8, 0.18);
+  border: 1px solid rgba(234, 179, 8, 0.65);
+  color: var(--accent-2);
+}
+.user-pass-grant {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+/* Shop Promotions Banner & Discount Badges */
+.shop-promo-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(125deg, rgba(234, 179, 8, 0.16) 0%, rgba(239, 68, 68, 0.12) 55%, var(--surface) 100%);
+  border: 1.5px solid rgba(234, 179, 8, 0.65);
+  box-shadow: var(--shadow-sm);
+}
+.shop-promo-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.shop-promo-pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.shop-promo-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.shop-promo-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.shop-promo-timer {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--accent-2);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.pack-box.has-promo {
+  border-color: rgba(234, 179, 8, 0.65);
+}
+.pack-sale-badge {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 6;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.4);
+}
+.price-old {
+  text-decoration: line-through;
+  opacity: 0.62;
+  font-weight: 600;
+  margin-inline-end: 5px;
+  font-size: 0.88em;
+}
+
+/* Admin Promotions Editor */
+.promo-pack-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.adm-promos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.adm-promo-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.adm-promo-row.is-live { border-color: rgba(34, 197, 94, 0.55); }
+.adm-promo-row.is-paused { opacity: 0.6; }
+.adm-promo-pct-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #ef4444;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.72rem;
+  margin-inline-end: 6px;
+}
+
+/* Blind Stage National Finals NF Badge */
+.blind-opt-tag.is-nf {
+  background: rgba(14, 165, 233, 0.18);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #38bdf8;
+  letter-spacing: 0.04em;
+}
+[data-theme-mode="light"] .blind-opt-tag.is-nf {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.14);
+}
