@@ -955,6 +955,7 @@
           <option value="7">Season #7</option>
           <option value="8">Season #8</option>
           <option value="9">Season #9</option>
+          <option value="67">Season #67</option>
         </select>
         <select id="filter-country" class="select">
           <option value="all">All Countries</option>
@@ -1371,7 +1372,7 @@
           <div class="nsh-kicker-row">
             <span class="nsh-live-badge" id="nsh-head-live-badge"><span class="nsh-live-dot"></span> LIVE 24/7 • СИНХР.</span>
             <span class="nsh-viewers-chip" id="nsh-viewers-chip">👁 1 в эфире</span>
-            <span class="nsh-pool-chip" id="nsh-pool-count-chip">213 хитов основного конкурса • S1–S8</span>
+            <span class="nsh-pool-chip" id="nsh-pool-count-chip">214 хитов основного конкурса</span>
           </div>
           <h1 class="nsh-page-title">The United Non Stop Hits</h1>
           <p class="nsh-page-sub">Единый синхронный круглосуточный эфир заявок The United Song Contest — все зрители смотрят один и тот же клип одновременно.</p>
@@ -1382,7 +1383,7 @@
       </div>
 
       <!-- Broadcast Player Stage (Windowed 16:9 & True Fullscreen Container) -->
-      <div id="nsh-stage" class="nsh-stage is-windowed is-crop-on">
+      <div id="nsh-stage" class="nsh-stage is-windowed">
         <!-- Overscan-cropped YouTube Player Container -->
         <div class="nsh-video-crop">
           <div id="nsh-yt-mount" class="nsh-yt-mount"></div>
@@ -1441,10 +1442,6 @@
           </div>
 
           <div class="nsh-setting-toggles">
-            <label class="nsh-toggle-row">
-              <input id="nsh-set-crop" type="checkbox" checked />
-              <span>Скрывать оформление YouTube (кроп)</span>
-            </label>
             <label class="nsh-toggle-row">
               <input id="nsh-set-autohide" type="checkbox" checked />
               <span>Авто-скрытие панели управления</span>
@@ -1561,7 +1558,7 @@
           <h3>Card Editor</h3>
           <div class="admin-row">
             <input id="adm-id" class="input" placeholder="ID (e.g. s3-lt)" />
-            <input id="adm-season" class="input" type="number" min="1" max="9" placeholder="Season (1-9)" />
+            <input id="adm-season" class="input" type="number" min="1" max="99" placeholder="Season (1-67)" />
             <input id="adm-country" class="input" placeholder="Country" />
           </div>
           <div class="admin-row">
@@ -2357,6 +2354,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.12.1</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.12.2</div>
 </body>
 </html>

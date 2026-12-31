@@ -114,15 +114,17 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 }
 
 .topbar-main {
-  max-width: 1320px;
+  max-width: 1460px;
   width: 100%;
   margin: 0 auto;
-  padding: 10px 20px;
+  padding: 10px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: nowrap;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .brand {
@@ -157,23 +159,31 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 
 .nav-tabs {
   display: flex;
-  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: center;
+  gap: 3px;
   flex-wrap: nowrap;
   align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+.nav-tabs::-webkit-scrollbar { display: none; }
 
 .nav-btn {
   position: relative;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  padding: 7px 11px;
+  padding: 6px 9px;
   border-radius: var(--radius-sm);
   font-family: inherit;
   font-weight: 600;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -5940,12 +5950,7 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
   border: 0;
   pointer-events: none;
 }
-.nsh-stage.is-crop-on .nsh-yt-mount {
-  width: 118%;
-  height: 118%;
-  top: -9%;
-  left: -9%;
-}
+/* v3.12.2: No video scaling — native 100% uncropped video frame */
 
 /* Video-muted broadcast backdrop */
 .nsh-audio-backdrop {
@@ -6088,8 +6093,8 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
    ============================================================ */
 .nsh-watermark {
   position: absolute;
-  top: calc(120px * var(--nsh-scale, 1));
-  right: calc(120px * var(--nsh-scale, 1));
+  top: 12px;
+  right: 16px;
   z-index: 8;
   pointer-events: none;
   color: #ffffff;
@@ -6104,12 +6109,12 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
 
 .nsh-info-pill {
   position: absolute;
-  left: calc(120px * var(--nsh-scale, 1));
-  bottom: calc(120px * var(--nsh-scale, 1));
+  left: 16px;
+  bottom: 16px;
   z-index: 8;
   pointer-events: none;
-  max-width: calc(100% - (240px * var(--nsh-scale, 1)));
-  padding: calc(16px * var(--nsh-scale, 1)) calc(25px * var(--nsh-scale, 1));
+  max-width: calc(100% - 32px);
+  padding: calc(15px * var(--nsh-scale, 1)) calc(25px * var(--nsh-scale, 1));
   border-radius: 9999px;
   background: linear-gradient(90deg, #2563eb 0%, #1d4ed8 46%, #0a1b54 100%);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -6162,40 +6167,42 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
   color: #f59e0b;
 }
 
-/* Fullscreen mode: keep windowed scale, tuck pill closer to bottom-left & watermark higher and further right */
+/* Fullscreen mode: keep windowed scale, tuck pill & watermark tight to screen corners */
 .nsh-stage:fullscreen .nsh-info-pill,
 .nsh-stage:-webkit-full-screen .nsh-info-pill,
 .nsh-stage.is-fullscreen .nsh-info-pill {
-  left: 40px;
-  bottom: 52px;
-  max-width: calc(100% - 80px);
+  left: 18px;
+  bottom: 18px;
+  max-width: calc(100% - 36px);
 }
 .nsh-stage:fullscreen .nsh-watermark,
 .nsh-stage:-webkit-full-screen .nsh-watermark,
 .nsh-stage.is-fullscreen .nsh-watermark {
-  top: 30px;
-  right: 40px;
+  top: 14px;
+  right: 18px;
 }
 .nsh-stage:fullscreen .nsh-hud,
 .nsh-stage:-webkit-full-screen .nsh-hud,
 .nsh-stage.is-fullscreen .nsh-hud {
-  bottom: 8px;
-  padding: 5px 12px;
+  bottom: 12px;
+  right: 16px;
+  padding: 6px 10px;
 }
 
 /* Broadcast Control HUD */
 .nsh-hud {
   position: absolute;
-  left: 16px;
-  right: 16px;
+  left: auto;
+  right: 14px;
   bottom: 14px;
+  max-width: calc(100% - 28px);
   z-index: 10;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-radius: 14px;
   background: rgba(6, 13, 34, 0.78);
   backdrop-filter: blur(12px);
@@ -6467,4 +6474,53 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid rgba(147, 197, 253, 0.2);
+}
+
+/* v3.12.2: Season 67 cover & desktop topbar responsive alignment (zero rightward overflow) */
+.season-grad-67 {
+  background: linear-gradient(145deg, #f59e0b, #b45309 55%, #78350f);
+}
+
+@media (max-width: 1420px) and (min-width: 1025px) {
+  .topbar-main {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand-logo {
+    height: 24px;
+  }
+  .nav-tabs {
+    gap: 2px;
+  }
+  .nav-btn {
+    padding: 6px 7px;
+    font-size: 0.74rem;
+  }
+  .topbar-quick {
+    gap: 6px;
+  }
+  .currency-pill {
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
+  .online-pill-lbl {
+    display: none;
+  }
+}
+
+@media (max-width: 1200px) and (min-width: 1025px) {
+  .brand-battle {
+    display: none;
+  }
+  .nav-btn {
+    padding: 5px 6px;
+    font-size: 0.71rem;
+  }
+  .currency-pill {
+    padding: 4px 6px;
+    font-size: 0.71rem;
+    gap: 4px;
+  }
+  .cur-icon-uc { width: 14px; height: 14px; }
+  .cur-icon-ud { width: 18px; height: 11px; }
 }

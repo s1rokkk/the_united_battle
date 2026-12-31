@@ -8436,25 +8436,26 @@
     "nfName": "Unitedfestivalen 04",
     "nfPlace": null,
     "hidden": true
- },
+  },
   {
     "id": "s67-sm",
     "season": 67,
     "country": "San Marino",
     "code": "sm",
     "artist": "БРОТВИЧ, Еврогай, ФанмилиТВ",
-    "song": "Пубертат анти птицы марабу 2",
-    "youtubeQuery": "БРОТВИЧ, Еврогай, ФанмилиТВ - Пубертат анти птицы марабу 2",
+    "song": "Пубертат антиптицы марабу 2",
+    "youtubeQuery": "БРОТВИЧ, Еврогай, ФанмилиТВ - Пубертат антиптицы марабу 2",
     "place": 1,
     "points": 6767,
-    "fanPoints": 125,
+    "fanPoints": 0,
     "mel": 125,
     "lyr": 125,
     "ins": 125,
     "ovr": 125,
     "rarity": "ultra",
-    "status": "#1 Финал",
+    "baseRarity": "ultra",
+    "status": "#1 Финал • 6767 б.",
     "youtubeId": "jil_XffwIeQ",
-    "needsSync": false,
-    "baseRarity": "ultra"
-  },
+    "needsSync": false
+  }
+]

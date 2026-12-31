@@ -598,7 +598,8 @@ function getEffectiveCard(baseCard, { usePlayerUpgrade = true } = {}) {
 
 function countUltraLegendaries() {
   let n = 0;
-  for (const id of Object.keys(state.cardUpgrades || {})) {
+  const ownedIds = new Set(state.collection || []);
+  for (const id of ownedIds) {
     const base = CARD_MAP.get(id);
     if (!base) continue;
     const eff = getEffectiveCard(base);
@@ -609,7 +610,8 @@ function countUltraLegendaries() {
 
 function countUltraCards() {
   let n = 0;
-  for (const id of Object.keys(state.cardUpgrades || {})) {
+  const ownedIds = new Set(state.collection || []);
+  for (const id of ownedIds) {
     const base = CARD_MAP.get(id);
     if (!base) continue;
     const eff = getEffectiveCard(base);
@@ -1859,9 +1861,11 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
   const pulled = [];
   for (let i = 0; i < pack.count; i++) {
     const targetRarity = rollRarity(pack.weights);
-    let pool = (targetRarity === "ultra_legendary" || targetRarity === "ultra")
-      ? ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary")
-      : ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRarity);
+    let pool = targetRarity === "ultra"
+      ? ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary" || (c.baseRarity || c.rarity) === "ultra")
+      : targetRarity === "ultra_legendary"
+        ? ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary" || (c.baseRarity || c.rarity) === "ultra_legendary")
+        : ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRarity);
     if (!pool.length) pool = ALL_CARDS;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     const prevCount = state.collection.filter(id => id === picked.id).length;
@@ -4840,7 +4844,10 @@ function applyLanguage(lang) {
   const seaSel = document.getElementById("filter-season");
   if (seaSel && seaSel.options.length >= 9) {
     seaSel.options[0].textContent = t("allSeasons");
-    for (let i = 1; i < seaSel.options.length; i++) seaSel.options[i].textContent = t("seasonN")(i);
+    for (let i = 1; i < seaSel.options.length; i++) {
+      const sNum = Number(seaSel.options[i].value) || i;
+      seaSel.options[i].textContent = t("seasonN")(sNum);
+    }
   }
   const admSec = document.getElementById("sec-admin");
   if (admSec) {
@@ -7950,7 +7957,8 @@ const SEASONS_META = [
   { num: 5, numStr: "05", country: "Finland",     city: "Helsinki",      code: "fi", grad: "season-grad-5" },
   { num: 6, numStr: "06", country: "Russia",      city: "Yekaterinburg", code: "ru", grad: "season-grad-6" },
   { num: 7, numStr: "07", country: "Germany",     city: "Köln",          code: "de", grad: "season-grad-7" },
-  { num: 8, numStr: "08", country: "Lithuania",   city: "Vilnius",       code: "lt", grad: "season-grad-8" }
+  { num: 8, numStr: "08", country: "Lithuania",   city: "Vilnius",       code: "lt", grad: "season-grad-8" },
+  { num: 67, numStr: "67", country: "San Marino", city: "San Marino",    code: "sm", grad: "season-grad-67" }
 ];
 
 const SET_REWARD_GOLD = 600; // -50% of Epic Pack price (1200 UC)
@@ -12635,10 +12643,10 @@ const NSH_SLOT_FALLBACK_SEC = 195;
 // Global broadcast configuration (controlled ONLY by Admins, synced to all viewers)
 const nshDefaultGlobalConfig = {
   pillMode: "always",  // "always" | "intro" | "hidden"
-  cropYt: true,
+  cropYt: false,
   autoHideHud: true,
   includeNq: true,
-  seasons: [1, 2, 3, 4, 5, 6, 7, 8],
+  seasons: [1, 2, 3, 4, 5, 6, 7, 8, 67],
   configVersion: 1
 };
 
@@ -12761,7 +12769,7 @@ function normalizeNshGlobalConfig(raw) {
     : [...nshDefaultGlobalConfig.seasons];
   return {
     pillMode,
-    cropYt: raw.cropYt !== false,
+    cropYt: false,
     autoHideHud: raw.autoHideHud !== false,
     includeNq: raw.includeNq !== false,
     seasons,
@@ -12970,7 +12978,7 @@ function syncNshControlsUI() {
   const isAdm = isAdminUser();
   const stage = document.getElementById("nsh-stage");
   if (stage) {
-    stage.classList.toggle("is-crop-on", Boolean(nshGlobalConfig.cropYt));
+    stage.classList.remove("is-crop-on");
     stage.classList.toggle("is-video-muted", Boolean(nshLocalPrefs.videoMuted));
     if (!nshGlobalConfig.autoHideHud) stage.classList.remove("is-hud-hidden");
   }
@@ -12989,7 +12997,7 @@ function syncNshControlsUI() {
   const poolChip = document.getElementById("nsh-pool-count-chip");
   if (poolChip) {
     const cnt = getNshMainContestPool().length;
-    poolChip.textContent = `${cnt} хитов основного конкурса • S1–S8`;
+    poolChip.textContent = `${cnt} хитов основного конкурса`;
   }
 
   const muteAudioBtn = document.getElementById("nsh-mute-audio-btn");
@@ -13672,7 +13680,7 @@ function bindNonStopHits() {
 
     const nextCfg = normalizeNshGlobalConfig({
       pillMode: document.getElementById("nsh-set-pill-mode")?.value || "always",
-      cropYt: Boolean(document.getElementById("nsh-set-crop")?.checked),
+      cropYt: false,
       autoHideHud: Boolean(document.getElementById("nsh-set-autohide")?.checked),
       includeNq: Boolean(document.getElementById("nsh-set-nq")?.checked),
       seasons: pickedSeasons,
