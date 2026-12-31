@@ -73,6 +73,16 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ ok: true, basePath: BASE_PATH || "/" }));
     }
 
+    // Server UTC clock endpoint for synchronized Non Stop Hits 24/7 broadcast (v3.12)
+    if (pathname === "/api/time") {
+      const nowMs = Date.now();
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"
+      });
+      return res.end(JSON.stringify({ nowMs, iso: new Date(nowMs).toISOString() }));
+    }
+
     // Telegram Gift Auto-Post Bot API endpoint (v3.9)
     if (pathname === "/api/telegram-post") {
       return await telegramPostHandler(req, res);

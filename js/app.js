@@ -52,7 +52,10 @@ import {
   markGiftLinkTelegramClosedCloud,
   fetchPromotionsCloud,
   savePromotionsCloud,
-  subscribeToPromotions
+  subscribeToPromotions,
+  fetchNonStopConfigCloud,
+  saveNonStopConfigCloud,
+  joinNonStopBroadcastRoom
 } from "./supabaseClient.js";
 import { renderQrToCanvas, renderShareableQrCardDataUrl } from "./qrcode.js";
 import {
@@ -1370,6 +1373,7 @@ function updateTopbar() {
 
   adminTab.style.display = isAdm ? "inline-block" : "none";
   if (settingsBtn) settingsBtn.style.display = isAdm ? "inline-block" : "none";
+  if (typeof syncNshControlsUI === "function") syncNshControlsUI();
 
   const roleBadge = document.getElementById("admin-role-badge");
   if (roleBadge) {
@@ -12618,62 +12622,151 @@ bindPromotionsEngine();
 
 
 // ============================================================
-// v3.11 ENGINE: THE UNITED NON STOP HITS (24/7 SYNCHRONOUS BROADCAST)
-// Random Main-Contest YouTube Videos + Exact Broadcast Overlays:
-// - Bottom-Left Pill (120px/120px, rounded, 25px padding, blue->dark gradient, white left text):
-//   Country S1 | Artist - Song Name | 1st / 2nd / 3rd / 4th / NQ
-// - Top-Right Watermark (120px/120px): theunitedsong.online
-// - Hidden YouTube UI + Fullscreen & Windowed + Mute Audio + Mute Video + Settings
+// v3.12 ENGINE: THE UNITED NON STOP HITS (ZERO-DRIFT 24/7 SYNC)
+// - Server UTC Clock Sync (/api/time + HTTP Date header fallback)
+// - Supabase Realtime Room (ub_nonstop_live) with automatic Sync Beacon election
+// - Continuous Drift Correction (keeps all viewers within <= 2s of each other)
+// - Global Admin-Only Settings (__nonstop_config__) — completely hidden from regular users
+// - Preserves exact v3.11.1 fullscreen overlay positioning & fixed windowed scale
 // ============================================================
-const NSH_SETTINGS_KEY = "ub_nonstop_settings_v1";
-const NSH_SLOT_FALLBACK_SEC = 195; // 3m15s deterministic sync slot for 24/7 live schedule
+const NSH_PREFS_LOCAL_KEY = "ub_nonstop_local_prefs_v2";
+const NSH_SLOT_FALLBACK_SEC = 195;
 
-const nshDefaultSettings = {
-  mode: "live",        // "live" (24/7 synced) | "personal" (personal random)
+// Global broadcast configuration (controlled ONLY by Admins, synced to all viewers)
+const nshDefaultGlobalConfig = {
   pillMode: "always",  // "always" | "intro" | "hidden"
   cropYt: true,
   autoHideHud: true,
   includeNq: true,
-  bgPlay: false,
   seasons: [1, 2, 3, 4, 5, 6, 7, 8],
-  volume: 80,
-  audioMuted: false,
-  videoMuted: false
+  configVersion: 1
 };
 
-let nshSettings = { ...nshDefaultSettings };
+// Viewer-local audio/video preferences only (no broadcast settings for regular users)
+const nshDefaultLocalPrefs = {
+  volume: 80,
+  audioMuted: false,
+  videoMuted: false,
+  bgPlay: false // Admin-only local convenience
+};
+
+let nshGlobalConfig = { ...nshDefaultGlobalConfig };
+let nshLocalPrefs = { ...nshDefaultLocalPrefs };
+
+const nshClientId = `nsh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+let nshServerClockOffsetMs = 0;
+let nshClockSynced = false;
+
+let nshRoom = null;
+let nshViewersCount = 1;
+let nshLeaderId = nshClientId;
+let nshIsBeacon = true;
+
+// Authoritative Live Broadcast State (shared across all connected viewers)
+let nshLiveState = {
+  dayKey: "",
+  index: 0,
+  cardId: "",
+  startedAtServerMs: 0,
+  seq: 0,
+  configVersion: 1
+};
+
 let nshYtPlayer = null;
 let nshYtReady = false;
 let nshActive = false;
 let nshCurrentCard = null;
-let nshCurrentIdx = 0;
 let nshCurrentOrder = [];
-let nshCurrentDayKey = "";
-let nshPendingStartSec = 0;
+let nshPendingSeekSec = 0;
+let nshAwaitingPeerSync = false;
+let nshPeerSyncResolve = null;
+
 let nshCurtainTimer = null;
 let nshPillHideTimer = null;
 let nshHudHideTimer = null;
 let nshStallWatchTimer = null;
+let nshDriftCheckInterval = null;
+let nshBeaconHeartbeatInterval = null;
+let nshEndGuardInterval = null;
+let nshEndedGraceTimer = null;
+let nshEndTransitioning = false;
 let nshConsecutiveErrors = 0;
 let nshResizeObs = null;
+let nshWindowedScale = 0.6667;
 
-function loadNshSettings() {
+function getNshServerNowMs() {
+  return Date.now() + nshServerClockOffsetMs;
+}
+
+async function syncNshServerClock() {
+  // 1) Try /api/time (Vercel serverless function or Node server.mjs)
   try {
-    const raw = JSON.parse(localStorage.getItem(NSH_SETTINGS_KEY) || "{}");
-    nshSettings = {
-      ...nshDefaultSettings,
-      ...raw,
-      seasons: Array.isArray(raw.seasons) && raw.seasons.length ? raw.seasons.map(Number) : [...nshDefaultSettings.seasons]
+    const t0 = Date.now();
+    const res = await fetch(`./api/time?t=${t0}`, { cache: "no-store" });
+    const t1 = Date.now();
+    if (res.ok) {
+      const data = await res.json();
+      if (data && Number.isFinite(Number(data.nowMs))) {
+        const rtt = Math.max(0, t1 - t0);
+        nshServerClockOffsetMs = Math.round(Number(data.nowMs) + rtt / 2 - t1);
+        nshClockSynced = true;
+        return;
+      }
+    }
+  } catch {}
+
+  // 2) Fallback: HTTP Date header from ./data/version.json
+  try {
+    const t0 = Date.now();
+    const res = await fetch(`./data/version.json?t=${t0}`, { method: "HEAD", cache: "no-store" });
+    const t1 = Date.now();
+    const dateHdr = res.headers.get("date");
+    if (dateHdr) {
+      const srvMs = Date.parse(dateHdr);
+      if (Number.isFinite(srvMs)) {
+        const rtt = Math.max(0, t1 - t0);
+        nshServerClockOffsetMs = Math.round(srvMs + rtt / 2 - t1);
+        nshClockSynced = true;
+        return;
+      }
+    }
+  } catch {}
+}
+
+function loadNshLocalPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NSH_PREFS_LOCAL_KEY) || "{}");
+    nshLocalPrefs = {
+      volume: Number.isFinite(Number(raw.volume)) ? Math.max(0, Math.min(100, Number(raw.volume))) : 80,
+      audioMuted: Boolean(raw.audioMuted),
+      videoMuted: Boolean(raw.videoMuted),
+      bgPlay: Boolean(raw.bgPlay)
     };
   } catch {
-    nshSettings = { ...nshDefaultSettings };
+    nshLocalPrefs = { ...nshDefaultLocalPrefs };
   }
 }
 
-function saveNshSettings() {
+function saveNshLocalPrefs() {
   try {
-    localStorage.setItem(NSH_SETTINGS_KEY, JSON.stringify(nshSettings));
+    localStorage.setItem(NSH_PREFS_LOCAL_KEY, JSON.stringify(nshLocalPrefs));
   } catch {}
+}
+
+function normalizeNshGlobalConfig(raw) {
+  if (!raw || typeof raw !== "object") return { ...nshDefaultGlobalConfig };
+  const pillMode = ["always", "intro", "hidden"].includes(raw.pillMode) ? raw.pillMode : "always";
+  const seasons = Array.isArray(raw.seasons) && raw.seasons.length
+    ? [...new Set(raw.seasons.map(Number).filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b)
+    : [...nshDefaultGlobalConfig.seasons];
+  return {
+    pillMode,
+    cropYt: raw.cropYt !== false,
+    autoHideHud: raw.autoHideHud !== false,
+    includeNq: raw.includeNq !== false,
+    seasons,
+    configVersion: Number(raw.configVersion) || 1
+  };
 }
 
 function formatNshOrdinalPlace(card) {
@@ -12694,7 +12787,10 @@ function formatNshOrdinalPlace(card) {
   return `${n}th`;
 }
 
-// Deterministic seeded PRNG (Mulberry32) for synchronized 24/7 random broadcast order
+function isNshWinnerCard(card) {
+  return formatNshOrdinalPlace(card) === "1st";
+}
+
 function nshMulberry32(seed) {
   let a = seed >>> 0;
   return function () {
@@ -12715,23 +12811,27 @@ function nshHashString(str) {
   return h >>> 0;
 }
 
-function getNshMainContestPool({ ignoreFilters = false } = {}) {
+function getNshUtcDayKey(nowMs = getNshServerNowMs()) {
+  const d = new Date(nowMs);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+function getNshMainContestPool() {
   const base = (ALL_CARDS || []).filter(c => !c.isNationalFinal && c.youtubeId);
-  if (ignoreFilters || nshSettings.mode === "live") {
-    return base;
-  }
-  const seasonSet = new Set((nshSettings.seasons || []).map(Number));
+  const seasonSet = new Set((nshGlobalConfig.seasons || []).map(Number));
   const filtered = base.filter(c => {
     if (seasonSet.size && !seasonSet.has(Number(c.season))) return false;
-    if (!nshSettings.includeNq && formatNshOrdinalPlace(c) === "NQ") return false;
+    if (!nshGlobalConfig.includeNq && formatNshOrdinalPlace(c) === "NQ") return false;
     return true;
   });
   return filtered.length ? filtered : base;
 }
 
-function buildNshSeededOrder(pool, seedKey) {
+function buildNshDailyOrder(dayKey) {
+  const pool = getNshMainContestPool();
   const arr = [...pool].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const rng = nshMulberry32(nshHashString(seedKey));
+  const seedSig = `theunited-nonstophits-247-${dayKey}-v${nshGlobalConfig.configVersion}`;
+  const rng = nshMulberry32(nshHashString(seedSig));
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
@@ -12739,17 +12839,36 @@ function buildNshSeededOrder(pool, seedKey) {
   return arr;
 }
 
-function computeNshLiveSlot(nowMs = Date.now()) {
-  const pool = getNshMainContestPool({ ignoreFilters: true });
-  if (!pool.length) return { order: [], index: 0, startSec: 0, dayKey: "" };
-  const d = new Date(nowMs);
-  const dayKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-  const order = buildNshSeededOrder(pool, `theunited-nonstophits-247-${dayKey}`);
-  const secOfDay = Math.floor((nowMs % 86400000) / 1000);
+function computeNshDeterministicLiveState(nowMs = getNshServerNowMs()) {
+  const dayKey = getNshUtcDayKey(nowMs);
+  const order = buildNshDailyOrder(dayKey);
+  if (!order.length) {
+    return { order: [], state: { dayKey, index: 0, cardId: "", startedAtServerMs: nowMs, seq: 1, configVersion: nshGlobalConfig.configVersion } };
+  }
+  const msInDay = ((nowMs % 86400000) + 86400000) % 86400000;
+  const secOfDay = Math.floor(msInDay / 1000);
   const slotTotal = Math.floor(secOfDay / NSH_SLOT_FALLBACK_SEC);
   const index = slotTotal % order.length;
-  const startSec = secOfDay % NSH_SLOT_FALLBACK_SEC;
-  return { order, index, startSec, dayKey };
+  const elapsedSec = secOfDay % NSH_SLOT_FALLBACK_SEC;
+  const startedAtServerMs = nowMs - elapsedSec * 1000;
+  return {
+    order,
+    state: {
+      dayKey,
+      index,
+      cardId: order[index].id,
+      startedAtServerMs,
+      seq: slotTotal + 1,
+      configVersion: nshGlobalConfig.configVersion
+    }
+  };
+}
+
+function setNshSyncStatusUI(synced, label = null) {
+  const badge = document.getElementById("nsh-sync-badge");
+  if (!badge) return;
+  badge.classList.toggle("is-syncing", !synced);
+  badge.textContent = label || (synced ? "✓ СИНХР." : "⟳ СИНХР...");
 }
 
 function updateNshResponsiveScale() {
@@ -12759,24 +12878,30 @@ function updateNshResponsiveScale() {
   stage.classList.toggle("is-fullscreen", isFs);
   const rect = stage.getBoundingClientRect();
   const w = rect.width || window.innerWidth || 1280;
-  // In desktop fullscreen (>= 1024px) keep exact 120px / 25px broadcast specs; scale smoothly in smaller windows
   let scale;
-  if (isFs && w >= 1024) {
-    scale = Math.min(1, Math.max(0.78, w / 1920));
-    if (w >= 1400) scale = 1;
-  } else {
+  if (!isFs) {
     scale = Math.min(1, Math.max(0.36, w / 1920));
+    if (rect.width > 120) nshWindowedScale = scale;
+  } else {
+    // Do NOT enlarge scale in fullscreen — preserve the exact windowed scale
+    scale = nshWindowedScale;
   }
   stage.style.setProperty("--nsh-scale", scale.toFixed(4));
 }
 
-function showNshCurtain(ms = 1450) {
+function showNshCurtain(ms = 1450, { instant = false } = {}) {
   const curtain = document.getElementById("nsh-curtain");
   if (!curtain) return;
   clearTimeout(nshCurtainTimer);
+  if (instant) {
+    curtain.classList.add("is-instant");
+  } else {
+    curtain.classList.remove("is-instant");
+  }
   curtain.classList.add("is-visible");
   if (ms > 0) {
     nshCurtainTimer = setTimeout(() => {
+      curtain.classList.remove("is-instant");
       curtain.classList.remove("is-visible");
     }, ms);
   }
@@ -12784,12 +12909,16 @@ function showNshCurtain(ms = 1450) {
 
 function hideNshCurtain() {
   clearTimeout(nshCurtainTimer);
-  document.getElementById("nsh-curtain")?.classList.remove("is-visible");
+  const curtain = document.getElementById("nsh-curtain");
+  if (!curtain) return;
+  curtain.classList.remove("is-instant");
+  curtain.classList.remove("is-visible");
 }
 
 function updateNshOverlayForCard(card) {
   if (!card) return;
   const placeStr = formatNshOrdinalPlace(card);
+  const isWinner = isNshWinnerCard(card);
   const pill = document.getElementById("nsh-info-pill");
   const pillText = document.getElementById("nsh-pill-text");
   if (pillText) {
@@ -12797,35 +12926,39 @@ function updateNshOverlayForCard(card) {
   }
   clearTimeout(nshPillHideTimer);
   if (pill) {
-    if (nshSettings.pillMode === "hidden") {
+    pill.classList.toggle("is-winner", isWinner);
+    if (nshGlobalConfig.pillMode === "hidden") {
       pill.classList.add("is-hidden");
     } else {
       pill.classList.remove("is-hidden");
-      if (nshSettings.pillMode === "intro") {
+      if (nshGlobalConfig.pillMode === "intro") {
         nshPillHideTimer = setTimeout(() => pill.classList.add("is-hidden"), 15000);
       }
     }
   }
 
-  // Update windowed info strip below stage
+  const nowCard = document.querySelector(".nsh-now-card");
+  if (nowCard) nowCard.classList.toggle("is-winner", isWinner);
   const nowTitle = document.getElementById("nsh-now-title");
   const nowMeta = document.getElementById("nsh-now-meta");
-  if (nowTitle) nowTitle.textContent = `${card.artist} — ${card.song}`;
+  if (nowTitle) nowTitle.textContent = `${isWinner ? "🏆 " : ""}${card.artist} — ${card.song}`;
   if (nowMeta) {
-    nowMeta.textContent = `${card.country} • Сезон ${card.season} • Результат: ${placeStr} • Режим: ${nshSettings.mode === "live" ? "Общий эфир 24/7" : "Личный рандом"}`;
+    nowMeta.textContent = `${card.country} • Сезон ${card.season} • Результат: ${isWinner ? "1st (Победитель)" : placeStr} • Единый синхронный эфир 24/7`;
   }
 
   const upEl = document.getElementById("nsh-upnext-list");
   if (upEl && nshCurrentOrder.length) {
+    const curIdx = Number(nshLiveState.index) || 0;
     const items = [];
     for (let k = 1; k <= 3; k++) {
-      const nextCard = nshCurrentOrder[(nshCurrentIdx + k) % nshCurrentOrder.length];
+      const nextCard = nshCurrentOrder[(curIdx + k) % nshCurrentOrder.length];
       if (!nextCard) continue;
       const pStr = formatNshOrdinalPlace(nextCard);
+      const nextWin = isNshWinnerCard(nextCard);
       items.push(`
         <div class="nsh-upnext-row">
           <span><strong>${escapeHtml(nextCard.country)} S${nextCard.season}</strong> • ${escapeHtml(nextCard.artist)} — ${escapeHtml(nextCard.song)}</span>
-          <span class="nsh-upnext-place">${escapeHtml(pStr)}</span>
+          <span class="nsh-upnext-place ${nextWin ? "is-winner" : ""}">${nextWin ? "🏆 " : ""}${escapeHtml(pStr)}</span>
         </div>
       `);
     }
@@ -12834,33 +12967,26 @@ function updateNshOverlayForCard(card) {
 }
 
 function syncNshControlsUI() {
+  const isAdm = isAdminUser();
   const stage = document.getElementById("nsh-stage");
   if (stage) {
-    stage.classList.toggle("is-crop-on", Boolean(nshSettings.cropYt));
-    stage.classList.toggle("is-video-muted", Boolean(nshSettings.videoMuted));
-    if (!nshSettings.autoHideHud) stage.classList.remove("is-hud-hidden");
+    stage.classList.toggle("is-crop-on", Boolean(nshGlobalConfig.cropYt));
+    stage.classList.toggle("is-video-muted", Boolean(nshLocalPrefs.videoMuted));
+    if (!nshGlobalConfig.autoHideHud) stage.classList.remove("is-hud-hidden");
   }
 
-  const isLive = nshSettings.mode === "live";
-  const headBadge = document.getElementById("nsh-head-live-badge");
-  const hudModePill = document.getElementById("nsh-hud-mode-pill");
-  const syncBtn = document.getElementById("nsh-sync-btn");
-  const nextBtn = document.getElementById("nsh-next-btn");
+  // Strictly hide Settings & Skip controls for regular users!
+  const settingsBtn = document.getElementById("nsh-settings-btn");
+  const settingsPanel = document.getElementById("nsh-settings-panel");
+  const adminSkipBtn = document.getElementById("nsh-admin-skip-btn");
+  if (settingsBtn) settingsBtn.style.display = isAdm ? "inline-flex" : "none";
+  if (adminSkipBtn) adminSkipBtn.style.display = isAdm ? "inline-flex" : "none";
+  if (!isAdm && settingsPanel) settingsPanel.style.display = "none";
+
+  const viewersChip = document.getElementById("nsh-viewers-chip");
+  if (viewersChip) viewersChip.textContent = `👁 ${Math.max(1, nshViewersCount)} в эфире`;
+
   const poolChip = document.getElementById("nsh-pool-count-chip");
-
-  if (headBadge) {
-    headBadge.classList.toggle("is-personal", !isLive);
-    headBadge.innerHTML = isLive
-      ? '<span class="nsh-live-dot"></span> LIVE 24/7'
-      : '🔀 ЛИЧНЫЙ РАНДОМ';
-  }
-  if (hudModePill) {
-    hudModePill.innerHTML = isLive
-      ? '<span class="nsh-live-dot"></span> LIVE 24/7'
-      : '🔀 РАНДОМ';
-  }
-  if (syncBtn) syncBtn.style.display = isLive ? "inline-flex" : "none";
-  if (nextBtn) nextBtn.style.display = isLive ? "none" : "inline-flex";
   if (poolChip) {
     const cnt = getNshMainContestPool().length;
     poolChip.textContent = `${cnt} хитов основного конкурса • S1–S8`;
@@ -12868,16 +12994,16 @@ function syncNshControlsUI() {
 
   const muteAudioBtn = document.getElementById("nsh-mute-audio-btn");
   if (muteAudioBtn) {
-    muteAudioBtn.textContent = nshSettings.audioMuted ? "🔇 Без звука" : "🔊 Звук";
-    muteAudioBtn.classList.toggle("is-active", Boolean(nshSettings.audioMuted));
+    muteAudioBtn.textContent = nshLocalPrefs.audioMuted ? "🔇 Без звука" : "🔊 Звук";
+    muteAudioBtn.classList.toggle("is-active", Boolean(nshLocalPrefs.audioMuted));
   }
   const volSlider = document.getElementById("nsh-vol-slider");
-  if (volSlider) volSlider.value = String(nshSettings.volume);
+  if (volSlider) volSlider.value = String(nshLocalPrefs.volume);
 
   const muteVideoBtn = document.getElementById("nsh-mute-video-btn");
   if (muteVideoBtn) {
-    muteVideoBtn.textContent = nshSettings.videoMuted ? "🙈 Видео выкл" : "🎬 Видео";
-    muteVideoBtn.classList.toggle("is-active", Boolean(nshSettings.videoMuted));
+    muteVideoBtn.textContent = nshLocalPrefs.videoMuted ? "🙈 Видео выкл" : "🎬 Видео";
+    muteVideoBtn.classList.toggle("is-active", Boolean(nshLocalPrefs.videoMuted));
   }
 
   const isFs = Boolean(stage && (document.fullscreenElement === stage || document.webkitFullscreenElement === stage));
@@ -12887,20 +13013,22 @@ function syncNshControlsUI() {
   if (fsBtn) fsBtn.textContent = fsLabel;
   if (headFsBtn) headFsBtn.textContent = fsLabel;
 
-  // Settings panel controls
-  document.querySelectorAll("[data-nsh-mode]").forEach(b => {
-    b.classList.toggle("is-active", b.dataset.nshMode === nshSettings.mode);
-  });
-  const setPill = document.getElementById("nsh-set-pill-mode");
-  if (setPill) setPill.value = nshSettings.pillMode;
-  const setCrop = document.getElementById("nsh-set-crop");
-  if (setCrop) setCrop.checked = Boolean(nshSettings.cropYt);
-  const setAuto = document.getElementById("nsh-set-autohide");
-  if (setAuto) setAuto.checked = Boolean(nshSettings.autoHideHud);
-  const setNq = document.getElementById("nsh-set-nq");
-  if (setNq) setNq.checked = Boolean(nshSettings.includeNq);
-  const setBg = document.getElementById("nsh-set-bgplay");
-  if (setBg) setBg.checked = Boolean(nshSettings.bgPlay);
+  // Populate Admin settings panel controls
+  if (isAdm) {
+    const setPill = document.getElementById("nsh-set-pill-mode");
+    if (setPill) setPill.value = nshGlobalConfig.pillMode;
+    const setCrop = document.getElementById("nsh-set-crop");
+    if (setCrop) setCrop.checked = Boolean(nshGlobalConfig.cropYt);
+    const setAuto = document.getElementById("nsh-set-autohide");
+    if (setAuto) setAuto.checked = Boolean(nshGlobalConfig.autoHideHud);
+    const setNq = document.getElementById("nsh-set-nq");
+    if (setNq) setNq.checked = Boolean(nshGlobalConfig.includeNq);
+    const setBg = document.getElementById("nsh-set-bgplay");
+    if (setBg) setBg.checked = Boolean(nshLocalPrefs.bgPlay);
+    document.querySelectorAll('#nsh-seasons-checks input[type="checkbox"]').forEach(cb => {
+      cb.checked = (nshGlobalConfig.seasons || []).includes(Number(cb.value));
+    });
+  }
 
   if (nshCurrentCard) updateNshOverlayForCard(nshCurrentCard);
 }
@@ -12908,8 +13036,8 @@ function syncNshControlsUI() {
 function applyNshAudioState() {
   if (!nshYtPlayer || !nshYtReady) return;
   try {
-    nshYtPlayer.setVolume(Math.max(0, Math.min(100, Number(nshSettings.volume) || 80)));
-    if (nshSettings.audioMuted) nshYtPlayer.mute();
+    nshYtPlayer.setVolume(Math.max(0, Math.min(100, Number(nshLocalPrefs.volume) || 80)));
+    if (nshLocalPrefs.audioMuted) nshYtPlayer.mute();
     else nshYtPlayer.unMute();
   } catch {}
 }
@@ -12919,65 +13047,196 @@ function wakeNshHud() {
   if (!stage) return;
   stage.classList.remove("is-hud-hidden");
   clearTimeout(nshHudHideTimer);
-  if (!nshSettings.autoHideHud) return;
-  const settingsOpen = document.getElementById("nsh-settings-panel")?.style.display === "block";
+  if (!nshGlobalConfig.autoHideHud) return;
+  const settingsOpen = isAdminUser() && document.getElementById("nsh-settings-panel")?.style.display === "block";
   if (settingsOpen) return;
   nshHudHideTimer = setTimeout(() => {
-    const panelOpen = document.getElementById("nsh-settings-panel")?.style.display === "block";
-    if (!panelOpen && nshSettings.autoHideHud) {
+    const panelOpen = isAdminUser() && document.getElementById("nsh-settings-panel")?.style.display === "block";
+    if (!panelOpen && nshGlobalConfig.autoHideHud) {
       stage.classList.add("is-hud-hidden");
     }
   }, 3000);
 }
 
-function advanceNshTrack({ reason = "ended" } = {}) {
-  if (!nshActive) return;
-  // If UTC day rolled over in live mode, regenerate daily 24/7 random order
-  if (nshSettings.mode === "live") {
-    const d = new Date();
-    const todayKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-    if (todayKey !== nshCurrentDayKey) {
-      const slot = computeNshLiveSlot();
-      nshCurrentOrder = slot.order;
-      nshCurrentIdx = slot.index;
-      nshCurrentDayKey = slot.dayKey;
-      playNshAtIndex(nshCurrentIdx, slot.startSec);
-      return;
+function broadcastNshCurrentState({ force = false } = {}) {
+  if (!nshRoom || !nshLiveState.cardId) return;
+  if (!force && !nshIsBeacon && !isAdminUser()) return;
+  nshRoom.sendSync({
+    ...nshLiveState,
+    config: nshGlobalConfig,
+    senderId: nshClientId,
+    senderIsAdmin: isAdminUser(),
+    sentAtServerMs: getNshServerNowMs()
+  });
+}
+
+function applyIncomingNshSync(payload, { forceReload = false } = {}) {
+  if (!payload || !payload.cardId || !Number.isFinite(Number(payload.startedAtServerMs))) return;
+
+  // Apply global config if newer
+  if (payload.config && typeof payload.config === "object") {
+    const incomingCfg = normalizeNshGlobalConfig(payload.config);
+    if (incomingCfg.configVersion >= nshGlobalConfig.configVersion || payload.senderIsAdmin) {
+      nshGlobalConfig = incomingCfg;
     }
   }
-  if (!nshCurrentOrder.length) {
-    rebuildNshQueue({ startLive: nshSettings.mode === "live" });
+
+  const incomingSeq = Number(payload.seq) || 0;
+  const currentSeq = Number(nshLiveState.seq) || 0;
+  const sameTrack = payload.cardId === nshLiveState.cardId && Math.abs(Number(payload.startedAtServerMs) - Number(nshLiveState.startedAtServerMs)) < 1500;
+
+  // Resolve initial join wait immediately when a peer replies
+  if (nshAwaitingPeerSync && nshPeerSyncResolve) {
+    nshAwaitingPeerSync = false;
+    const fn = nshPeerSyncResolve;
+    nshPeerSyncResolve = null;
+    fn(payload);
+  }
+
+  // Ignore stale lower-sequence packets unless sent by an admin or day changed
+  if (!forceReload && !payload.senderIsAdmin && payload.dayKey === nshLiveState.dayKey && incomingSeq < currentSeq) {
     return;
   }
-  nshCurrentIdx = (nshCurrentIdx + 1) % nshCurrentOrder.length;
-  playNshAtIndex(nshCurrentIdx, 0);
-}
 
-function rebuildNshQueue({ startLive = false } = {}) {
-  if (startLive || nshSettings.mode === "live") {
-    const slot = computeNshLiveSlot();
-    nshCurrentOrder = slot.order;
-    nshCurrentIdx = slot.index;
-    nshCurrentDayKey = slot.dayKey;
-    playNshAtIndex(nshCurrentIdx, slot.startSec);
-  } else {
-    const pool = getNshMainContestPool({ ignoreFilters: false });
-    nshCurrentOrder = buildNshSeededOrder(pool, `personal-${Date.now()}-${Math.random()}`);
-    nshCurrentIdx = 0;
-    nshCurrentDayKey = "";
-    playNshAtIndex(0, 0);
+  const targetDay = payload.dayKey || getNshUtcDayKey();
+  if (!nshCurrentOrder.length || nshLiveState.dayKey !== targetDay || nshLiveState.configVersion !== nshGlobalConfig.configVersion) {
+    nshCurrentOrder = buildNshDailyOrder(targetDay);
   }
+
+  let idx = nshCurrentOrder.findIndex(c => c.id === payload.cardId);
+  if (idx === -1) {
+    idx = Number.isFinite(Number(payload.index)) ? (Number(payload.index) % Math.max(1, nshCurrentOrder.length)) : 0;
+  }
+  const card = nshCurrentOrder[idx] || (ALL_CARDS || []).find(c => c.id === payload.cardId);
+  if (!card) return;
+
+  nshLiveState = {
+    dayKey: targetDay,
+    index: idx,
+    cardId: card.id,
+    startedAtServerMs: Number(payload.startedAtServerMs),
+    seq: Math.max(incomingSeq, currentSeq),
+    configVersion: nshGlobalConfig.configVersion
+  };
+
+  syncNshControlsUI();
+
+  const expectedSec = Math.max(0, (getNshServerNowMs() - nshLiveState.startedAtServerMs) / 1000);
+  if (sameTrack && nshCurrentCard?.id === card.id && nshYtPlayer && nshYtReady && !forceReload) {
+    // Same track: gently check drift only
+    checkNshPlaybackDrift();
+    return;
+  }
+
+  playNshCardSynced(card, expectedSec);
 }
 
-async function ensureNshYtPlayer(initialVideoId, startSec = 0) {
+function advanceNshBroadcastTrack({ forceBroadcast = false } = {}) {
+  if (!nshActive) return;
+  clearTimeout(nshEndedGraceTimer);
+  const todayKey = getNshUtcDayKey();
+  if (!nshCurrentOrder.length || nshLiveState.dayKey !== todayKey) {
+    nshCurrentOrder = buildNshDailyOrder(todayKey);
+  }
+  if (!nshCurrentOrder.length) return;
+
+  const nextIdx = ((Number(nshLiveState.index) || 0) + 1) % nshCurrentOrder.length;
+  const nextCard = nshCurrentOrder[nextIdx];
+  const nowMs = getNshServerNowMs();
+
+  nshLiveState = {
+    dayKey: todayKey,
+    index: nextIdx,
+    cardId: nextCard.id,
+    startedAtServerMs: nowMs,
+    seq: (Number(nshLiveState.seq) || 0) + 1,
+    configVersion: nshGlobalConfig.configVersion
+  };
+
+  if (forceBroadcast || nshIsBeacon || isAdminUser()) {
+    broadcastNshCurrentState({ force: true });
+  }
+  playNshCardSynced(nextCard, 0);
+}
+
+// Fast 300ms guard that raises the broadcast curtain & switches tracks BEFORE YouTube's
+// end-screen recommendations ("More Videos" / End Screen cards) can appear!
+function checkNshEndScreenGuard() {
+  if (!nshActive || !nshYtPlayer || !nshYtReady || nshEndTransitioning) return;
+  try {
+    const st = typeof nshYtPlayer.getPlayerState === "function" ? nshYtPlayer.getPlayerState() : -1;
+    if (st !== 1) return; // only while PLAYING
+    const dur = Number(nshYtPlayer.getDuration?.() || 0);
+    if (!(dur > 15)) return;
+    const cur = Number(nshYtPlayer.getCurrentTime?.() || 0);
+    const remaining = dur - cur;
+
+    // 2.6s before video ends: smoothly raise broadcast curtain so YouTube end-recommendations never show
+    if (remaining <= 2.6 && remaining > 0) {
+      showNshCurtain(0);
+    }
+    // 1.3s before video ends: advance seamlessly to the next track before YT reaches ENDED screen
+    if (remaining <= 1.3) {
+      nshEndTransitioning = true;
+      showNshCurtain(0);
+      if (nshIsBeacon || isAdminUser() || nshViewersCount <= 1) {
+        advanceNshBroadcastTrack({ forceBroadcast: true });
+      } else {
+        clearTimeout(nshEndedGraceTimer);
+        nshEndedGraceTimer = setTimeout(() => {
+          if (nshActive) advanceNshBroadcastTrack({ forceBroadcast: false });
+        }, 2000);
+      }
+    }
+  } catch {}
+}
+
+function checkNshPlaybackDrift() {
+  if (!nshActive || !nshYtPlayer || !nshYtReady || !nshLiveState.startedAtServerMs) return;
+  try {
+    const st = typeof nshYtPlayer.getPlayerState === "function" ? nshYtPlayer.getPlayerState() : -1;
+    const expectedSec = Math.max(0, (getNshServerNowMs() - nshLiveState.startedAtServerMs) / 1000);
+    const dur = Number(nshYtPlayer.getDuration?.() || 0);
+
+    // If current video duration is known and expected live time passed the pre-end threshold -> advance cleanly
+    if (dur > 12 && expectedSec >= dur - 1.5 && !nshEndTransitioning) {
+      nshEndTransitioning = true;
+      showNshCurtain(0);
+      if (nshIsBeacon || isAdminUser() || nshViewersCount <= 1) {
+        advanceNshBroadcastTrack({ forceBroadcast: true });
+      }
+      return;
+    }
+
+    if (st === 1) { // PLAYING
+      const curSec = Number(nshYtPlayer.getCurrentTime?.() || 0);
+      const drift = Math.abs(curSec - expectedSec);
+      if (drift > 2.2 && (!dur || expectedSec < dur - 2.8)) {
+        setNshSyncStatusUI(false, "⟳ ПОДСТРОЙКА...");
+        nshYtPlayer.seekTo(expectedSec, true);
+        setTimeout(() => setNshSyncStatusUI(true), 1200);
+      } else {
+        setNshSyncStatusUI(true);
+      }
+    } else if (st === 2) {
+      // Cover YouTube's pause "More Videos" shelf instantly and resume live playback
+      showNshCurtain(1100, { instant: true });
+      nshYtPlayer.seekTo(expectedSec, true);
+      nshYtPlayer.playVideo();
+    }
+  } catch {}
+}
+
+async function ensureNshYtPlayer(videoId, startSec = 0) {
   const apiOk = await ensureBlindYtApi();
   if (!apiOk || !window.YT || !window.YT.Player) {
     toast("Не удалось загрузить YouTube плеер. Проверьте подключение.");
     return false;
   }
+  const safeStart = Math.max(0, Math.floor(startSec || 0));
   if (nshYtPlayer && nshYtReady) {
     try {
-      nshYtPlayer.loadVideoById({ videoId: initialVideoId, startSeconds: Math.max(0, Math.floor(startSec || 0)) });
+      nshYtPlayer.loadVideoById({ videoId, startSeconds: safeStart });
       applyNshAudioState();
       return true;
     } catch {}
@@ -12993,38 +13252,37 @@ async function ensureNshYtPlayer(initialVideoId, startSec = 0) {
       nshYtPlayer = new window.YT.Player("nsh-yt-iframe", {
         width: "100%",
         height: "100%",
-        videoId: initialVideoId,
+        videoId,
         playerVars: {
           autoplay: 1,
           controls: 0,
           disablekb: 1,
           fs: 0,
           iv_load_policy: 3,
+          cc_load_policy: 0,
           modestbranding: 1,
           rel: 0,
           playsinline: 1,
-          start: Math.max(0, Math.floor(startSec || 0)),
+          start: safeStart,
           origin: window.location.origin && window.location.origin.startsWith("http") ? window.location.origin : undefined
         },
         events: {
           onReady: (ev) => {
             nshYtReady = true;
             try {
-              ev.target.setVolume(Math.max(0, Math.min(100, Number(nshSettings.volume) || 80)));
-              if (nshSettings.audioMuted) ev.target.mute();
+              ev.target.setVolume(Math.max(0, Math.min(100, Number(nshLocalPrefs.volume) || 80)));
+              if (nshLocalPrefs.audioMuted) ev.target.mute();
               else ev.target.unMute();
               ev.target.playVideo();
-              // Detect browser autoplay audio block after a short delay
               setTimeout(() => {
                 if (!nshActive || !nshYtPlayer) return;
                 const st = typeof nshYtPlayer.getPlayerState === "function" ? nshYtPlayer.getPlayerState() : -1;
                 if (st !== 1 && st !== 3) {
-                  // Browser blocked unmuted autoplay -> start muted and show one-click unmute button
                   try {
                     nshYtPlayer.mute();
                     nshYtPlayer.playVideo();
                     const btn = document.getElementById("nsh-autoplay-unmute");
-                    if (btn && !nshSettings.audioMuted) btn.style.display = "inline-flex";
+                    if (btn && !nshLocalPrefs.audioMuted) btn.style.display = "inline-flex";
                   } catch {}
                 }
               }, 1400);
@@ -13037,22 +13295,44 @@ async function ensureNshYtPlayer(initialVideoId, startSec = 0) {
             if (ev.data === YTState.PLAYING) {
               nshConsecutiveErrors = 0;
               clearTimeout(nshStallWatchTimer);
-              // Check if deterministic start offset exceeded real video duration
+              clearTimeout(nshEndedGraceTimer);
               try {
                 const dur = Number(ev.target.getDuration?.() || 0);
-                const cur = Number(ev.target.getCurrentTime?.() || 0);
-                if (dur > 10 && nshPendingStartSec > 0 && cur >= dur - 2.5) {
-                  nshPendingStartSec = 0;
-                  advanceNshTrack({ reason: "slot_past_end" });
+                const expectedSec = Math.max(0, (getNshServerNowMs() - nshLiveState.startedAtServerMs) / 1000);
+                if (dur > 10 && expectedSec >= dur - 2.0) {
+                  if (nshIsBeacon || isAdminUser() || nshViewersCount <= 1) {
+                    advanceNshBroadcastTrack({ forceBroadcast: true });
+                  }
                   return;
                 }
+                const cur = Number(ev.target.getCurrentTime?.() || 0);
+                if (Math.abs(cur - expectedSec) > 2.2) {
+                  ev.target.seekTo(expectedSec, true);
+                }
               } catch {}
-              nshPendingStartSec = 0;
-              // Keep curtain briefly (950ms) after playback starts so YouTube title bar fades out completely
+              setNshSyncStatusUI(true);
               showNshCurtain(950);
+            } else if (ev.data === YTState.PAUSED) {
+              // Instantly cover YouTube's pause recommendations shelf and resume live stream
+              showNshCurtain(0, { instant: true });
+              setTimeout(() => {
+                if (!nshActive || !nshYtPlayer || nshEndTransitioning) return;
+                try { nshYtPlayer.playVideo(); } catch {}
+              }, 150);
             } else if (ev.data === YTState.ENDED) {
-              showNshCurtain(1800);
-              advanceNshTrack({ reason: "ended" });
+              // Instant curtain blocks YouTube's end-of-video recommendations screen completely
+              showNshCurtain(0, { instant: true });
+              if (!nshEndTransitioning) {
+                nshEndTransitioning = true;
+                if (nshIsBeacon || isAdminUser() || nshViewersCount <= 1) {
+                  advanceNshBroadcastTrack({ forceBroadcast: true });
+                } else {
+                  clearTimeout(nshEndedGraceTimer);
+                  nshEndedGraceTimer = setTimeout(() => {
+                    if (nshActive) advanceNshBroadcastTrack({ forceBroadcast: false });
+                  }, 2000);
+                }
+              }
             }
           },
           onError: () => {
@@ -13065,7 +13345,7 @@ async function ensureNshYtPlayer(initialVideoId, startSec = 0) {
               return;
             }
             showNshCurtain(1800);
-            setTimeout(() => advanceNshTrack({ reason: "error" }), 450);
+            setTimeout(() => advanceNshBroadcastTrack({ forceBroadcast: nshIsBeacon || isAdminUser() }), 450);
           }
         }
       });
@@ -13075,19 +13355,12 @@ async function ensureNshYtPlayer(initialVideoId, startSec = 0) {
   });
 }
 
-async function playNshAtIndex(idx, startSec = 0) {
-  if (!nshCurrentOrder.length) return;
-  const safeIdx = ((idx % nshCurrentOrder.length) + nshCurrentOrder.length) % nshCurrentOrder.length;
-  nshCurrentIdx = safeIdx;
-  const card = nshCurrentOrder[safeIdx];
-  if (!card || !card.youtubeId) {
-    advanceNshTrack({ reason: "no_yt" });
-    return;
-  }
-
+async function playNshCardSynced(card, startSec = 0) {
+  if (!card || !card.youtubeId) return;
+  nshEndTransitioning = false;
   nshCurrentCard = card;
-  nshPendingStartSec = Math.max(0, Math.floor(startSec || 0));
-  showNshCurtain(3500);
+  nshPendingSeekSec = Math.max(0, Number(startSec) || 0);
+  showNshCurtain(0);
   updateNshOverlayForCard(card);
 
   clearTimeout(nshStallWatchTimer);
@@ -13095,11 +13368,147 @@ async function playNshAtIndex(idx, startSec = 0) {
     if (!nshActive || !nshYtPlayer) return;
     const st = typeof nshYtPlayer.getPlayerState === "function" ? nshYtPlayer.getPlayerState() : -1;
     if (st === -1 || st === 5) {
-      advanceNshTrack({ reason: "stall" });
+      if (nshIsBeacon || isAdminUser() || nshViewersCount <= 1) {
+        advanceNshBroadcastTrack({ forceBroadcast: true });
+      }
     }
   }, 9000);
 
-  await ensureNshYtPlayer(card.youtubeId, nshPendingStartSec);
+  await ensureNshYtPlayer(card.youtubeId, nshPendingSeekSec);
+}
+
+function startNshSyncLoops() {
+  clearInterval(nshDriftCheckInterval);
+  clearInterval(nshBeaconHeartbeatInterval);
+  clearInterval(nshEndGuardInterval);
+  nshEndGuardInterval = setInterval(checkNshEndScreenGuard, 300);
+  nshDriftCheckInterval = setInterval(checkNshPlaybackDrift, 3500);
+  nshBeaconHeartbeatInterval = setInterval(() => {
+    if (!nshActive) return;
+    if (nshIsBeacon && nshLiveState.cardId) {
+      broadcastNshCurrentState({ force: false });
+    }
+  }, 8000);
+}
+
+function stopNshSyncLoops() {
+  clearInterval(nshDriftCheckInterval);
+  clearInterval(nshBeaconHeartbeatInterval);
+  clearInterval(nshEndGuardInterval);
+  clearTimeout(nshStallWatchTimer);
+  clearTimeout(nshEndedGraceTimer);
+  nshDriftCheckInterval = null;
+  nshBeaconHeartbeatInterval = null;
+  nshEndGuardInterval = null;
+}
+
+async function connectAndSyncNshBroadcast({ forceResync = false } = {}) {
+  setNshSyncStatusUI(false, "⟳ СИНХР...");
+  if (!nshClockSynced || forceResync) {
+    await syncNshServerClock();
+  }
+
+  // Load global admin config from Supabase if available
+  if (isSupabaseConfigured()) {
+    try {
+      const cloudCfg = await fetchNonStopConfigCloud();
+      if (cloudCfg) {
+        nshGlobalConfig = normalizeNshGlobalConfig(cloudCfg);
+        syncNshControlsUI();
+      }
+    } catch {}
+  }
+
+  // Join Realtime broadcast room (if Supabase configured & not joined yet)
+  if (isSupabaseConfigured() && !nshRoom) {
+    try {
+      nshRoom = await joinNonStopBroadcastRoom({
+        clientId: nshClientId,
+        isAdmin: isAdminUser(),
+        username: state.username || "Guest",
+        onSyncState: (payload) => {
+          if (!nshActive) return;
+          applyIncomingNshSync(payload);
+        },
+        onConfigUpdate: (cfgPayload) => {
+          nshGlobalConfig = normalizeNshGlobalConfig(cfgPayload);
+          syncNshControlsUI();
+          if (nshActive) {
+            const det = computeNshDeterministicLiveState();
+            nshCurrentOrder = det.order;
+            if (nshCurrentCard) updateNshOverlayForCard(nshCurrentCard);
+          }
+        },
+        onWhoRequest: () => {
+          if (nshActive && nshLiveState.cardId && (nshIsBeacon || isAdminUser())) {
+            broadcastNshCurrentState({ force: true });
+          }
+        },
+        onViewersChange: (count, leaderId) => {
+          nshViewersCount = Math.max(1, Number(count) || 1);
+          nshLeaderId = leaderId || nshClientId;
+          nshIsBeacon = (nshLeaderId === nshClientId);
+          syncNshControlsUI();
+        }
+      });
+    } catch {}
+  }
+
+  // Ask existing viewers/beacon for exact current broadcast state (wait up to 900ms)
+  let peerPayload = null;
+  if (nshRoom && nshViewersCount > 1) {
+    peerPayload = await new Promise((resolve) => {
+      nshAwaitingPeerSync = true;
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        nshAwaitingPeerSync = false;
+        nshPeerSyncResolve = null;
+        clearTimeout(t);
+        resolve(val);
+      };
+      nshPeerSyncResolve = done;
+      const t = setTimeout(() => done(null), 950);
+      nshRoom.sendWho();
+    });
+  } else if (nshRoom) {
+    // Still ping once briefly in case presence hasn't propagated yet
+    peerPayload = await new Promise((resolve) => {
+      nshAwaitingPeerSync = true;
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        nshAwaitingPeerSync = false;
+        nshPeerSyncResolve = null;
+        clearTimeout(t);
+        resolve(val);
+      };
+      nshPeerSyncResolve = done;
+      const t = setTimeout(() => done(null), 600);
+      nshRoom.sendWho();
+    });
+  }
+
+  if (!nshActive) return;
+
+  if (peerPayload) {
+    applyIncomingNshSync(peerPayload, { forceReload: forceResync });
+  } else {
+    // First viewer or offline fallback: lock strictly to server-clock deterministic 24/7 schedule
+    const det = computeNshDeterministicLiveState(getNshServerNowMs());
+    nshCurrentOrder = det.order;
+    nshLiveState = det.state;
+    const card = nshCurrentOrder[nshLiveState.index];
+    if (card) {
+      const startSec = Math.max(0, (getNshServerNowMs() - nshLiveState.startedAtServerMs) / 1000);
+      if (nshRoom) broadcastNshCurrentState({ force: true });
+      await playNshCardSynced(card, startSec);
+    }
+  }
+
+  startNshSyncLoops();
 }
 
 function toggleNshFullscreen() {
@@ -13120,28 +13529,24 @@ function onEnterNonStopHitsTab() {
   updateNshResponsiveScale();
   syncNshControlsUI();
   wakeNshHud();
-
-  if (nshYtPlayer && nshYtReady && nshCurrentCard) {
-    if (nshSettings.mode === "live") {
-      rebuildNshQueue({ startLive: true });
-    } else {
-      try { nshYtPlayer.playVideo(); } catch {}
-    }
-  } else {
-    rebuildNshQueue({ startLive: nshSettings.mode === "live" });
-  }
+  connectAndSyncNshBroadcast({ forceResync: false });
 }
 
 function onLeaveNonStopHitsTab() {
-  if (nshSettings.bgPlay) return;
+  if (isAdminUser() && nshLocalPrefs.bgPlay) return;
   nshActive = false;
-  clearTimeout(nshStallWatchTimer);
+  stopNshSyncLoops();
   clearTimeout(nshCurtainTimer);
   try { nshYtPlayer?.pauseVideo?.(); } catch {}
+  if (nshRoom) {
+    const r = nshRoom;
+    nshRoom = null;
+    r.leave().catch(() => {});
+  }
 }
 
 function bindNonStopHits() {
-  loadNshSettings();
+  loadNshLocalPrefs();
 
   const seasonsWrap = document.getElementById("nsh-seasons-checks");
   if (seasonsWrap) {
@@ -13149,20 +13554,10 @@ function bindNonStopHits() {
     const list = availSeasons.length ? availSeasons : [1, 2, 3, 4, 5, 6, 7, 8];
     seasonsWrap.innerHTML = list.map(s => `
       <label class="nsh-season-chip">
-        <input type="checkbox" value="${s}" ${nshSettings.seasons.includes(s) ? "checked" : ""} />
+        <input type="checkbox" value="${s}" ${nshGlobalConfig.seasons.includes(s) ? "checked" : ""} />
         <span>S${s}</span>
       </label>
     `).join("");
-    seasonsWrap.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-      cb.addEventListener("change", () => {
-        const picked = [...seasonsWrap.querySelectorAll('input[type="checkbox"]:checked')].map(el => Number(el.value));
-        nshSettings.seasons = picked.length ? picked : [Number(cb.value)];
-        if (!picked.length) cb.checked = true;
-        saveNshSettings();
-        syncNshControlsUI();
-        if (nshActive && nshSettings.mode === "personal") rebuildNshQueue({ startLive: false });
-      });
-    });
   }
 
   const stage = document.getElementById("nsh-stage");
@@ -13197,8 +13592,8 @@ function bindNonStopHits() {
   document.getElementById("nsh-head-fs-btn")?.addEventListener("click", toggleNshFullscreen);
 
   document.getElementById("nsh-autoplay-unmute")?.addEventListener("click", () => {
-    nshSettings.audioMuted = false;
-    saveNshSettings();
+    nshLocalPrefs.audioMuted = false;
+    saveNshLocalPrefs();
     applyNshAudioState();
     try { nshYtPlayer?.playVideo?.(); } catch {}
     const btn = document.getElementById("nsh-autoplay-unmute");
@@ -13207,48 +13602,45 @@ function bindNonStopHits() {
   });
 
   document.getElementById("nsh-mute-audio-btn")?.addEventListener("click", () => {
-    nshSettings.audioMuted = !nshSettings.audioMuted;
-    saveNshSettings();
+    nshLocalPrefs.audioMuted = !nshLocalPrefs.audioMuted;
+    saveNshLocalPrefs();
     applyNshAudioState();
     const unmutePrompt = document.getElementById("nsh-autoplay-unmute");
-    if (unmutePrompt && !nshSettings.audioMuted) unmutePrompt.style.display = "none";
+    if (unmutePrompt && !nshLocalPrefs.audioMuted) unmutePrompt.style.display = "none";
     syncNshControlsUI();
     wakeNshHud();
   });
 
   document.getElementById("nsh-vol-slider")?.addEventListener("input", (e) => {
     const v = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
-    nshSettings.volume = v;
-    if (v === 0) nshSettings.audioMuted = true;
-    else if (nshSettings.audioMuted) nshSettings.audioMuted = false;
-    saveNshSettings();
+    nshLocalPrefs.volume = v;
+    if (v === 0) nshLocalPrefs.audioMuted = true;
+    else if (nshLocalPrefs.audioMuted) nshLocalPrefs.audioMuted = false;
+    saveNshLocalPrefs();
     applyNshAudioState();
     syncNshControlsUI();
   });
 
   document.getElementById("nsh-mute-video-btn")?.addEventListener("click", () => {
-    nshSettings.videoMuted = !nshSettings.videoMuted;
-    saveNshSettings();
+    nshLocalPrefs.videoMuted = !nshLocalPrefs.videoMuted;
+    saveNshLocalPrefs();
     syncNshControlsUI();
     wakeNshHud();
   });
 
-  document.getElementById("nsh-sync-btn")?.addEventListener("click", () => {
-    rebuildNshQueue({ startLive: true });
-    toast("📡 Синхронизировано с прямым эфиром 24/7!");
+  document.getElementById("nsh-sync-btn")?.addEventListener("click", async () => {
+    await connectAndSyncNshBroadcast({ forceResync: true });
+    toast("📡 Эфир синхронизирован с сервером 24/7!");
     wakeNshHud();
   });
 
-  document.getElementById("nsh-next-btn")?.addEventListener("click", () => {
-    if (nshSettings.mode !== "personal") return;
-    advanceNshTrack({ reason: "skip" });
-    wakeNshHud();
-  });
-
+  // === ADMIN-ONLY CONTROLS (strictly gated by isAdminUser()) ===
   const panel = document.getElementById("nsh-settings-panel");
   document.getElementById("nsh-settings-btn")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
     if (!panel) return;
     panel.style.display = panel.style.display === "block" ? "none" : "block";
+    syncNshControlsUI();
     wakeNshHud();
   });
   document.getElementById("nsh-settings-close")?.addEventListener("click", () => {
@@ -13256,48 +13648,67 @@ function bindNonStopHits() {
     wakeNshHud();
   });
 
-  document.querySelectorAll("[data-nsh-mode]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const nextMode = btn.dataset.nshMode === "personal" ? "personal" : "live";
-      if (nshSettings.mode === nextMode) return;
-      nshSettings.mode = nextMode;
-      saveNshSettings();
-      syncNshControlsUI();
-      if (nshActive) rebuildNshQueue({ startLive: nextMode === "live" });
-    });
+  const handleAdminSkip = () => {
+    if (!isAdminUser()) return;
+    advanceNshBroadcastTrack({ forceBroadcast: true });
+    toast("⏭ Переключено на следующий хит для всех зрителей!");
+    wakeNshHud();
+  };
+  document.getElementById("nsh-admin-skip-btn")?.addEventListener("click", handleAdminSkip);
+  document.getElementById("nsh-admin-skip-panel")?.addEventListener("click", handleAdminSkip);
+
+  document.getElementById("nsh-set-bgplay")?.addEventListener("change", (e) => {
+    if (!isAdminUser()) return;
+    nshLocalPrefs.bgPlay = Boolean(e.target.checked);
+    saveNshLocalPrefs();
   });
 
-  document.getElementById("nsh-set-pill-mode")?.addEventListener("change", (e) => {
-    nshSettings.pillMode = e.target.value;
-    saveNshSettings();
+  document.getElementById("nsh-admin-save-cfg")?.addEventListener("click", async () => {
+    if (!isAdminUser()) return;
+    const pickedSeasons = [...document.querySelectorAll('#nsh-seasons-checks input[type="checkbox"]:checked')].map(el => Number(el.value));
+    if (!pickedSeasons.length) {
+      return toast("Выберите хотя бы один сезон для ротации эфира.");
+    }
+
+    const nextCfg = normalizeNshGlobalConfig({
+      pillMode: document.getElementById("nsh-set-pill-mode")?.value || "always",
+      cropYt: Boolean(document.getElementById("nsh-set-crop")?.checked),
+      autoHideHud: Boolean(document.getElementById("nsh-set-autohide")?.checked),
+      includeNq: Boolean(document.getElementById("nsh-set-nq")?.checked),
+      seasons: pickedSeasons,
+      configVersion: (Number(nshGlobalConfig.configVersion) || 1) + 1
+    });
+
+    nshGlobalConfig = nextCfg;
     syncNshControlsUI();
-  });
-  document.getElementById("nsh-set-crop")?.addEventListener("change", (e) => {
-    nshSettings.cropYt = Boolean(e.target.checked);
-    saveNshSettings();
-    syncNshControlsUI();
-  });
-  document.getElementById("nsh-set-autohide")?.addEventListener("change", (e) => {
-    nshSettings.autoHideHud = Boolean(e.target.checked);
-    saveNshSettings();
-    syncNshControlsUI();
-    wakeNshHud();
-  });
-  document.getElementById("nsh-set-nq")?.addEventListener("change", (e) => {
-    nshSettings.includeNq = Boolean(e.target.checked);
-    saveNshSettings();
-    syncNshControlsUI();
-    if (nshActive && nshSettings.mode === "personal") rebuildNshQueue({ startLive: false });
-  });
-  document.getElementById("nsh-set-bgplay")?.addEventListener("change", (e) => {
-    nshSettings.bgPlay = Boolean(e.target.checked);
-    saveNshSettings();
+
+    if (isSupabaseConfigured()) {
+      try {
+        await saveNonStopConfigCloud(nextCfg);
+      } catch (err) {
+        toast(`Локально применено (ошибка облака: ${err.message || err})`);
+      }
+    }
+    if (nshRoom) {
+      await nshRoom.sendConfig(nextCfg);
+    }
+    // Rebuild playlist order with updated filters & broadcast current live track to all
+    const det = computeNshDeterministicLiveState(getNshServerNowMs());
+    nshCurrentOrder = det.order;
+    if (nshCurrentCard && !nshCurrentOrder.some(c => c.id === nshCurrentCard.id)) {
+      nshLiveState = det.state;
+      broadcastNshCurrentState({ force: true });
+      await playNshCardSynced(nshCurrentOrder[nshLiveState.index], 0);
+    } else {
+      broadcastNshCurrentState({ force: true });
+      if (nshCurrentCard) updateNshOverlayForCard(nshCurrentCard);
+    }
+    toast("💾 Настройки эфира применены для всех зрителей!");
   });
 
   syncNshControlsUI();
   updateNshResponsiveScale();
 
-  // If user landed directly on /NonStopHits route, boot immediately!
   if (document.getElementById("sec-nonstop")?.classList.contains("active")) {
     onEnterNonStopHitsTab();
   }

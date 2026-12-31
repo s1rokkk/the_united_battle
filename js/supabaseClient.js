@@ -1192,3 +1192,131 @@ export async function subscribeToPromotions(onUpdate) {
     try { await ch.unsubscribe(); } catch {}
   };
 }
+
+
+// ============================================================
+// v3.12: THE UNITED NON STOP HITS — GLOBAL CONFIG & REALTIME SYNC ROOM
+// ============================================================
+export async function fetchNonStopConfigCloud() {
+  const client = await initSupabase();
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from("custom_cards")
+      .select("payload, updated_at")
+      .eq("id", "__nonstop_config__")
+      .single();
+    if (error || !data?.payload) return null;
+    return data.payload;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveNonStopConfigCloud(cfgPayload) {
+  const client = await initSupabase();
+  if (!client) throw new Error("Database not connected");
+  const { data, error } = await client
+    .from("custom_cards")
+    .upsert({
+      id: "__nonstop_config__",
+      payload: cfgPayload,
+      updated_at: new Date().toISOString()
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data?.payload || cfgPayload;
+}
+
+export async function joinNonStopBroadcastRoom({
+  clientId,
+  isAdmin = false,
+  username = "Guest",
+  onSyncState = null,
+  onConfigUpdate = null,
+  onWhoRequest = null,
+  onViewersChange = null
+} = {}) {
+  const client = await initSupabase();
+  if (!client) return null;
+
+  const joinedAt = Date.now();
+  const ch = client.channel("ub_nonstop_live", {
+    config: {
+      presence: { key: clientId },
+      broadcast: { self: false, ack: false }
+    }
+  });
+
+  const emitPresence = () => {
+    try {
+      const stateMap = ch.presenceState() || {};
+      const peers = [];
+      for (const [k, list] of Object.entries(stateMap)) {
+        const meta = Array.isArray(list) && list.length ? list[0] : {};
+        peers.push({
+          clientId: meta.clientId || k,
+          isAdmin: Boolean(meta.isAdmin),
+          username: meta.username || "Guest",
+          joinedAt: Number(meta.joinedAt) || Date.now()
+        });
+      }
+      // Deterministic Sync Beacon election: earliest connected admin, else earliest connected viewer
+      peers.sort((a, b) => {
+        if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1;
+        if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+        return String(a.clientId).localeCompare(String(b.clientId));
+      });
+      const leaderId = peers.length ? peers[0].clientId : clientId;
+      onViewersChange?.(Math.max(1, peers.length), leaderId, peers);
+    } catch {}
+  };
+
+  ch.on("presence", { event: "sync" }, emitPresence);
+  ch.on("presence", { event: "join" }, emitPresence);
+  ch.on("presence", { event: "leave" }, emitPresence);
+
+  ch.on("broadcast", { event: "nsh_sync" }, (msg) => {
+    if (msg?.payload) onSyncState?.(msg.payload);
+  });
+  ch.on("broadcast", { event: "nsh_cfg" }, (msg) => {
+    if (msg?.payload) onConfigUpdate?.(msg.payload);
+  });
+  ch.on("broadcast", { event: "nsh_who" }, (msg) => {
+    onWhoRequest?.(msg?.payload || {});
+  });
+
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; clearTimeout(guard); resolve(); } };
+    const guard = setTimeout(finish, 3000);
+    ch.subscribe(async (status) => {
+      if (status === "SUBSCRIBED") {
+        try {
+          await ch.track({ clientId, isAdmin: Boolean(isAdmin), username, joinedAt });
+        } catch {}
+        emitPresence();
+        finish();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        finish();
+      }
+    });
+  });
+
+  return {
+    sendSync: async (payload) => {
+      try { await ch.send({ type: "broadcast", event: "nsh_sync", payload }); } catch {}
+    },
+    sendConfig: async (payload) => {
+      try { await ch.send({ type: "broadcast", event: "nsh_cfg", payload }); } catch {}
+    },
+    sendWho: async (payload = {}) => {
+      try { await ch.send({ type: "broadcast", event: "nsh_who", payload: { clientId, ...payload } }); } catch {}
+    },
+    leave: async () => {
+      try { await ch.untrack(); } catch {}
+      try { await ch.unsubscribe(); } catch {}
+    }
+  };
+}

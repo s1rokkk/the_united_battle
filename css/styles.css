@@ -6024,6 +6024,10 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
 .nsh-curtain.is-visible {
   opacity: 1;
 }
+.nsh-curtain.is-instant {
+  transition: none !important;
+  opacity: 1 !important;
+}
 .nsh-curtain-inner {
   text-align: center;
   color: #ffffff;
@@ -6133,6 +6137,50 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
 .nsh-pill-place {
   font-weight: 900;
   color: #ffffff;
+}
+
+/* Gold Winner Pill for 1st Place entries */
+.nsh-info-pill.is-winner {
+  background: linear-gradient(90deg, #f59e0b 0%, #d97706 48%, #78350f 100%);
+  border: 1.5px solid rgba(254, 240, 138, 0.72);
+  box-shadow: 0 12px 38px rgba(180, 83, 9, 0.62), 0 0 26px rgba(250, 204, 21, 0.34), inset 0 1px 0 rgba(255, 251, 235, 0.48);
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+}
+.nsh-info-pill.is-winner .nsh-pill-sep {
+  opacity: 0.75;
+}
+.nsh-upnext-place.is-winner {
+  background: linear-gradient(90deg, #f59e0b 0%, #b45309 100%);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.4);
+  color: #ffffff;
+}
+.nsh-now-card.is-winner {
+  border-color: rgba(245, 158, 11, 0.65);
+  box-shadow: 0 0 22px rgba(245, 158, 11, 0.14);
+}
+.nsh-now-card.is-winner .nsh-card-kicker {
+  color: #f59e0b;
+}
+
+/* Fullscreen mode: keep windowed scale, tuck pill closer to bottom-left & watermark higher and further right */
+.nsh-stage:fullscreen .nsh-info-pill,
+.nsh-stage:-webkit-full-screen .nsh-info-pill,
+.nsh-stage.is-fullscreen .nsh-info-pill {
+  left: 40px;
+  bottom: 52px;
+  max-width: calc(100% - 80px);
+}
+.nsh-stage:fullscreen .nsh-watermark,
+.nsh-stage:-webkit-full-screen .nsh-watermark,
+.nsh-stage.is-fullscreen .nsh-watermark {
+  top: 30px;
+  right: 40px;
+}
+.nsh-stage:fullscreen .nsh-hud,
+.nsh-stage:-webkit-full-screen .nsh-hud,
+.nsh-stage.is-fullscreen .nsh-hud {
+  bottom: 8px;
+  padding: 5px 12px;
 }
 
 /* Broadcast Control HUD */
@@ -6379,4 +6427,44 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
   .nsh-vol-slider {
     display: none;
   }
+}
+
+/* v3.12: Synchronized Broadcast Indicators & Admin-Only Controls */
+.nsh-viewers-chip {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #93c5fd;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.45);
+}
+.nsh-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #86efac;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.nsh-sync-badge.is-syncing {
+  background: rgba(234, 179, 8, 0.2);
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fde047;
+}
+.nsh-admin-hint {
+  margin: 0 0 10px;
+  font-size: 0.73rem;
+  color: #93c5fd;
+  line-height: 1.35;
+}
+.nsh-admin-actions {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(147, 197, 253, 0.2);
 }

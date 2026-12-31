@@ -1364,16 +1364,17 @@
     </section>
 
     <!-- ADMIN PANEL -->
-        <!-- ==================== THE UNITED NON STOP HITS 24/7 (v3.11) ==================== -->
+        <!-- ==================== THE UNITED NON STOP HITS 24/7 (v3.12) ==================== -->
     <section id="sec-nonstop" class="section">
       <div class="nsh-page-head">
         <div>
           <div class="nsh-kicker-row">
-            <span class="nsh-live-badge" id="nsh-head-live-badge"><span class="nsh-live-dot"></span> LIVE 24/7</span>
+            <span class="nsh-live-badge" id="nsh-head-live-badge"><span class="nsh-live-dot"></span> LIVE 24/7 • СИНХР.</span>
+            <span class="nsh-viewers-chip" id="nsh-viewers-chip">👁 1 в эфире</span>
             <span class="nsh-pool-chip" id="nsh-pool-count-chip">213 хитов основного конкурса • S1–S8</span>
           </div>
           <h1 class="nsh-page-title">The United Non Stop Hits</h1>
-          <p class="nsh-page-sub">Круглосуточный музыкальный эфир главных заявок The United Song Contest в случайном порядке — без интерфейса YouTube.</p>
+          <p class="nsh-page-sub">Единый синхронный круглосуточный эфир заявок The United Song Contest — все зрители смотрят один и тот же клип одновременно.</p>
         </div>
         <div class="nsh-head-actions">
           <button id="nsh-head-fs-btn" class="btn btn-primary" type="button">⛶ Полный экран</button>
@@ -1413,31 +1414,25 @@
           🔊 Включить звук эфира
         </button>
 
-        <!-- TOP-RIGHT WATERMARK: 120px from top & right (scaled in windowed, exact 120px in fullscreen) -->
+        <!-- TOP-RIGHT WATERMARK: theunitedsong.online -->
         <div id="nsh-watermark" class="nsh-watermark">theunitedsong.online</div>
 
-        <!-- BOTTOM-LEFT INFO PILL: 120px from bottom & left, rounded pill, 25px padding, blue->dark-blue gradient, white left-aligned text -->
+        <!-- BOTTOM-LEFT INFO PILL: rounded pill, 25px padding, blue->dark-blue gradient, white left-aligned text -->
         <div id="nsh-info-pill" class="nsh-info-pill">
-          <span id="nsh-pill-text">Loading broadcast...</span>
+          <span id="nsh-pill-text">Синхронизация эфира...</span>
         </div>
 
-        <!-- SETTINGS POPOVER (inside stage so it works in Fullscreen too!) -->
-        <div id="nsh-settings-panel" class="nsh-settings-panel" style="display:none" role="dialog" aria-label="Настройки эфира">
+        <!-- ADMIN-ONLY SETTINGS POPOVER (hidden & blocked for regular users!) -->
+        <div id="nsh-settings-panel" class="nsh-settings-panel" style="display:none" role="dialog" aria-label="Настройки эфира (Админ)">
           <div class="nsh-settings-head">
-            <strong>⚙️ Настройки эфира</strong>
+            <strong>⚙️ Управление эфиром (Админ)</strong>
             <button id="nsh-settings-close" class="nsh-icon-btn" type="button" aria-label="Закрыть">✕</button>
           </div>
 
-          <div class="nsh-setting-group">
-            <label class="nsh-setting-lbl">Режим воспроизведения</label>
-            <div class="nsh-seg-btns">
-              <button type="button" class="nsh-seg-btn is-active" data-nsh-mode="live">📡 Общий эфир 24/7</button>
-              <button type="button" class="nsh-seg-btn" data-nsh-mode="personal">🔀 Личный рандом</button>
-            </div>
-          </div>
+          <p class="nsh-admin-hint">Изменения применяются глобально для всех зрителей канала в реальном времени.</p>
 
           <div class="nsh-setting-group">
-            <label class="nsh-setting-lbl">Показ плашки заявки</label>
+            <label class="nsh-setting-lbl">Показ плашки заявки (для всех)</label>
             <select id="nsh-set-pill-mode" class="select">
               <option value="always" selected>Всегда видна</option>
               <option value="intro">Только первые 15 сек трека</option>
@@ -1460,28 +1455,34 @@
             </label>
             <label class="nsh-toggle-row">
               <input id="nsh-set-bgplay" type="checkbox" />
-              <span>Играть в фоне на других вкладках</span>
+              <span>Играть в фоне (локально для админа)</span>
             </label>
           </div>
 
           <div class="nsh-setting-group">
-            <label class="nsh-setting-lbl">Фильтр сезонов (для личного режима)</label>
+            <label class="nsh-setting-lbl">Сезоны в ротации эфира (для всех)</label>
             <div id="nsh-seasons-checks" class="nsh-seasons-grid"></div>
+          </div>
+
+          <div class="nsh-admin-actions">
+            <button id="nsh-admin-save-cfg" class="btn btn-sm btn-primary" type="button" style="width:100%">💾 Применить для всех зрителей</button>
+            <button id="nsh-admin-skip-panel" class="btn btn-sm btn-gold" type="button" style="width:100%;margin-top:6px">⏭ Следующий хит для всех</button>
           </div>
         </div>
 
-        <!-- BOTTOM-RIGHT / FLOATING HUD CONTROL BAR (auto-hides on idle) -->
+        <!-- FLOATING HUD CONTROL BAR (auto-hides on idle) -->
         <div id="nsh-hud" class="nsh-hud">
           <div class="nsh-hud-left">
             <span id="nsh-hud-mode-pill" class="nsh-hud-live"><span class="nsh-live-dot"></span> LIVE 24/7</span>
-            <button id="nsh-sync-btn" class="nsh-ctrl-btn" type="button" title="Синхронизировать с общим эфиром 24/7">📡 В эфир</button>
-            <button id="nsh-next-btn" class="nsh-ctrl-btn" type="button" title="Следующий случайный хит" style="display:none">⏭ Далее</button>
+            <span id="nsh-sync-badge" class="nsh-sync-badge">✓ СИНХР.</span>
+            <button id="nsh-sync-btn" class="nsh-ctrl-btn" type="button" title="Принудительно синхронизировать с эфиром">📡 Синхр.</button>
+            <button id="nsh-admin-skip-btn" class="nsh-ctrl-btn is-admin-only" type="button" title="Пропустить трек для всех зрителей (Админ)" style="display:none">⏭ Далее (все)</button>
           </div>
           <div class="nsh-hud-right">
             <button id="nsh-mute-audio-btn" class="nsh-ctrl-btn" type="button" title="Включить / выключить звук">🔊 Звук</button>
             <input id="nsh-vol-slider" class="nsh-vol-slider" type="range" min="0" max="100" value="80" aria-label="Громкость" />
             <button id="nsh-mute-video-btn" class="nsh-ctrl-btn" type="button" title="Скрыть / показать видео">🎬 Видео</button>
-            <button id="nsh-settings-btn" class="nsh-ctrl-btn" type="button" title="Настройки эфира">⚙️ Настройки</button>
+            <button id="nsh-settings-btn" class="nsh-ctrl-btn is-admin-only" type="button" title="Управление эфиром (только админ)" style="display:none">⚙️ Настройки</button>
             <button id="nsh-fs-btn" class="nsh-ctrl-btn is-primary" type="button" title="Полноэкранный / изначальный режим">⛶ Полный экран</button>
           </div>
         </div>
@@ -1492,7 +1493,7 @@
         <div class="nsh-now-card">
           <div class="nsh-card-kicker">СЕЙЧАС В ЭФИРЕ</div>
           <div id="nsh-now-title" class="nsh-now-title">—</div>
-          <div id="nsh-now-meta" class="nsh-now-meta">Загрузка плейлиста...</div>
+          <div id="nsh-now-meta" class="nsh-now-meta">Синхронизация с сервером...</div>
         </div>
         <div class="nsh-upnext-card">
           <div class="nsh-card-kicker">ДАЛЕЕ В ЭФИРЕ (24/7)</div>
@@ -2356,6 +2357,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.11</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.12.1</div>
 </body>
 </html>
