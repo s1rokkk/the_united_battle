@@ -7,6 +7,7 @@ import { initSupabase } from "./supabaseClient.js";
 export function findMatchOrBot({
   userId,
   username = "Player",
+  avatarUrl = "",
   mode = "drop",
   timeoutMs = 30000,
   onTick = null,
@@ -86,6 +87,7 @@ export function findMatchOrBot({
         roomId,
         fromPeerId: peerId,
         fromName: username,
+        fromAvatar: avatarUrl,
         toPeerId: opponentId
       }
     }).catch(() => {});
@@ -119,6 +121,7 @@ export function findMatchOrBot({
               roomId: payload.roomId,
               fromPeerId: peerId,
               fromName: username,
+              fromAvatar: avatarUrl,
               toPeerId: payload.fromPeerId
             }
           });
@@ -130,6 +133,7 @@ export function findMatchOrBot({
             roomId: payload.roomId,
             opponentId: payload.fromPeerId,
             opponentName: payload.fromName || "Opponent",
+            opponentAvatar: payload.fromAvatar || "",
             peerId,
             isHost: false,
             isBot: false
@@ -144,6 +148,7 @@ export function findMatchOrBot({
           roomId: payload.roomId,
           opponentId: payload.fromPeerId,
           opponentName: payload.fromName || "Opponent",
+          opponentAvatar: payload.fromAvatar || "",
           peerId,
           isHost: true,
           isBot: false

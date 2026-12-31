@@ -461,6 +461,9 @@ function addDailyQuestProgress(key, amount = 1, { mode = "add" } = {}) {
   const prev = state.quests.dailyProgress[key] || 0;
   state.quests.dailyProgress[key] = mode === "max" ? Math.max(prev, amount) : prev + amount;
   updateQuestsNotificationDot();
+  if (typeof trackUnitedPassAction === "function") {
+    trackUnitedPassAction(key, amount);
+  }
 }
 
 function getNextDailyGiftInfo() {
@@ -483,7 +486,8 @@ function syncDrawerNotifDot() {
   const isCompact = window.matchMedia && window.matchMedia("(max-width: 1024px)").matches;
   const colVis = isCompact && document.getElementById("collection-notif")?.classList.contains("visible");
   const evVis = isCompact && document.getElementById("event-notif")?.classList.contains("visible");
-  drawerDot.classList.toggle("visible", Boolean(dailyVis || questsVis || colVis || evVis));
+  const passVis = isCompact && document.getElementById("pass-notif")?.classList.contains("visible");
+  drawerDot.classList.toggle("visible", Boolean(dailyVis || questsVis || colVis || evVis || passVis));
 }
 
 function updateDailyNotificationDot() {
@@ -908,6 +912,7 @@ function syncCurrentToLocalDB() {
       daily_streak: state.dailyStreak,
       free_drops_msk: state.freeDropsMsk,
       free_drops_used: state.freeDropsUsed,
+      avatar_url: state.avatarDataUrl || "",
       is_banned: Boolean(state.isBanned),
       last_ip: state.lastIp || CLIENT_IDENTITY.ip || null,
       known_ips: mergeKnownIps(state.knownIps, state.lastIp || CLIENT_IDENTITY.ip),
@@ -934,6 +939,8 @@ function saveState() {
   }
   state.quests.claimedCollectionSets = state.claimedCollectionSets;
   state.quests.packInventory = state.packInventory;
+  if (state.avatarDataUrl) state.quests.avatarUrl = state.avatarDataUrl;
+  else delete state.quests.avatarUrl;
   if (state.lastUsernameChangeAt) state.quests.lastUsernameChangeAt = state.lastUsernameChangeAt;
   localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
   syncCurrentToLocalDB();
@@ -957,6 +964,8 @@ function saveState() {
   if (document.getElementById("sec-event")?.classList.contains("active")) {
     renderNewYearEventPage();
   }
+  if (typeof syncUnitedPassUI === "function") syncUnitedPassUI();
+  if (typeof renderTimeRewardUI === "function") renderTimeRewardUI();
 }
 
 function loadLocalState() {
@@ -1362,7 +1371,7 @@ function bindAvatarUpload() {
       const img = new Image();
       img.onload = () => {
         // Resize to max 256x256 JPEG/WebP so it fits cleanly in localStorage while accepting up to 4 MB source files
-        const MAX_DIM = 256;
+        const MAX_DIM = 160;
         let w = img.width;
         let h = img.height;
         if (w > MAX_DIM || h > MAX_DIM) {
@@ -1375,9 +1384,12 @@ function bindAvatarUpload() {
         canvas.height = h;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, w, h);
-        state.avatarDataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        state.avatarDataUrl = canvas.toDataURL("image/jpeg", 0.78);
         saveState();
+        sitePresenceHandle?.updateMeta?.({ userId: CURRENT_USER?.id || null, username: state.username, avatarUrl: state.avatarDataUrl }).catch(() => {});
+        homeLbCache = null;
         renderProfileSection();
+        renderHomeDashboard({ refreshLeaderboard: true });
         toast(t("avatarUpdated"));
       };
       img.src = String(reader.result || "");
@@ -1389,7 +1401,10 @@ function bindAvatarUpload() {
   removeBtn?.addEventListener("click", () => {
     state.avatarDataUrl = "";
     saveState();
+    sitePresenceHandle?.updateMeta?.({ userId: CURRENT_USER?.id || null, username: state.username, avatarUrl: "" }).catch(() => {});
+    homeLbCache = null;
     renderProfileSection();
+    renderHomeDashboard({ refreshLeaderboard: true });
     toast(t("avatarRemoved"));
   });
 }
@@ -1642,6 +1657,10 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
 
   if (pack.id === "new_year") {
     recordNewYearPackOpened(1);
+  }
+  if (typeof trackUnitedPassAction === "function") {
+    trackUnitedPassAction("packsOpened", 1);
+    trackUnitedPassAction("cardsPulled", pulled.length);
   }
   saveState();
   renderPacks();
@@ -2696,14 +2715,16 @@ async function renderLeaderboard() {
     tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);text-align:center">Пока нет зарегистрированных игроков.</td></tr>`;
     return;
   }
-  tbody.innerHTML = rows.map((r, i) => `
+  tbody.innerHTML = rows.map((r, i) => {
+    const avUrl = r.avatar_url || r.quests_data?.avatarUrl || ((state.isLoggedIn && (r.username || "").toLowerCase() === (state.username || "").toLowerCase()) ? state.avatarDataUrl : "");
+    return `
     <tr>
       <td><strong>#${i + 1}</strong></td>
-      <td>${r.username}</td>
+      <td><span class="lb-player-cell">${renderPublicAvatarHtml(avUrl, r.username, "av-sm")}<span>${escapeHtml(r.username || "Player")}</span></span></td>
       <td>${r.wins || 0} / ${r.losses || 0}</td>
       <td><strong>${r.coins || 0} UC</strong></td>
-    </tr>
-  `).join("");
+    </tr>`;
+  }).join("");
 }
 
 // ---------------- Card Detail, Upgrade & YouTube Modal ----------------
@@ -3090,7 +3111,8 @@ function renderAdminUsersTable() {
 
     tr.innerHTML = `
       <td>
-        <div>
+        <div class="lb-player-cell">
+          ${renderPublicAvatarHtml(u.avatar_url || u.quests_data?.avatarUrl || "", u.username, "av-sm")}
           <strong>${escapeHtml(u.username)}</strong>
           ${isBanned ? `<span class="ban-badge">🚫 БАН</span>` : ""}
         </div>
@@ -3989,6 +4011,7 @@ function applyLocalUserRecord(rec) {
   state.quests = rec.quests_data || state.quests;
   state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
   state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
+  state.avatarDataUrl = rec.avatar_url || state.quests?.avatarUrl || state.avatarDataUrl || "";
   state.lastIp = CLIENT_IDENTITY.ip || rec.last_ip || "";
   state.knownIps = mergeKnownIps(rec.known_ips, state.lastIp);
   state.deviceId = CLIENT_IDENTITY.deviceId || rec.device_id || "";
@@ -4050,6 +4073,7 @@ async function handleCloudUserSignedIn(user) {
     state.freeDropsUsed = profile.free_drops_used || 0;
     state.quests = profile.quests_data || state.quests;
     state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
+    state.avatarDataUrl = profile.avatar_url || state.quests?.avatarUrl || state.avatarDataUrl || "";
     if (Array.isArray(state.quests?.packInventory) && state.quests.packInventory.length > 0) {
       state.packInventory = [...state.quests.packInventory];
     } else if (profile.pack_counts && typeof profile.pack_counts === "object") {
@@ -4079,7 +4103,7 @@ async function handleCloudUserSignedIn(user) {
   renderCollection();
   renderSquad();
   startLiveGrantListener(user.id).catch(() => {});
-  sitePresenceHandle?.updateMeta?.({ userId: user.id, username: state.username }).catch(() => {});
+  sitePresenceHandle?.updateMeta?.({ userId: user.id, username: state.username, avatarUrl: state.avatarDataUrl || "" }).catch(() => {});
   claimPendingAdminGrants({ silentEmpty: true }).catch(() => {});
   return true;
 }
@@ -4089,6 +4113,7 @@ async function handleCloudUserSignedIn(user) {
 // ============================================================
 const TAB_TO_ROUTE = {
   home:       "/HomePage",
+  pass:       "/UnitedPassPage",
   event:      "/NewYearEventPage",
   mypacks:    "/MyPacksPage",
   packs:      "/ShopPage",
@@ -4107,6 +4132,7 @@ const ROUTE_TO_TAB = Object.fromEntries(
 
 const TAB_PAGE_TITLES = {
   home:       "Home",
+  pass:       "United Pass",
   event:      "New Year Event",
   mypacks:    "My Packs",
   packs:      "Shop",
@@ -4128,6 +4154,7 @@ function resolveTabFromLocation() {
   const lower = rawPath.toLowerCase();
   if (ROUTE_TO_TAB[lower]) return ROUTE_TO_TAB[lower];
   if (lower === "/home") return "home";
+  if (lower === "/pass" || lower === "/unitedpass" || lower === "/unitedpasspage") return "pass";
   if (lower === "/event" || lower === "/newyear" || lower === "/newyearevent") return "event";
   if (lower === "/shop") return "packs";
   if (lower === "/profile") return "profile";
@@ -4185,14 +4212,15 @@ function navigateToTab(tab, { push = true, query = "" } = {}) {
   if (tab === "home") renderHomeDashboard({ refreshLeaderboard: true });
   if (tab === "mypacks") renderMyPacks();
   if (tab === "profile") renderProfileSection();
-  if (tab === "packs") renderPacks();
+  if (tab === "pass" && typeof renderUnitedPassPage === "function") renderUnitedPassPage();
+  if (tab === "packs") { renderPacks(); if (typeof renderTimeUpgradeShop === "function") renderTimeUpgradeShop(); }
   if (tab === "collection") renderCollectionBook();
   if (tab === "inventory") renderCollection();
   if (tab === "battle") { renderDropSquadPicker(); renderDifficultySelector(); prewarmDropYtPlayer?.(); }
   if (tab === "quests") renderQuests();
   if (tab === "squad") renderSquad();
   if (tab === "event") { renderNewYearEventPage(); refreshGlobalEventFromCloud().catch(() => {}); }
-  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); if (typeof syncAdminRocketOddsUI === "function") syncAdminRocketOddsUI(); refreshGlobalEventFromCloud().catch(() => {}); }
+  if (tab === "admin") { loadAdminUsersList(); renderAdminNewYearCard(); if (typeof renderAdminUnitedPassCard === "function") renderAdminUnitedPassCard(); if (typeof syncAdminRocketOddsUI === "function") syncAdminRocketOddsUI(); refreshGlobalEventFromCloud().catch(() => {}); }
 }
 
 // ---------------- Navigation & Boot ----------------
@@ -4471,6 +4499,9 @@ function applyLanguage(lang) {
   renderDifficultySelector();
   if (battle) renderBattleArena();
   updateTopbar();
+  if (typeof renderTimeRewardUI === "function") renderTimeRewardUI();
+  if (typeof renderTimeUpgradeShop === "function") renderTimeUpgradeShop();
+  if (typeof syncUnitedPassUI === "function") syncUnitedPassUI();
   if (typeof refreshUpdateBannerLocale === "function") refreshUpdateBannerLocale();
 }
 
@@ -5438,17 +5469,18 @@ function startOnlineMatchmaking() {
   mmSession = findMatchOrBot({
     userId,
     username: state.username,
+    avatarUrl: state.avatarDataUrl || "",
     mode: "drop",
     timeoutMs: MM_TIMEOUT_MS,
     onTick: (sec) => {
       if (statusEl) statusEl.textContent = `Поиск онлайн-соперника... ${sec}с (бот подключится, если никого нет)`;
       stopDropVideo(`🔍 Поиск реального игрока онлайн... <strong>${sec}с</strong>`);
     },
-    onMatched: async ({ roomId, opponentName, peerId }) => {
+    onMatched: async ({ roomId, opponentName, opponentAvatar, peerId }) => {
       mmSession = null;
       if (statusEl) {
         statusEl.style.display = "block";
-        statusEl.textContent = `⚡ Найден соперник: ${opponentName}! Подключение к комнате...`;
+        statusEl.innerHTML = `<span class="lb-player-cell">${renderPublicAvatarHtml(opponentAvatar, opponentName, "av-xs")}<span>⚡ Найден соперник: ${escapeHtml(opponentName)}! Подключение...</span></span>`;
       }
       activeRoom = await joinMatchRoom(roomId, {
         peerId,
@@ -5505,7 +5537,7 @@ function startOnlineMatchmaking() {
       });
 
       if (statusEl) {
-        statusEl.textContent = `⚡ Онлайн-матч vs ${opponentName} • 3 раунда по 30с (перерыв 10с)`;
+        statusEl.innerHTML = `<span class="lb-player-cell">${renderPublicAvatarHtml(opponentAvatar, opponentName, "av-xs")}<span>⚡ Онлайн-матч vs ${escapeHtml(opponentName)} • 3 раунда по 30с (перерыв 10с)</span></span>`;
       }
       startOnlineDropMatch({ opponentName, isBot: false });
     },
@@ -6386,6 +6418,7 @@ function startBlindOnlineMatchmaking() {
   blindMmSession = findMatchOrBot({
     userId,
     username: state.username,
+    avatarUrl: state.avatarDataUrl || "",
     mode: "blind",
     timeoutMs: MM_TIMEOUT_MS,
     onTick: (sec) => {
@@ -6843,6 +6876,7 @@ function startStageDraftOnlineMatchmaking() {
   draftMmSession = findMatchOrBot({
     userId,
     username: state.username,
+    avatarUrl: state.avatarDataUrl || "",
     mode: "draft",
     timeoutMs: MM_TIMEOUT_MS,
     onTick: (sec) => {
@@ -8144,10 +8178,12 @@ function renderHomeLeaderboardRows(rows) {
   listEl.innerHTML = top5.map((r, i) => {
     const isMe = state.isLoggedIn && (r.username || "").toLowerCase() === myName;
     const rankCls = i === 0 ? "r-1" : i === 1 ? "r-2" : i === 2 ? "r-3" : "";
+    const avUrl = r.avatar_url || r.quests_data?.avatarUrl || (isMe ? state.avatarDataUrl : "");
     return `
       <div class="home-lb-row ${isMe ? "is-me" : ""}">
         <div class="home-lb-left">
           <span class="home-lb-rank ${rankCls}">${i + 1}</span>
+          ${renderPublicAvatarHtml(avUrl, r.username, "av-xs")}
           <span class="home-lb-name">${escapeHtml(r.username || "Player")}</span>
         </div>
         <span class="home-lb-meta">${r.wins || 0}W • ${r.coins || 0} UC</span>
@@ -9191,13 +9227,16 @@ function relativeLuminance(hex) {
 }
 
 function applyThemeColors(theme, { persist = true } = {}) {
+  const rawRadius = theme.radius !== undefined ? Number(theme.radius) : (currentTheme?.radius ?? 10);
+  const safeRadius = Number.isFinite(rawRadius) ? Math.max(0, Math.min(24, Math.round(rawRadius))) : 10;
   const merged = {
     id: theme.id || "custom",
     bg: theme.bg || THEME_PRESETS[0].bg,
     surface: theme.surface || THEME_PRESETS[0].surface,
     accent: theme.accent || THEME_PRESETS[0].accent,
     accent2: theme.accent2 || THEME_PRESETS[0].accent2,
-    text: theme.text || THEME_PRESETS[0].text
+    text: theme.text || THEME_PRESETS[0].text,
+    radius: safeRadius
   };
   currentTheme = merged;
 
@@ -9227,6 +9266,10 @@ function applyThemeColors(theme, { persist = true } = {}) {
   root.style.setProperty("--accent-2", merged.accent2);
   root.style.setProperty("--border", isLight ? "rgba(15, 23, 42, 0.13)" : "rgba(255, 255, 255, 0.11)");
   root.style.setProperty("--border-strong", isLight ? "rgba(15, 23, 42, 0.26)" : "rgba(255, 255, 255, 0.24)");
+  root.style.setProperty("--radius-sm", `${Math.round(safeRadius * 0.6)}px`);
+  root.style.setProperty("--radius-md", `${safeRadius}px`);
+  root.style.setProperty("--radius-lg", `${Math.round(safeRadius * 1.4)}px`);
+  root.style.setProperty("--radius-card", `${safeRadius}px`);
 
   if (persist) {
     try { localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(merged)); } catch {}
@@ -9248,6 +9291,11 @@ function syncThemeModalInputs() {
     if (inp && val) inp.value = val;
     if (hexEl && val) hexEl.textContent = String(val).toUpperCase();
   });
+  const rInp = document.getElementById("thm-radius");
+  const rVal = document.getElementById("thm-radius-val");
+  const rNum = currentTheme?.radius ?? 10;
+  if (rInp) rInp.value = String(rNum);
+  if (rVal) rVal.textContent = `${rNum}px`;
   document.querySelectorAll("#theme-presets-grid .theme-preset-btn").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.presetId === currentTheme.id);
   });
@@ -9271,7 +9319,7 @@ function renderThemePresets() {
   grid.querySelectorAll(".theme-preset-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       const preset = THEME_PRESETS.find(p => p.id === btn.dataset.presetId);
-      if (preset) applyThemeColors({ ...preset });
+      if (preset) applyThemeColors({ ...preset, radius: currentTheme?.radius ?? 10 });
     });
   });
 }
@@ -9315,8 +9363,12 @@ function bindThemeCustomizer() {
   wirePicker("thm-accent2", "accent2");
   wirePicker("thm-text", "text");
 
+  document.getElementById("thm-radius")?.addEventListener("input", (e) => {
+    applyThemeColors({ ...currentTheme, radius: Number(e.target.value) });
+  });
+
   document.getElementById("theme-reset-btn")?.addEventListener("click", () => {
-    applyThemeColors({ ...THEME_PRESETS[0] });
+    applyThemeColors({ ...THEME_PRESETS[0], radius: 10 });
     toast(t("themeResetToast"));
   });
 }
@@ -9532,6 +9584,35 @@ bindStageDraftGame();
 // ============================================================
 let sitePresenceHandle = null;
 let siteOnlineCount = 1;
+let siteOnlineUsers = [];
+
+function renderPublicAvatarHtml(avatarUrl, username = "Player", sizeClass = "av-sm") {
+  const cleanUrl = typeof avatarUrl === "string" && (avatarUrl.startsWith("data:image/") || avatarUrl.startsWith("https://")) ? avatarUrl : "";
+  if (cleanUrl) {
+    return `<img class="pub-avatar ${sizeClass}" src="${cleanUrl}" alt="${escapeHtml(username || "")}" loading="lazy" />`;
+  }
+  const initChar = escapeHtml((String(username || "?").trim()[0] || "?").toUpperCase());
+  return `<span class="pub-avatar pub-avatar-init ${sizeClass}" aria-hidden="true">${initChar}</span>`;
+}
+
+function renderOnlineUsersModal() {
+  const listEl = document.getElementById("online-users-list");
+  if (!listEl) return;
+  const users = siteOnlineUsers.length
+    ? siteOnlineUsers
+    : [{ username: state.username || "Guest", avatarUrl: state.avatarDataUrl || "" }];
+  listEl.innerHTML = users.map((u) => {
+    const isMe = (u.username || "").toLowerCase() === (state.username || "").toLowerCase();
+    const av = u.avatarUrl || (isMe ? state.avatarDataUrl : "");
+    return `
+      <div class="online-user-row">
+        ${renderPublicAvatarHtml(av, u.username, "av-md")}
+        <span>${escapeHtml(u.username || "Player")}${isMe ? " (вы)" : ""}</span>
+        <span class="online-dot" aria-hidden="true"></span>
+      </div>
+    `;
+  }).join("");
+}
 
 function renderOnlineCount(count) {
   siteOnlineCount = Math.max(1, Number(count) || 1);
@@ -9542,13 +9623,30 @@ function renderOnlineCount(count) {
 
 async function initLiveOnlineCounter() {
   renderOnlineCount(1);
+  const pill = document.getElementById("online-counter-pill");
+  const openOnline = () => {
+    renderOnlineUsersModal();
+    document.getElementById("online-modal")?.classList.add("open");
+  };
+  pill?.addEventListener("click", openOnline);
+  pill?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openOnline(); }
+  });
+
   const tabKey = `ub_tab_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
   try {
     sitePresenceHandle = await joinSitePresence({
       key: tabKey,
       userId: CURRENT_USER?.id || null,
       username: state.username || "Guest",
-      onCountChange: (cnt) => renderOnlineCount(cnt)
+      avatarUrl: state.avatarDataUrl || "",
+      onCountChange: (cnt) => renderOnlineCount(cnt),
+      onUsersChange: (list) => {
+        siteOnlineUsers = Array.isArray(list) ? list : [];
+        if (document.getElementById("online-modal")?.classList.contains("open")) {
+          renderOnlineUsersModal();
+        }
+      }
     });
   } catch {
     renderOnlineCount(1);
@@ -9562,3 +9660,936 @@ bindRocketGame();
 init();
 initUpdateChecker();
 initLiveOnlineCounter();
+
+
+// ============================================================
+// v3.7 ENGINE 1: ACTIVE TIME-ON-SITE INCOME (AFK MAX 3 MIN + UD UPGRADES)
+// Progression: 10 -> 25 -> 40 -> 50 -> 67 -> 85 -> 100 UC/min
+// ============================================================
+const AFK_LIMIT_MS = 3 * 60 * 1000; // 3 minutes max AFK
+const TIME_REWARD_TIERS = [
+  { level: 0, rate: 10,  udCost: 0 },
+  { level: 1, rate: 25,  udCost: 15 },
+  { level: 2, rate: 40,  udCost: 35 },
+  { level: 3, rate: 50,  udCost: 60 },
+  { level: 4, rate: 67,  udCost: 100 },
+  { level: 5, rate: 85,  udCost: 160 },
+  { level: 6, rate: 100, udCost: 250 }
+];
+
+let timeRewLastActivityAt = Date.now();
+let timeRewSecAccum = 0;
+let timeRewIsAfk = false;
+
+function getTimeRewardLevel() {
+  ensureMskDailyFreshness();
+  const lvl = parseInt(state.quests?.timeRewardLevel ?? 0, 10) || 0;
+  return Math.max(0, Math.min(TIME_REWARD_TIERS.length - 1, lvl));
+}
+
+function getCurrentTimeRewardTier() {
+  return TIME_REWARD_TIERS[getTimeRewardLevel()] || TIME_REWARD_TIERS[0];
+}
+
+function buyNextTimeRewardUpgrade() {
+  if (!requireAuthenticated()) return;
+  const curLvl = getTimeRewardLevel();
+  const nextTier = TIME_REWARD_TIERS[curLvl + 1];
+  if (!nextTier) return toast(t("timeRewMaxed"));
+  if ((state.ud || 0) + 0.0001 < nextTier.udCost) {
+    return toast(t("notEnoughCoins")(`${nextTier.udCost} UD`));
+  }
+  state.ud = Math.max(0, Number(((state.ud || 0) - nextTier.udCost).toFixed(2)));
+  state.quests.timeRewardLevel = nextTier.level;
+  saveState();
+  playWin();
+  renderTimeRewardUI();
+  renderTimeUpgradeShop();
+  toast(t("timeRewUpgradedToast")(nextTier.rate, nextTier.udCost));
+}
+
+function renderTimeRewardUI() {
+  const tier = getCurrentTimeRewardTier();
+  const nextTier = TIME_REWARD_TIERS[tier.level + 1] || null;
+  const rateEl = document.getElementById("home-time-rate");
+  const statusEl = document.getElementById("home-time-status-pill");
+  const nextEl = document.getElementById("home-time-next");
+  const barEl = document.getElementById("home-time-bar");
+  const earnedEl = document.getElementById("home-time-earned");
+  const upBtn = document.getElementById("home-time-upgrade-btn");
+
+  if (rateEl) rateEl.textContent = String(tier.rate);
+  if (statusEl) {
+    statusEl.textContent = timeRewIsAfk ? t("timeRewAfk") : t("timeRewActive");
+    statusEl.className = `home-pill ${timeRewIsAfk ? "is-afk" : "is-ready"}`;
+  }
+  const secsLeft = Math.max(1, 60 - timeRewSecAccum);
+  if (nextEl) nextEl.textContent = timeRewIsAfk ? t("timeRewAfk") : t("timeRewNextIn")(secsLeft);
+  if (barEl) barEl.style.width = `${Math.min(100, Math.round((timeRewSecAccum / 60) * 100))}%`;
+  const totalUc = Number(state.quests?.timeRewardTotalUc || 0);
+  const totalMin = Number(state.quests?.timeRewardMinutes || 0);
+  if (earnedEl) earnedEl.textContent = t("timeRewEarned")(totalUc.toLocaleString(), totalMin);
+
+  if (upBtn) {
+    if (nextTier) {
+      upBtn.disabled = false;
+      upBtn.className = "btn btn-gold btn-sm";
+      upBtn.textContent = t("timeRewUpgradeBtn")(nextTier.rate, nextTier.udCost);
+    } else {
+      upBtn.disabled = true;
+      upBtn.className = "btn btn-success btn-sm";
+      upBtn.textContent = t("timeRewMaxed");
+    }
+  }
+}
+
+function renderTimeUpgradeShop() {
+  const wrap = document.getElementById("time-upgrade-shop");
+  if (!wrap) return;
+  const curLvl = getTimeRewardLevel();
+  const curTier = TIME_REWARD_TIERS[curLvl];
+  const nextTier = TIME_REWARD_TIERS[curLvl + 1] || null;
+
+  const tilesHtml = TIME_REWARD_TIERS.map((tr) => {
+    const isDone = tr.level <= curLvl;
+    const isCur = tr.level === curLvl;
+    const isNext = tr.level === curLvl + 1;
+    const costTxt = tr.level === 0 ? "Старт" : isDone ? "✓ Открыто" : `${tr.udCost} UD`;
+    return `
+      <div class="time-step-tile ${isDone ? "is-done" : ""} ${isCur ? "is-current" : ""} ${isNext ? "is-next" : ""}">
+        <span style="font-size:0.62rem;color:var(--muted);font-weight:700">LVL ${tr.level + 1}</span>
+        <strong class="time-step-rate">${tr.rate} UC</strong>
+        <span class="time-step-cost">${costTxt}</span>
+      </div>
+    `;
+  }).join("");
+
+  wrap.innerHTML = `
+    <div class="time-steps-row">${tilesHtml}</div>
+    <div class="time-shop-footer">
+      <div style="font-size:0.84rem;color:var(--muted)">
+        <strong style="color:var(--text)">${curTier.rate} ${escapeHtml(t("timeRewPerMin"))}</strong> •
+        ${escapeHtml(t("timeRewEarned")(Number(state.quests?.timeRewardTotalUc || 0).toLocaleString(), Number(state.quests?.timeRewardMinutes || 0)))}
+      </div>
+      ${nextTier
+        ? `<button id="shop-time-up-btn" class="btn btn-gold" type="button">${escapeHtml(t("timeRewUpgradeBtn")(nextTier.rate, nextTier.udCost))}</button>`
+        : `<span class="home-pill is-ready">${escapeHtml(t("timeRewMaxed"))}</span>`}
+    </div>
+  `;
+
+  wrap.querySelector("#shop-time-up-btn")?.addEventListener("click", buyNextTimeRewardUpgrade);
+}
+
+function initActiveTimeRewards() {
+  const markActive = () => {
+    timeRewLastActivityAt = Date.now();
+    if (timeRewIsAfk) {
+      timeRewIsAfk = false;
+      renderTimeRewardUI();
+    }
+  };
+  let lastMoveMark = 0;
+  window.addEventListener("pointermove", () => {
+    const now = Date.now();
+    if (now - lastMoveMark > 1500) {
+      lastMoveMark = now;
+      markActive();
+    }
+  }, { passive: true });
+  ["pointerdown", "keydown", "touchstart", "scroll", "wheel", "click"].forEach(ev => {
+    window.addEventListener(ev, markActive, { passive: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) markActive();
+  });
+
+  document.getElementById("home-time-upgrade-btn")?.addEventListener("click", buyNextTimeRewardUpgrade);
+
+  setInterval(() => {
+    if (!isAuthenticatedPlayer()) return;
+    const idleMs = Date.now() - timeRewLastActivityAt;
+    const isAfkNow = document.hidden || idleMs >= AFK_LIMIT_MS;
+    timeRewIsAfk = isAfkNow;
+
+    if (!isAfkNow) {
+      timeRewSecAccum++;
+      if (timeRewSecAccum >= 60) {
+        timeRewSecAccum = 0;
+        const tier = getCurrentTimeRewardTier();
+        state.coins += tier.rate;
+        state.quests.timeRewardMinutes = Number(state.quests.timeRewardMinutes || 0) + 1;
+        state.quests.timeRewardTotalUc = Number(state.quests.timeRewardTotalUc || 0) + tier.rate;
+        if (typeof trackUnitedPassAction === "function") {
+          trackUnitedPassAction("activeMinutes", 1);
+        }
+        saveState();
+        playCoin();
+        toast(t("timeRewToast")(tier.rate));
+      }
+    }
+    renderTimeRewardUI();
+  }, 1000);
+
+  renderTimeRewardUI();
+  renderTimeUpgradeShop();
+}
+
+// ============================================================
+// v3.7 ENGINE 2: UNITED PASS (BRAWL PASS ANALOG — 40 TIERS, 14 DAYS)
+// Free / United Pass (4000 UC) / United Pass+ (6000 UC, or 2000 UC upgrade)
+// Season 1: Jan 1 00:00 MSK -> Jan 14 23:59:59 MSK
+// XP per tier: 1-10 = 250 XP, 11-30 = 450 XP, 31-40 = 600 XP (Total: 17,500 XP)
+// Quests: Easy 150 XP / Medium 250 XP / Hard 350 XP
+// XP Doubler: 1000 UC -> +1000 doubled XP
+// ============================================================
+const PASS_S1_START_MS = Date.parse("2027-01-01T00:00:00+03:00");
+const PASS_SEASON_DAYS = 14;
+const PASS_SEASON_MS = PASS_SEASON_DAYS * 24 * 60 * 60 * 1000;
+const PASS_PRICE_STD = 4000;
+const PASS_PRICE_PLUS = 6000;
+const PASS_PRICE_UPGRADE = 2000;
+const PASS_DOUBLER_COST_UC = 1000;
+const PASS_DOUBLER_GRANT_XP = 1000;
+const PASS_MODE_LOCAL_KEY = "ub_pass_admin_mode_v1";
+
+let passAdminMode = localStorage.getItem(PASS_MODE_LOCAL_KEY) || "auto"; // "auto" | "force_on"
+let passActiveSubTab = "track";
+
+function getPassXpForLevel(lvl) {
+  if (lvl <= 10) return 250;
+  if (lvl <= 30) return 450;
+  return 600;
+}
+
+const PASS_TOTAL_XP_40 = Array.from({ length: 40 }, (_, i) => getPassXpForLevel(i + 1)).reduce((a, b) => a + b, 0);
+
+function computePassLevelInfo(totalXpRaw) {
+  const totalXp = Math.max(0, Math.floor(Number(totalXpRaw) || 0));
+  let level = 0;
+  let rem = totalXp;
+  for (let lv = 1; lv <= 40; lv++) {
+    const need = getPassXpForLevel(lv);
+    if (rem >= need) {
+      rem -= need;
+      level = lv;
+    } else {
+      return {
+        level,
+        xpInLevel: rem,
+        xpNeeded: need,
+        pct: Math.round((rem / need) * 100),
+        totalXp,
+        isMax: false
+      };
+    }
+  }
+  return {
+    level: 40,
+    xpInLevel: 600,
+    xpNeeded: 600,
+    pct: 100,
+    totalXp,
+    isMax: true
+  };
+}
+
+function getUnitedPassSchedule(nowMs = Date.now()) {
+  if (passAdminMode === "force_on") {
+    const seasonNum = nowMs >= PASS_S1_START_MS
+      ? Math.floor((nowMs - PASS_S1_START_MS) / PASS_SEASON_MS) + 1
+      : 1;
+    const endMs = nowMs >= PASS_S1_START_MS
+      ? PASS_S1_START_MS + seasonNum * PASS_SEASON_MS
+      : PASS_S1_START_MS + PASS_SEASON_MS;
+    return {
+      active: true,
+      upcoming: false,
+      seasonNum,
+      seasonKey: `s${seasonNum}`,
+      msRemaining: Math.max(0, endMs - nowMs),
+      forced: true
+    };
+  }
+  if (nowMs < PASS_S1_START_MS) {
+    return {
+      active: false,
+      upcoming: true,
+      seasonNum: 1,
+      seasonKey: "s1",
+      msRemaining: PASS_S1_START_MS - nowMs,
+      forced: false
+    };
+  }
+  const idx = Math.floor((nowMs - PASS_S1_START_MS) / PASS_SEASON_MS);
+  const seasonNum = idx + 1;
+  const endMs = PASS_S1_START_MS + seasonNum * PASS_SEASON_MS;
+  return {
+    active: true,
+    upcoming: false,
+    seasonNum,
+    seasonKey: `s${seasonNum}`,
+    msRemaining: Math.max(0, endMs - nowMs),
+    forced: false
+  };
+}
+
+function buildUnitedPassRewards() {
+  const tiers = [];
+  for (let lv = 1; lv <= 40; lv++) {
+    // --- FREE TRACK ---
+    let free;
+    if (lv === 40) free = { type: "pack", packId: "legendary", icon: "🌟", label: "Легендарный пак" };
+    else if (lv === 35) free = { type: "pack", packId: "mythic", icon: "🔴", label: "Мифический пак" };
+    else if (lv === 30) free = { type: "random_card", rarity: "mythic", icon: "🃏", label: "Рандом Мифик карта" };
+    else if (lv === 25) free = { type: "pack", packId: "epic", icon: "🟣", label: "Эпический пак" };
+    else if (lv === 20) free = { type: "ud", amount: 5, icon: "💵", label: "+5 UD" };
+    else if (lv === 15) free = { type: "random_card", rarity: "epic", icon: "🃏", label: "Рандом Эпик карта" };
+    else if (lv === 10) free = { type: "pack", packId: "super_rare", icon: "🔵", label: "Сверхредкий пак" };
+    else if (lv % 5 === 0) free = { type: "pack", packId: "rare", icon: "🟢", label: "Редкий пак" };
+    else if (lv % 4 === 0) free = { type: "ud", amount: lv >= 24 ? 3 : 2, icon: "💵", label: `+${lv >= 24 ? 3 : 2} UD` };
+    else if (lv % 3 === 0) {
+      const rar = lv >= 27 ? "epic" : lv >= 12 ? "super_rare" : "rare";
+      const lbl = rar === "epic" ? "Эпик карта" : rar === "super_rare" ? "Сверхред. карта" : "Редкая карта";
+      free = { type: "random_card", rarity: rar, icon: "🃏", label: lbl };
+    } else {
+      const amt = 100 + Math.floor(lv / 5) * 50;
+      free = { type: "uc", amount: amt, icon: "🪙", label: `+${amt} UC` };
+    }
+
+    // --- UNITED PASS TRACK (4,000 UC) ---
+    let std;
+    if (lv === 40) std = { type: "pack", packId: "elite", icon: "💎", label: "Элитный пак" };
+    else if (lv === 35) std = { type: "pack", packId: "legendary", icon: "🌟", label: "Легендарный пак" };
+    else if (lv === 30) std = { type: "random_card", rarity: "legendary", icon: "🌟", label: "Рандом Легендарка" };
+    else if (lv === 25) std = { type: "pack", packId: "mythic", icon: "🔴", label: "Мифический пак" };
+    else if (lv === 20) std = { type: "ud", amount: 15, icon: "💵", label: "+15 UD" };
+    else if (lv === 15) std = { type: "pack", packId: "epic", icon: "🟣", label: "Эпический пак" };
+    else if (lv === 10) std = { type: "random_card", rarity: "mythic", icon: "🃏", label: "Рандом Мифик карта" };
+    else if (lv % 5 === 0) std = { type: "pack", packId: "epic", icon: "🟣", label: "Эпический пак" };
+    else if (lv % 4 === 0) {
+      const u = 4 + Math.floor(lv / 8) * 2;
+      std = { type: "ud", amount: u, icon: "💵", label: `+${u} UD` };
+    } else if (lv % 3 === 0) {
+      const rar = lv >= 28 ? "mythic" : lv >= 15 ? "epic" : "super_rare";
+      const lbl = rar === "mythic" ? "Мифик карта" : rar === "epic" ? "Эпик карта" : "Сверхред. карта";
+      std = { type: "random_card", rarity: rar, icon: "🃏", label: lbl };
+    } else if (lv % 2 === 0) {
+      const pId = lv >= 22 ? "epic" : "super_rare";
+      std = { type: "pack", packId: pId, icon: pId === "epic" ? "🟣" : "🔵", label: pId === "epic" ? "Эпический пак" : "Сверхредкий пак" };
+    } else {
+      const amt = 250 + Math.floor(lv / 5) * 75;
+      std = { type: "uc", amount: amt, icon: "🪙", label: `+${amt} UC` };
+    }
+
+    // --- UNITED PASS+ TRACK (6,000 UC — EXTRA REWARDS!) ---
+    let plus;
+    if (lv === 40) plus = { type: "pack", packId: "ultra", icon: "🖤", label: "Ультра пак (10 карт)" };
+    else if (lv === 35) plus = { type: "pack", packId: "elite", icon: "💎", label: "Элитный пак" };
+    else if (lv === 30) plus = { type: "pack", packId: "legendary", icon: "🌟", label: "Легендарный пак" };
+    else if (lv === 25) plus = { type: "ud", amount: 25, icon: "💵", label: "+25 UD" };
+    else if (lv === 20) plus = { type: "random_card", rarity: "legendary", icon: "🌟", label: "Рандом Легендарка" };
+    else if (lv === 15) plus = { type: "pack", packId: "mythic", icon: "🔴", label: "Мифический пак" };
+    else if (lv === 10) plus = { type: "ud", amount: 15, icon: "💵", label: "+15 UD" };
+    else if (lv % 5 === 0) plus = { type: "pack", packId: "mythic", icon: "🔴", label: "Мифический пак" };
+    else if (lv % 4 === 0) {
+      const u = 6 + Math.floor(lv / 8) * 3;
+      plus = { type: "ud", amount: u, icon: "💵", label: `+${u} UD` };
+    } else if (lv % 3 === 0) {
+      const rar = lv >= 24 ? "legendary" : lv >= 12 ? "mythic" : "epic";
+      const lbl = rar === "legendary" ? "Легендарка" : rar === "mythic" ? "Мифик карта" : "Эпик карта";
+      plus = { type: "random_card", rarity: rar, icon: "🃏", label: lbl };
+    } else if (lv % 2 === 0) {
+      const pId = lv >= 26 ? "mythic" : "epic";
+      plus = { type: "pack", packId: pId, icon: pId === "mythic" ? "🔴" : "🟣", label: pId === "mythic" ? "Мифический пак" : "Эпический пак" };
+    } else {
+      const amt = 400 + Math.floor(lv / 5) * 100;
+      plus = { type: "uc", amount: amt, icon: "🪙", label: `+${amt} UC` };
+    }
+
+    tiers.push({ level: lv, xpCost: getPassXpForLevel(lv), free, std, plus });
+  }
+  return tiers;
+}
+
+const UNITED_PASS_TIERS = buildUnitedPassRewards();
+
+// Pass Quests: Easy = 150 XP, Medium = 250 XP, Hard = 350 XP
+// Divided into Free, United Pass (std), and United Pass+ (plus)
+const UNITED_PASS_QUESTS = [
+  // --- FREE DAILY QUESTS (reset 00:00 MSK) ---
+  { id: "up_df_packs3",    tier: "free", scope: "daily",  diff: "easy", xp: 150, key: "packsOpened",   target: 3,   title: "Открытие паков",     desc: "Открой 3 любых пака сегодня" },
+  { id: "up_df_min5",      tier: "free", scope: "daily",  diff: "easy", xp: 150, key: "activeMinutes", target: 5,   title: "Активность на сайте", desc: "Проведи 5 активных минут на сайте сегодня" },
+  { id: "up_df_games2",    tier: "free", scope: "daily",  diff: "med",  xp: 250, key: "anyGamePlayed", target: 2,   title: "Сценическая практика", desc: "Сыграй 2 матча в любой мини-игре сегодня" },
+  { id: "up_df_hits25",    tier: "free", scope: "daily",  diff: "med",  xp: 250, key: "dropHits",      target: 25,  title: "Ритм-серия",         desc: "Попади 25 раз по нотам в 12 Points Drop" },
+  { id: "up_df_wins2",     tier: "free", scope: "daily",  diff: "hard", xp: 350, key: "anyGameWon",    target: 2,   title: "Двойная победа",     desc: "Выиграй 2 раза в мини-играх (Drop / Эфир / Драфт)" },
+  // --- FREE SEASON QUESTS (14 days) ---
+  { id: "up_sf_packs15",   tier: "free", scope: "season", diff: "easy", xp: 150, key: "packsOpened",   target: 15,  title: "Коллекционер сезона", desc: "Открой 15 паков за сезон United Pass" },
+  { id: "up_sf_evo2",      tier: "free", scope: "season", diff: "med",  xp: 250, key: "upgradesToday", target: 2,   title: "Эволюция сезона",    desc: "Выполни 2 эволюции карточек за сезон" },
+  { id: "up_sf_wins10",    tier: "free", scope: "season", diff: "hard", xp: 350, key: "anyGameWon",    target: 10,  title: "Звезда 14 дней",     desc: "Одержи 10 побед в мини-играх за сезон" },
+  { id: "up_sf_min60",     tier: "free", scope: "season", diff: "hard", xp: 350, key: "activeMinutes", target: 60,  title: "Час активности",     desc: "Проведи 60 активных минут на сайте за сезон" },
+
+  // --- UNITED PASS EXTRA QUESTS (4,000 UC & Pass+) ---
+  { id: "up_dp_free10",    tier: "std",  scope: "daily",  diff: "easy", xp: 150, key: "freeDrops",     target: 10,  title: "[Pass] Бесплатный бум", desc: "Забери 10 бесплатных паков сегодня" },
+  { id: "up_dp_blind1",    tier: "std",  scope: "daily",  diff: "med",  xp: 250, key: "blindPlayed",   target: 1,   title: "[Pass] Слепой эфир",   desc: "Сыграй 1 эфир в «Слепом эфире» сегодня" },
+  { id: "up_dp_draftwin1", tier: "std",  scope: "daily",  diff: "hard", xp: 350, key: "draftWon",      target: 1,   title: "[Pass] Кубок драфта",  desc: "Выиграй 1 кубок в «Драфте финала» сегодня" },
+  { id: "up_sp_paid5",     tier: "std",  scope: "season", diff: "med",  xp: 250, key: "paidDrops",     target: 5,   title: "[Pass] Премиум-сезон", desc: "Купи 5 платных паков в магазине за сезон" },
+  { id: "up_sp_cards25",   tier: "std",  scope: "season", diff: "hard", xp: 350, key: "cardsPulled",   target: 25,  title: "[Pass] Охотник за картами", desc: "Получи 25 карточек из паков за сезон" },
+
+  // --- UNITED PASS+ EXCLUSIVE QUESTS (6,000 UC) ---
+  { id: "up_dpl_min15",    tier: "plus", scope: "daily",  diff: "med",  xp: 250, key: "activeMinutes", target: 15,  title: "[Pass+] Марафонец",   desc: "Проведи 15 активных минут на сайте сегодня" },
+  { id: "up_dpl_wins3",    tier: "plus", scope: "daily",  diff: "hard", xp: 350, key: "anyGameWon",    target: 3,   title: "[Pass+] Хет-трик",    desc: "Одержи 3 победы в мини-играх сегодня" },
+  { id: "up_spl_hits150",  tier: "plus", scope: "season", diff: "hard", xp: 350, key: "dropHits",      target: 150, title: "[Pass+] Ритм-машина", desc: "Попади 150 нот в 12 Points Drop за сезон" },
+  { id: "up_spl_evo5",     tier: "plus", scope: "season", diff: "hard", xp: 350, key: "upgradesToday", target: 5,   title: "[Pass+] Алхимик",     desc: "Выполни 5 эволюций карточек за сезон" }
+];
+
+function ensureUnitedPassState() {
+  ensureMskDailyFreshness();
+  const sched = getUnitedPassSchedule();
+  const { dateKey } = getMoscowNowParts();
+
+  if (!state.quests.unitedPass || typeof state.quests.unitedPass !== "object") {
+    state.quests.unitedPass = {};
+  }
+  const p = state.quests.unitedPass;
+  if (p.seasonKey !== sched.seasonKey) {
+    p.seasonKey = sched.seasonKey;
+    p.xp = 0;
+    p.tierOwned = "free"; // "free" | "std" | "plus"
+    p.claimedRewards = {}; // e.g. "free_1": true
+    p.seasonProgress = {};
+    p.seasonClaimed = [];
+    p.dailyDateMsk = dateKey;
+    p.dailyProgress = {};
+    p.dailyClaimed = [];
+  }
+  if (p.dailyDateMsk !== dateKey) {
+    p.dailyDateMsk = dateKey;
+    p.dailyProgress = {};
+    p.dailyClaimed = [];
+  }
+  if (typeof p.xpDoubler !== "number") p.xpDoubler = 0;
+  if (!p.claimedRewards) p.claimedRewards = {};
+  if (!p.seasonProgress) p.seasonProgress = {};
+  if (!Array.isArray(p.seasonClaimed)) p.seasonClaimed = [];
+  if (!p.dailyProgress) p.dailyProgress = {};
+  if (!Array.isArray(p.dailyClaimed)) p.dailyClaimed = [];
+  if (!p.tierOwned) p.tierOwned = "free";
+  return p;
+}
+
+function hasPassTierAccess(requiredTier, ownedTier) {
+  if (requiredTier === "free") return true;
+  if (requiredTier === "std") return ownedTier === "std" || ownedTier === "plus";
+  if (requiredTier === "plus") return ownedTier === "plus";
+  return false;
+}
+
+function trackUnitedPassAction(key, amount = 1) {
+  const sched = getUnitedPassSchedule();
+  if (!sched.active) return;
+  const p = ensureUnitedPassState();
+  const inc = (k, v) => {
+    p.dailyProgress[k] = (p.dailyProgress[k] || 0) + v;
+    p.seasonProgress[k] = (p.seasonProgress[k] || 0) + v;
+  };
+  inc(key, amount);
+  if (key === "dropPlayed" || key === "blindPlayed" || key === "draftPlayed") {
+    inc("anyGamePlayed", amount);
+  }
+  if (key === "dropWon" || key === "blindWon" || key === "draftWon") {
+    inc("anyGameWon", amount);
+  }
+  updateUnitedPassNotifDot();
+}
+
+function grantUnitedPassXp(baseXp) {
+  const p = ensureUnitedPassState();
+  const doublerPool = Math.max(0, Math.floor(p.xpDoubler || 0));
+  const bonus = Math.min(baseXp, doublerPool);
+  p.xpDoubler = Math.max(0, doublerPool - bonus);
+  p.xp = Math.min(PASS_TOTAL_XP_40, (p.xp || 0) + baseXp + bonus);
+  return { base: baseXp, bonus };
+}
+
+function countUnitedPassClaimable() {
+  const sched = getUnitedPassSchedule();
+  if (!sched.active) return { rewards: 0, quests: 0 };
+  const p = ensureUnitedPassState();
+  const info = computePassLevelInfo(p.xp);
+  let rewards = 0;
+  for (let lv = 1; lv <= info.level; lv++) {
+    ["free", "std", "plus"].forEach(tr => {
+      if (hasPassTierAccess(tr, p.tierOwned) && !p.claimedRewards[`${tr}_${lv}`]) rewards++;
+    });
+  }
+  let quests = 0;
+  UNITED_PASS_QUESTS.forEach(q => {
+    if (!hasPassTierAccess(q.tier, p.tierOwned)) return;
+    const claimed = q.scope === "daily" ? p.dailyClaimed.includes(q.id) : p.seasonClaimed.includes(q.id);
+    const val = q.scope === "daily" ? (p.dailyProgress[q.key] || 0) : (p.seasonProgress[q.key] || 0);
+    if (!claimed && val >= q.target) quests++;
+  });
+  return { rewards, quests };
+}
+
+function updateUnitedPassNotifDot() {
+  const dot = document.getElementById("pass-notif");
+  if (!dot) return;
+  const { rewards, quests } = countUnitedPassClaimable();
+  dot.classList.toggle("visible", (rewards + quests) > 0);
+  syncDrawerNotifDot();
+}
+
+function grantPassRewardPayload(rew, { silent = false } = {}) {
+  if (!rew) return;
+  if (rew.type === "uc") {
+    state.coins += rew.amount;
+  } else if (rew.type === "ud") {
+    state.ud = Number(((state.ud || 0) + rew.amount).toFixed(2));
+  } else if (rew.type === "pack") {
+    if (!Array.isArray(state.packInventory)) state.packInventory = [];
+    state.packInventory.push(rew.packId);
+  } else if (rew.type === "random_card") {
+    let pool = ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === rew.rarity);
+    if (!pool.length) pool = ALL_CARDS;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    if (picked) {
+      state.collection.push(picked.id);
+      if (!silent) {
+        const eff = getEffectiveCard(picked);
+        if (rew.rarity === "legendary") {
+          triggerWalkout(eff, { title: "🎖 UNITED PASS • ЛЕГЕНДАРКА! 🌟", ultra: false });
+        }
+        toast(`🃏 United Pass: получена карта ${picked.artist} — ${picked.song} (${getRarityLabel(rew.rarity)})!`);
+      }
+    }
+  }
+}
+
+function claimSinglePassReward(track, lv) {
+  if (!requireAuthenticated()) return;
+  const sched = getUnitedPassSchedule();
+  if (!sched.active) return toast(t("passNotStartedToast"));
+  const p = ensureUnitedPassState();
+  const info = computePassLevelInfo(p.xp);
+  if (lv > info.level) return;
+  if (!hasPassTierAccess(track, p.tierOwned)) {
+    return toast(track === "plus" ? t("passLockedPlus") : t("passLockedTier"));
+  }
+  const key = `${track}_${lv}`;
+  if (p.claimedRewards[key]) return;
+  const tierObj = UNITED_PASS_TIERS[lv - 1];
+  const rew = tierObj?.[track];
+  if (!rew) return;
+
+  p.claimedRewards[key] = true;
+  grantPassRewardPayload(rew, { silent: false });
+  saveState();
+  if (rew.type === "pack" && (rew.packId === "ultra" || rew.packId === "elite" || rew.packId === "legendary")) {
+    playGoldWalkout();
+  } else {
+    playCoin();
+  }
+  if (rew.type !== "random_card") {
+    toast(t("passClaimedRewardToast")(rew.label));
+  }
+  renderUnitedPassPage();
+}
+
+function claimAllPassRewards() {
+  if (!requireAuthenticated()) return;
+  const sched = getUnitedPassSchedule();
+  if (!sched.active) return toast(t("passNotStartedToast"));
+  const p = ensureUnitedPassState();
+  const info = computePassLevelInfo(p.xp);
+  let count = 0;
+  for (let lv = 1; lv <= info.level; lv++) {
+    const tierObj = UNITED_PASS_TIERS[lv - 1];
+    ["free", "std", "plus"].forEach(tr => {
+      const key = `${tr}_${lv}`;
+      if (hasPassTierAccess(tr, p.tierOwned) && !p.claimedRewards[key]) {
+        p.claimedRewards[key] = true;
+        grantPassRewardPayload(tierObj[tr], { silent: true });
+        count++;
+      }
+    });
+  }
+  if (!count) return;
+  saveState();
+  playWin();
+  renderCollection();
+  renderUnitedPassPage();
+  toast(`🎁 Получено наград United Pass: ${count}!`);
+}
+
+function buyUnitedPassTier(targetTier) {
+  if (!requireAuthenticated()) return;
+  const sched = getUnitedPassSchedule();
+  if (!sched.active) return toast(t("passNotStartedToast"));
+  const p = ensureUnitedPassState();
+
+  if (targetTier === "std") {
+    if (p.tierOwned === "std" || p.tierOwned === "plus") return;
+    if (state.coins < PASS_PRICE_STD) return toast(t("notEnoughCoins")(`${PASS_PRICE_STD} UC`));
+    state.coins -= PASS_PRICE_STD;
+    p.tierOwned = "std";
+    saveState();
+    playWin();
+    renderUnitedPassPage();
+    toast(t("passBoughtStdToast"));
+  } else if (targetTier === "plus") {
+    if (p.tierOwned === "plus") return;
+    const cost = p.tierOwned === "std" ? PASS_PRICE_UPGRADE : PASS_PRICE_PLUS;
+    if (state.coins < cost) return toast(t("notEnoughCoins")(`${cost} UC`));
+    state.coins -= cost;
+    p.tierOwned = "plus";
+    saveState();
+    playGoldWalkout();
+    renderUnitedPassPage();
+    toast(t("passBoughtPlusToast"));
+  }
+}
+
+function buyUnitedPassDoubler() {
+  if (!requireAuthenticated()) return;
+  const p = ensureUnitedPassState();
+  if (state.coins < PASS_DOUBLER_COST_UC) {
+    return toast(t("notEnoughCoins")(`${PASS_DOUBLER_COST_UC} UC`));
+  }
+  state.coins -= PASS_DOUBLER_COST_UC;
+  p.xpDoubler = (p.xpDoubler || 0) + PASS_DOUBLER_GRANT_XP;
+  saveState();
+  playCoin();
+  renderUnitedPassPage();
+  toast(t("passDoublerToast"));
+}
+
+function updateUnitedPassCountdowns() {
+  const sched = getUnitedPassSchedule();
+  const cdStr = formatCountdownDuration(sched.msRemaining);
+  const p = ensureUnitedPassState();
+  const info = computePassLevelInfo(p.xp);
+
+  // Home Page United Pass Banner
+  const hStatus = document.getElementById("home-pass-status-pill");
+  const hSeason = document.getElementById("home-pass-season-pill");
+  const hTimerLbl = document.getElementById("home-pass-timer-lbl");
+  const hCd = document.getElementById("home-pass-countdown");
+  const hProgWrap = document.getElementById("home-pass-prog-wrap");
+  const hBarFill = document.getElementById("home-pass-bar-fill");
+  const hProgTxt = document.getElementById("home-pass-prog-txt");
+  const hTierBadge = document.getElementById("home-pass-tier-badge");
+
+  if (hStatus) {
+    hStatus.textContent = sched.active ? t("passActiveTag") : t("passUpcomingTag");
+    hStatus.className = `pass-pill ${sched.active ? "is-active" : "is-upcoming"}`;
+  }
+  if (hSeason) hSeason.textContent = t("passSeasonFmt")(sched.seasonNum);
+  if (hTimerLbl) hTimerLbl.textContent = sched.active ? t("passEndsIn") : t("passStartsIn");
+  if (hCd) hCd.textContent = cdStr;
+  if (hTierBadge) {
+    hTierBadge.textContent = p.tierOwned === "plus" ? "United Pass+" : p.tierOwned === "std" ? "United Pass" : "Free / Pass / Pass+";
+  }
+  if (hProgWrap) {
+    hProgWrap.style.display = sched.active ? "flex" : "none";
+    if (hBarFill) hBarFill.style.width = `${Math.round((info.level / 40) * 100)}%`;
+    if (hProgTxt) hProgTxt.textContent = `${t("passLvlLbl")} ${info.level} / 40 (${info.xpInLevel}/${info.xpNeeded} XP)`;
+  }
+
+  // Pass Page Hero Clock
+  const pStatus = document.getElementById("pass-status-pill");
+  const pSeason = document.getElementById("pass-season-pill");
+  const pTimerLbl = document.getElementById("pass-timer-lbl");
+  const pCd = document.getElementById("pass-countdown-clock");
+  if (pStatus) {
+    pStatus.textContent = sched.active ? t("passActiveTag") : t("passUpcomingTag");
+    pStatus.className = `pass-pill ${sched.active ? "is-active" : "is-upcoming"}`;
+  }
+  if (pSeason) pSeason.textContent = t("passSeasonFmt")(sched.seasonNum);
+  if (pTimerLbl) pTimerLbl.textContent = sched.active ? t("passEndsIn") : t("passStartsIn");
+  if (pCd) pCd.textContent = cdStr;
+}
+
+function syncUnitedPassUI() {
+  updateUnitedPassCountdowns();
+  updateUnitedPassNotifDot();
+  if (document.getElementById("sec-pass")?.classList.contains("active")) {
+    renderUnitedPassPage();
+  }
+  if (document.getElementById("sec-admin")?.classList.contains("active")) {
+    renderAdminUnitedPassCard();
+  }
+}
+
+function renderAdminUnitedPassCard() {
+  const stEl = document.getElementById("adm-pass-status-text");
+  const pill = document.getElementById("adm-pass-info-pill");
+  if (!stEl || !pill) return;
+  const sched = getUnitedPassSchedule();
+  const p = ensureUnitedPassState();
+  const info = computePassLevelInfo(p.xp);
+  stEl.textContent = passAdminMode === "force_on"
+    ? "🟢 ВКЛЮЧЁН ВРУЧНУЮ (режим теста, активен сейчас)"
+    : sched.active
+      ? "🟢 АКТИВЕН по расписанию (14 дней)"
+      : "⏳ ОЖИДАНИЕ СТАРТА (авто-запуск 1 января в 00:00 МСК)";
+  pill.textContent = `Ур. ${info.level} / 40 • ${info.totalXp} XP • Удвоитель: ${p.xpDoubler || 0}`;
+  document.getElementById("adm-pass-force-on-btn")?.classList.toggle("is-active-mode", passAdminMode === "force_on");
+  document.getElementById("adm-pass-auto-btn")?.classList.toggle("is-active-mode", passAdminMode === "auto");
+}
+
+function renderUnitedPassPage() {
+  const sched = getUnitedPassSchedule();
+  const p = ensureUnitedPassState();
+  const info = computePassLevelInfo(p.xp);
+
+  updateUnitedPassCountdowns();
+
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt("pass-cur-lvl", `${info.level} / 40`);
+  setTxt("pass-cur-xp", info.isMax ? "MAX" : `${info.xpInLevel} / ${info.xpNeeded}`);
+  setTxt("pass-doubler-stat", `${(p.xpDoubler || 0).toLocaleString()} XP`);
+  setTxt("pass-total-xp-lbl", `${info.totalXp.toLocaleString()} / ${PASS_TOTAL_XP_40.toLocaleString()} XP`);
+  setTxt("pass-doubler-left", t("passDoublerLeft")((p.xpDoubler || 0).toLocaleString()));
+  const fill = document.getElementById("pass-xp-fill");
+  if (fill) fill.style.width = `${info.pct}%`;
+
+  // Tier Buy Buttons
+  const stdBadge = document.getElementById("pass-std-badge");
+  const stdBtn = document.getElementById("pass-buy-std-btn");
+  const plusBadge = document.getElementById("pass-plus-badge");
+  const plusBtn = document.getElementById("pass-buy-plus-btn");
+
+  const hasStd = p.tierOwned === "std" || p.tierOwned === "plus";
+  const hasPlus = p.tierOwned === "plus";
+
+  if (stdBadge) {
+    stdBadge.textContent = hasStd ? t("passOwnedBadge") : "4 000 UC";
+    stdBadge.className = `pass-tier-badge ${hasStd ? "is-active" : ""}`;
+  }
+  if (stdBtn) {
+    stdBtn.disabled = hasStd || !sched.active;
+    stdBtn.textContent = hasStd ? t("passOwnedBadge") : t("passBuyStdBtn");
+  }
+  if (plusBadge) {
+    plusBadge.textContent = hasPlus ? t("passOwnedBadge") : (hasStd ? "2 000 UC" : "6 000 UC");
+    plusBadge.className = `pass-tier-badge ${hasPlus ? "is-active" : "is-gold"}`;
+  }
+  if (plusBtn) {
+    plusBtn.disabled = hasPlus || !sched.active;
+    plusBtn.textContent = hasPlus ? t("passOwnedBadge") : (hasStd ? t("passUpgradePlusBtn") : t("passBuyPlusBtn"));
+  }
+
+  // Claim All button
+  const { rewards } = countUnitedPassClaimable();
+  const claimAllBtn = document.getElementById("pass-claim-all-btn");
+  if (claimAllBtn) {
+    claimAllBtn.style.display = rewards > 0 ? "inline-flex" : "none";
+    claimAllBtn.textContent = `${t("passClaimAllBtn")} (${rewards})`;
+  }
+
+  // Sub-tab visibility
+  const trackView = document.getElementById("pass-view-track");
+  const questsView = document.getElementById("pass-view-quests");
+  if (trackView) trackView.style.display = passActiveSubTab === "track" ? "block" : "none";
+  if (questsView) questsView.style.display = passActiveSubTab === "quests" ? "block" : "none";
+
+  // Render 40-Tier Matrix (Header Row + Pass+ Row + United Pass Row + Free Row)
+  const grid = document.getElementById("pass-track-grid");
+  if (grid && passActiveSubTab === "track") {
+    const frag = document.createDocumentFragment();
+
+    // Row 0: Tier headers
+    const corner = document.createElement("div");
+    corner.className = "pass-row-lbl";
+    corner.innerHTML = `<span>${escapeHtml(t("passLvlLbl"))}</span><span style="font-size:0.62rem;color:var(--muted)">1–40</span>`;
+    frag.appendChild(corner);
+
+    UNITED_PASS_TIERS.forEach(tr => {
+      const h = document.createElement("div");
+      h.className = `pass-tier-head-cell ${tr.level <= info.level ? "is-reached" : ""} ${tr.level === 40 ? "is-final" : ""}`;
+      h.innerHTML = `<strong>${tr.level}</strong><span>${tr.xpCost} XP</span>`;
+      frag.appendChild(h);
+    });
+
+    const addTrackRow = (trackKey, rowTitle, rowClass) => {
+      const lbl = document.createElement("div");
+      lbl.className = `pass-row-lbl ${rowClass}`;
+      lbl.textContent = rowTitle;
+      frag.appendChild(lbl);
+
+      UNITED_PASS_TIERS.forEach(tr => {
+        const rew = tr[trackKey];
+        const unlockedLvl = sched.active && tr.level <= info.level;
+        const hasAccess = hasPassTierAccess(trackKey, p.tierOwned);
+        const claimed = Boolean(p.claimedRewards[`${trackKey}_${tr.level}`]);
+        const ready = unlockedLvl && hasAccess && !claimed;
+
+        const cell = document.createElement("div");
+        cell.className = `pass-rew-cell ${!hasAccess ? "is-locked-pass" : ""} ${ready ? "is-ready" : ""} ${claimed ? "is-claimed" : ""} ${tr.level === 40 ? "is-final-tier" : ""}`;
+        const stateTxt = claimed
+          ? "✓ Получено"
+          : ready
+            ? "ЗАБРАТЬ"
+            : !hasAccess
+              ? (trackKey === "plus" ? "🔒 Pass+" : "🔒 Pass")
+              : `Ур. ${tr.level}`;
+        cell.innerHTML = `
+          <div class="pass-rew-icon">${rew.icon}</div>
+          <div class="pass-rew-label">${escapeHtml(rew.label)}</div>
+          <span class="pass-rew-state">${stateTxt}</span>
+        `;
+        if (ready) {
+          cell.addEventListener("click", () => claimSinglePassReward(trackKey, tr.level));
+        }
+        frag.appendChild(cell);
+      });
+    };
+
+    addTrackRow("plus", t("passPlusName"), "is-plus");
+    addTrackRow("std", t("passStdName"), "is-std");
+    addTrackRow("free", t("passFreeName"), "is-free");
+
+    grid.innerHTML = "";
+    grid.appendChild(frag);
+  }
+
+  // Render United Pass Quests
+  const qWrap = document.getElementById("pass-quests-container");
+  if (qWrap && passActiveSubTab === "quests") {
+    const groups = [
+      { key: "free", title: `🟢 ${t("passFreeName")} — Квесты (150 / 250 / 350 XP)` },
+      { key: "std",  title: `🔵 ${t("passStdName")} — Доп. квесты (нужен United Pass)` },
+      { key: "plus", title: `👑 ${t("passPlusName")} — Эксклюзивные квесты (нужен United Pass+)` }
+    ];
+
+    const frag = document.createDocumentFragment();
+    groups.forEach(grp => {
+      const hasAccess = hasPassTierAccess(grp.key, p.tierOwned);
+      const sec = document.createElement("div");
+      sec.className = "pass-quest-group";
+      sec.innerHTML = `
+        <div class="pass-quest-group-head">
+          <h3 class="quests-group-title" style="margin:0">${escapeHtml(grp.title)}</h3>
+          ${!hasAccess ? `<span class="home-pill">${escapeHtml(grp.key === "plus" ? t("passLockedPlus") : t("passLockedTier"))}</span>` : ""}
+        </div>
+        <div class="quests-grid"></div>
+      `;
+      const qGrid = sec.querySelector(".quests-grid");
+
+      UNITED_PASS_QUESTS.filter(q => q.tier === grp.key).forEach(q => {
+        const cur = q.scope === "daily" ? (p.dailyProgress[q.key] || 0) : (p.seasonProgress[q.key] || 0);
+        const clamped = Math.min(q.target, cur);
+        const claimed = q.scope === "daily" ? p.dailyClaimed.includes(q.id) : p.seasonClaimed.includes(q.id);
+        const ready = sched.active && hasAccess && !claimed && cur >= q.target;
+        const pct = Math.round((clamped / q.target) * 100);
+        const diffCls = q.diff === "easy" ? "is-easy" : q.diff === "med" ? "is-med" : "is-hard";
+        const diffLbl = q.diff === "easy" ? t("passQuestEasy") : q.diff === "med" ? t("passQuestMed") : t("passQuestHard");
+        const scopeTag = q.scope === "daily" ? "МСК день" : "Сезон 14д";
+
+        const card = document.createElement("div");
+        card.className = `quest-card ${ready ? "ready" : ""} ${claimed ? "claimed" : ""} ${!hasAccess ? "is-pass-locked" : ""}`;
+        card.innerHTML = `
+          <div class="quest-top">
+            <div>
+              <span class="pass-quest-diff ${diffCls}">${escapeHtml(diffLbl)} • ${scopeTag}</span>
+              <div class="quest-title">${escapeHtml(q.title)}</div>
+              <div class="quest-desc">${escapeHtml(q.desc)}</div>
+            </div>
+            <span class="quest-reward">+${q.xp} XP</span>
+          </div>
+          <div class="quest-bar-track"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
+          <div class="quest-footer">
+            <span>${escapeHtml(t("questProgress"))}: <strong>${clamped} / ${q.target}</strong></span>
+            ${claimed
+              ? `<span style="color:#86efac;font-weight:800">✓ ${escapeHtml(t("questClaimed"))}</span>`
+              : !sched.active
+                ? `<span>⏳ 01.01</span>`
+                : !hasAccess
+                  ? `<span>🔒 ${escapeHtml(grp.key === "plus" ? "Pass+" : "Pass")}</span>`
+                  : ready
+                    ? `<button class="btn btn-sm btn-success" type="button">+${q.xp} XP</button>`
+                    : `<span>${escapeHtml(t("questInProgress"))}</span>`}
+          </div>
+        `;
+
+        card.querySelector("button")?.addEventListener("click", () => {
+          if (!requireAuthenticated()) return;
+          if (q.scope === "daily") p.dailyClaimed.push(q.id);
+          else p.seasonClaimed.push(q.id);
+          const { base, bonus } = grantUnitedPassXp(q.xp);
+          saveState();
+          playCoin();
+          renderUnitedPassPage();
+          toast(t("passXpGainedToast")(base, bonus));
+        });
+
+        qGrid.appendChild(card);
+      });
+
+      frag.appendChild(sec);
+    });
+
+    qWrap.innerHTML = "";
+    qWrap.appendChild(frag);
+  }
+}
+
+function bindUnitedPass() {
+  document.getElementById("pass-buy-std-btn")?.addEventListener("click", () => buyUnitedPassTier("std"));
+  document.getElementById("pass-buy-plus-btn")?.addEventListener("click", () => buyUnitedPassTier("plus"));
+  document.getElementById("pass-buy-doubler-btn")?.addEventListener("click", buyUnitedPassDoubler);
+  document.getElementById("pass-claim-all-btn")?.addEventListener("click", claimAllPassRewards);
+
+  document.querySelectorAll("[data-pass-subtab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      passActiveSubTab = btn.dataset.passSubtab;
+      document.querySelectorAll("[data-pass-subtab]").forEach(b => {
+        b.classList.toggle("btn-primary", b.dataset.passSubtab === passActiveSubTab);
+      });
+      renderUnitedPassPage();
+    });
+  });
+
+  // Admin Pass Controls
+  document.getElementById("adm-pass-force-on-btn")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    passAdminMode = "force_on";
+    localStorage.setItem(PASS_MODE_LOCAL_KEY, passAdminMode);
+    syncUnitedPassUI();
+    renderAdminUnitedPassCard();
+    toast("🟢 United Pass включён вручную для теста!");
+  });
+  document.getElementById("adm-pass-auto-btn")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    passAdminMode = "auto";
+    localStorage.setItem(PASS_MODE_LOCAL_KEY, passAdminMode);
+    syncUnitedPassUI();
+    renderAdminUnitedPassCard();
+    toast("🕒 United Pass переведён в авто-режим (старт 01.01 00:00 МСК).");
+  });
+  document.getElementById("adm-pass-add-xp-btn")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    const { base, bonus } = grantUnitedPassXp(1000);
+    saveState();
+    renderAdminUnitedPassCard();
+    toast(t("passXpGainedToast")(base, bonus));
+  });
+  document.getElementById("adm-pass-reset-btn")?.addEventListener("click", () => {
+    if (!isAdminUser()) return;
+    state.quests.unitedPass = null;
+    ensureUnitedPassState();
+    saveState();
+    renderAdminUnitedPassCard();
+    toast("↺ Прогресс United Pass сброшен.");
+  });
+
+  setInterval(() => {
+    updateUnitedPassCountdowns();
+  }, 1000);
+
+  syncUnitedPassUI();
+}
+
+initActiveTimeRewards();
+bindUnitedPass();

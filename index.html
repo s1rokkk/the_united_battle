@@ -59,6 +59,10 @@
 
       <nav class="nav-tabs" id="main-nav-tabs">
         <button class="nav-btn active" data-tab="home" data-i18n="navHome">Главная</button>
+        <button class="nav-btn nav-btn-pass" id="nav-pass-btn" data-tab="pass">
+          <span data-i18n="navPass">United Pass</span>
+          <span id="pass-notif" class="notif-dot"></span>
+        </button>
         <button class="nav-btn nav-btn-ny" id="nav-event-btn" data-tab="event" style="display:none">
           <span data-i18n="navNewYear">🎄 Новый год</span>
           <span id="event-notif" class="notif-dot"></span>
@@ -78,7 +82,7 @@
       </nav>
 
       <div class="topbar-quick">
-        <div class="online-pill" id="online-counter-pill" title="Online now">
+        <div class="online-pill is-clickable" id="online-counter-pill" role="button" tabindex="0" title="Online now">
           <span class="online-dot" aria-hidden="true"></span>
           <strong data-online-count>1</strong>
           <span class="online-pill-lbl" data-i18n="onlineLbl">онлайн</span>
@@ -109,6 +113,7 @@
     <!-- Collapsible Chevron Drawer -->
     <div class="topbar-drawer" id="topbar-drawer">
       <div class="drawer-row">
+        <button class="nav-btn nav-btn-pass mobile-only-nav-btn" data-tab="pass" data-i18n="navPass">United Pass</button>
         <button class="nav-btn mobile-only-nav-btn" data-tab="inventory" data-i18n="navInventory">Инвентарь</button>
         <button class="nav-btn" id="nav-nf-btn" type="button" data-i18n="navNationalFinals">Нацотборы</button>
         <button class="nav-btn" data-tab="squad" data-i18n="navSquad">Состав</button>
@@ -174,6 +179,29 @@
           </button>
           <button class="btn btn-gold" type="button" data-jump-tab="packs" data-i18n="navShop">Магазин</button>
           <button class="btn" type="button" data-jump-tab="quests" data-i18n="navQuests">Задания</button>
+        </div>
+      </div>
+
+      <!-- UNITED PASS BANNER & COUNTDOWN ON HOME PAGE (v3.7) -->
+      <div id="home-pass-banner" class="home-pass-banner">
+        <div class="home-pass-left">
+          <div class="home-pass-tags">
+            <span id="home-pass-status-pill" class="pass-pill is-upcoming" data-i18n="passUpcomingTag">СКОРО СТАРТ • 01.01 00:00 МСК</span>
+            <span id="home-pass-season-pill" class="pass-season-chip">Сезон 1 • 14 дней</span>
+          </div>
+          <h2>🎖 <span data-i18n="passTitle">United Pass</span> — <span id="home-pass-tier-badge">Free / Pass / Pass+</span></h2>
+          <p id="home-pass-sub" data-i18n="passCountdownSub">Первый сезон длится 14 дней: старт 1 января в 00:00 МСК и до 14 января 23:59 МСК!</p>
+          <div id="home-pass-prog-wrap" class="home-ny-bar-wrap" style="display:none">
+            <div class="ny-mini-track"><div id="home-pass-bar-fill" class="pass-mini-fill" style="width:0%"></div></div>
+            <span id="home-pass-prog-txt" class="home-ny-progress-txt">Ур. 0 / 40</span>
+          </div>
+        </div>
+        <div class="home-pass-right">
+          <div class="home-pass-timer-box">
+            <span id="home-pass-timer-lbl" data-i18n="passStartsIn">До начала сезона (МСК)</span>
+            <strong id="home-pass-countdown">--д --:--:--</strong>
+          </div>
+          <button class="btn btn-gold" type="button" data-jump-tab="pass" data-i18n="passOpenBtn">Открыть United Pass →</button>
         </div>
       </div>
 
@@ -387,6 +415,151 @@
             <button class="btn btn-gold btn-sm" type="button" data-jump-tab="packs" data-i18n="goToShop">В магазин →</button>
           </div>
         </article>
+        <!-- 7. ACTIVE TIME ON SITE INCOME (v3.7) -->
+        <article class="home-card home-card-time" id="home-widget-time">
+          <div class="home-card-head">
+            <div class="home-card-title-row">
+              <span class="home-card-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+              <div>
+                <h2 data-i18n="timeRewTitle">Доход за время на сайте</h2>
+                <span class="home-card-sub" data-i18n="timeRewSub">Получай UC за каждую активную минуту (AFK пауза через 3 мин)</span>
+              </div>
+            </div>
+            <span id="home-time-status-pill" class="home-pill is-ready" data-i18n="timeRewActive">● Активен</span>
+          </div>
+          <div class="home-card-body">
+            <div class="time-rate-hero">
+              <div>
+                <strong id="home-time-rate">10</strong>
+                <span data-i18n="timeRewPerMin">UC / мин</span>
+              </div>
+              <span id="home-time-next" class="time-next-txt">Начисление через 60с</span>
+            </div>
+            <div class="cb-bar-track" style="height:7px;margin:8px 0">
+              <div id="home-time-bar" class="cb-bar-fill" style="width:0%"></div>
+            </div>
+            <div id="home-time-earned" class="home-daily-timer">Получено: 0 UC (0 мин)</div>
+          </div>
+          <div class="home-card-foot">
+            <button id="home-time-upgrade-btn" class="btn btn-gold btn-sm" type="button" style="width:100%">Улучшить до 25 UC/мин (15 UD)</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+
+    <!-- UNITED PASS (FREE / UNITED PASS / UNITED PASS+ — 40 TIERS, 14 DAYS) -->
+    <section id="sec-pass" class="section">
+      <div class="pass-hero">
+        <div class="pass-hero-top">
+          <span id="pass-status-pill" class="pass-pill is-upcoming" data-i18n="passUpcomingTag">СКОРО СТАРТ • 01.01 00:00 МСК</span>
+          <span id="pass-season-pill" class="pass-season-chip">Сезон 1 • 14 дней</span>
+          <span class="pass-schedule-chip">01.01 00:00 — 14.01 23:59 МСК</span>
+        </div>
+        <h1 class="pass-hero-title">🎖 <span data-i18n="passTitle">United Pass</span></h1>
+        <p id="pass-hero-sub" class="pass-hero-sub" data-i18n="passCountdownSub">Первый сезон длится 14 дней: старт 1 января в 00:00 МСК и до 14 января 23:59 МСК!</p>
+
+        <div class="pass-hero-stats">
+          <div class="ny-stat-pill">
+            <span data-i18n="passLvlLbl">УРОВЕНЬ</span>
+            <strong id="pass-cur-lvl">0 / 40</strong>
+          </div>
+          <div class="ny-stat-pill">
+            <span>XP</span>
+            <strong id="pass-cur-xp">0 / 250</strong>
+          </div>
+          <div class="ny-stat-pill">
+            <span data-i18n="passDoublerTitle">Удвоитель опыта</span>
+            <strong id="pass-doubler-stat">0 XP</strong>
+          </div>
+          <div class="ny-stat-pill is-timer">
+            <span id="pass-timer-lbl" data-i18n="passStartsIn">До начала сезона (МСК)</span>
+            <strong id="pass-countdown-clock">--д --:--:--</strong>
+          </div>
+        </div>
+
+        <div class="pass-xp-bar-wrap">
+          <div class="pass-xp-track"><div id="pass-xp-fill" class="pass-xp-fill" style="width:0%"></div></div>
+          <div class="pass-xp-meta">
+            <span id="pass-xp-step-hint">Ур. 1–10: 250 XP • Ур. 11–30: 450 XP • Ур. 31–40: 600 XP</span>
+            <strong id="pass-total-xp-lbl">0 / 17 500 XP</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 PASS TIERS + XP DOUBLER -->
+      <div class="pass-tiers-grid">
+        <article class="pass-tier-card is-free">
+          <div class="pass-tier-head">
+            <h3 data-i18n="passFreeName">United Pass Free</h3>
+            <span class="pass-tier-badge is-active" data-i18n="passOwnedBadge">✓ АКТИВЕН</span>
+          </div>
+          <p class="pass-tier-desc" data-i18n="passFinalFree">Финал (40 ур.): Легендарный пак</p>
+          <ul class="pass-tier-perks">
+            <li>Паки, UC, UD и рандом-карточки на 40 уровнях</li>
+            <li>Базовые ежедневные и сезонные квесты пасса</li>
+            <li>🏆 Финал 40 ур.: <strong>Легендарный пак</strong></li>
+          </ul>
+        </article>
+
+        <article class="pass-tier-card is-std" id="pass-card-std">
+          <div class="pass-tier-head">
+            <h3 data-i18n="passStdName">United Pass</h3>
+            <span id="pass-std-badge" class="pass-tier-badge">4 000 UC</span>
+          </div>
+          <p class="pass-tier-desc" data-i18n="passFinalStd">Финал (40 ур.): Элитный пак</p>
+          <ul class="pass-tier-perks">
+            <li>Открывает всю платную дорожку наград (40 уровней)</li>
+            <li>Дополнительные квесты United Pass (+XP быстрее)</li>
+            <li>💎 Финал 40 ур.: <strong>Элитный пак</strong></li>
+          </ul>
+          <button id="pass-buy-std-btn" class="btn btn-primary" type="button" style="width:100%;margin-top:auto" data-i18n="passBuyStdBtn">Купить United Pass (4 000 UC)</button>
+        </article>
+
+        <article class="pass-tier-card is-plus" id="pass-card-plus">
+          <div class="pass-tier-head">
+            <h3 data-i18n="passPlusName">United Pass+</h3>
+            <span id="pass-plus-badge" class="pass-tier-badge is-gold">6 000 UC</span>
+          </div>
+          <p class="pass-tier-desc" data-i18n="passFinalPlus">Финал (40 ур.): Ультра пак (10 карт)</p>
+          <ul class="pass-tier-perks">
+            <li>Включает United Pass + эксклюзивную 3-ю дорожку Pass+</li>
+            <li>Дополнительные квесты Pass и Pass+ (макс. скорость XP)</li>
+            <li>🖤 Финал 40 ур.: <strong>Ультра пак (10 карт)</strong></li>
+          </ul>
+          <button id="pass-buy-plus-btn" class="btn btn-gold" type="button" style="width:100%;margin-top:auto" data-i18n="passBuyPlusBtn">Купить United Pass+ (6 000 UC)</button>
+        </article>
+      </div>
+
+      <!-- XP DOUBLER BAR -->
+      <div class="pass-doubler-bar">
+        <div class="pass-doubler-info">
+          <h3>⚡ <span data-i18n="passDoublerTitle">Удвоитель опыта</span></h3>
+          <p data-i18n="passDoublerSub">Удваивает получаемый опыт за квесты United Pass, пока не закончится запас.</p>
+          <strong id="pass-doubler-left" class="pass-doubler-left">Запас удвоителя: 0 XP</strong>
+        </div>
+        <button id="pass-buy-doubler-btn" class="btn btn-ultra" type="button" data-i18n="passBuyDoublerBtn">Купить +1 000 удвоенного опыта (1 000 UC)</button>
+      </div>
+
+      <!-- PASS SUB-TABS -->
+      <div class="pass-controls-row">
+        <div class="pass-subtabs">
+          <button class="btn btn-primary" type="button" data-pass-subtab="track" data-i18n="passTabTrack">40 уровней и награды</button>
+          <button class="btn" type="button" data-pass-subtab="quests" data-i18n="passTabQuests">Квесты пасса</button>
+        </div>
+        <button id="pass-claim-all-btn" class="btn btn-success" type="button" style="display:none" data-i18n="passClaimAllBtn">Забрать всё доступное</button>
+      </div>
+
+      <!-- TRACK VIEW (40 TIERS × 3 ROWS) -->
+      <div id="pass-view-track" class="pass-track-shell">
+        <div class="pass-track-scroll" id="pass-track-scroll">
+          <div id="pass-track-grid" class="pass-track-grid"></div>
+        </div>
+      </div>
+
+      <!-- PASS QUESTS VIEW -->
+      <div id="pass-view-quests" style="display:none">
+        <div id="pass-quests-container" class="pass-quests-container"></div>
       </div>
     </section>
 
@@ -564,6 +737,15 @@
         </div>
       </div>
       <div id="ud-bundles-grid" class="ud-bundles-grid"></div>
+
+      <div class="shop-category-head shop-cat-ud">
+        <div>
+          <h2 data-i18n="timeRewShopTitle">Прокачка дохода за время (за UD)</h2>
+          <p data-i18n="timeRewShopSub">Получай UC каждую активную минуту (AFK макс 3 мин). Этапы: 10 → 25 → 40 → 50 → 67 → 85 → 100 UC/мин.</p>
+        </div>
+      </div>
+      <div id="time-upgrade-shop" class="time-upgrade-shop"></div>
+
     </section>
 
     <!-- QUESTS -->
@@ -1309,6 +1491,22 @@
             <button id="adm-ny-reset-btn" class="btn btn-sm btn-danger" type="button">↺ Сбросить прогресс</button>
           </div>
         </div>
+        <div class="admin-panel-card" id="adm-pass-card" style="grid-column:1/-1">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <h3 style="margin-bottom:3px">🎖 United Pass (Сезон 1: 01.01 00:00 — 14.01 23:59 МСК)</h3>
+              <p id="adm-pass-status-text" style="font-size:0.84rem;color:var(--muted)">Режим: Авто по расписанию</p>
+            </div>
+            <span id="adm-pass-info-pill" class="econ-stat-chip is-uc">Ур. 0 / 40 • 0 XP</span>
+          </div>
+          <div class="adm-ny-controls">
+            <button id="adm-pass-force-on-btn" class="btn btn-sm btn-success" type="button">🟢 Включить сезон сейчас (тест)</button>
+            <button id="adm-pass-auto-btn" class="btn btn-sm btn-primary" type="button">🕒 Авто-режим (01.01–14.01 МСК)</button>
+            <button id="adm-pass-add-xp-btn" class="btn btn-sm btn-gold" type="button">+1 000 XP себе</button>
+            <button id="adm-pass-reset-btn" class="btn btn-sm btn-danger" type="button">↺ Сбросить мой пасс</button>
+          </div>
+        </div>
+
 
         <div class="admin-panel-card" style="grid-column:1/-1">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
@@ -1635,6 +1833,21 @@
         </div>
       </div>
 
+
+      <div class="theme-section-lbl" data-i18n="themeRadiusLbl">Закругление дизайна</div>
+      <div class="theme-radius-box">
+        <div class="theme-radius-head">
+          <span data-i18n="themeRadiusDesc">Степень скругления углов (панели, кнопки, карточки)</span>
+          <strong id="thm-radius-val" class="theme-hex-readout">10px</strong>
+        </div>
+        <input id="thm-radius" class="theme-range-input" type="range" min="0" max="24" step="1" value="10" />
+        <div class="theme-radius-scale">
+          <span data-i18n="themeRadiusSharp">Острые (0px)</span>
+          <span data-i18n="themeRadiusDefault">Стандарт (10px)</span>
+          <span data-i18n="themeRadiusRound">Макс (24px)</span>
+        </div>
+      </div>
+
       <div class="theme-modal-actions">
         <button id="theme-reset-btn" class="btn btn-danger" type="button" data-i18n="themeResetBtn">Reset Default</button>
         <button id="theme-done-btn" class="btn btn-primary" type="button" data-close-modal data-i18n="themeDoneBtn">Done</button>
@@ -1666,6 +1879,16 @@
       </div>
 
       <button id="rename-confirm-btn" class="btn btn-gold" type="button" style="width:100%;padding:11px" data-i18n="renameSaveBtn">Сохранить ник</button>
+    </div>
+  </div>
+
+  <!-- ONLINE PLAYERS MODAL (SHOWS EVERYONE'S PUBLIC AVATARS) -->
+  <div id="online-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:440px">
+      <button class="modal-close" data-close-modal>X</button>
+      <h2 data-i18n="onlineModalTitle" style="margin-bottom:4px">Игроки онлайн</h2>
+      <p data-i18n="onlineModalSub" style="color:var(--muted);font-size:0.84rem;margin-bottom:14px">Игроки, которые сейчас активны на сайте.</p>
+      <div id="online-users-list" class="online-users-list"></div>
     </div>
   </div>
 
@@ -1706,6 +1929,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.6</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.7</div>
 </body>
 </html>

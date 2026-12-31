@@ -657,3 +657,19 @@ $$;
 
 grant execute on function public.resolve_login_email(text) to anon, authenticated;
 grant execute on function public.change_my_username(text) to authenticated;
+
+
+-- ============================================================
+-- v3.7: ПУБЛИЧНЫЕ АВАТАРКИ (ВИДНЫ ВСЕМ В ЛИДЕРБОРДЕ, ОНЛАЙНЕ И АДМИНКЕ)
+-- ============================================================
+alter table public.profiles add column if not exists avatar_url text;
+
+drop view if exists public.leaderboard;
+create or replace view public.leaderboard as
+  select username, avatar_url, wins, losses, coins
+  from public.profiles
+  where coalesce(is_banned, false) = false
+  order by wins desc, coins desc
+  limit 50;
+
+grant select on table public.leaderboard to anon, authenticated;

@@ -265,6 +265,7 @@ export async function saveCloudProfile(userId, state) {
   const payload = {
     id: userId,
     username: state.username,
+    avatar_url: state.avatarDataUrl || null,
     coins: state.coins,
     ud: Number((state.ud || 0).toFixed(2)),
     pack_counts: computePackCounts(inv),
@@ -289,9 +290,14 @@ export async function saveCloudProfile(userId, state) {
   payload.last_seen_at = nowIso;
 
   const { error } = await client.from("profiles").upsert(payload);
-  if (error && /pack_counts|total_packs/i.test(error.message || "")) {
-    delete payload.pack_counts;
-    delete payload.total_packs;
+  if (error && /pack_counts|total_packs|avatar_url/i.test(error.message || "")) {
+    if (/pack_counts|total_packs/i.test(error.message || "")) {
+      delete payload.pack_counts;
+      delete payload.total_packs;
+    }
+    if (/avatar_url/i.test(error.message || "")) {
+      delete payload.avatar_url;
+    }
     await client.from("profiles").upsert(payload);
   }
 }
@@ -307,13 +313,13 @@ export async function fetchLeaderboard() {
 export async function fetchAllProfilesAdmin() {
   const client = await initSupabase();
   if (!client) return null;
-  const fullCols = "id, username, is_admin, is_banned, coins, ud, pack_counts, total_packs, collection, card_upgrades, quests_data, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at";
+  const fullCols = "id, username, avatar_url, is_admin, is_banned, coins, ud, pack_counts, total_packs, collection, card_upgrades, quests_data, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at";
   let { data, error } = await client
     .from("profiles")
     .select(fullCols)
     .order("is_admin", { ascending: false })
     .order("created_at", { ascending: false });
-  if (error && /pack_counts|total_packs/i.test(error.message || "")) {
+  if (error && /pack_counts|total_packs|avatar_url/i.test(error.message || "")) {
     const legacyCols = "id, username, is_admin, is_banned, coins, ud, collection, card_upgrades, quests_data, wins, losses, daily_streak, last_daily_msk, free_drops_used, last_ip, known_ips, device_id, device_fp, device_info, last_seen_at, created_at, updated_at";
     const retry = await client
       .from("profiles")
@@ -803,10 +809,11 @@ export async function changeCloudUsername(userId, newUsername, lastChangedIso = 
 // ============================================================
 // LIVE SITE ONLINE PLAYERS PRESENCE (Supabase Realtime)
 // ============================================================
-export async function joinSitePresence({ key, userId = null, username = "Guest", onCountChange = null } = {}) {
+export async function joinSitePresence({ key, userId = null, username = "Guest", avatarUrl = "", onCountChange = null, onUsersChange = null } = {}) {
   const client = await initSupabase();
   if (!client) {
     onCountChange?.(1);
+    onUsersChange?.([{ userId, username, avatarUrl }]);
     return {
       updateMeta: async () => {},
       leave: async () => {}
@@ -821,8 +828,23 @@ export async function joinSitePresence({ key, userId = null, username = "Guest",
   const emitCount = () => {
     try {
       const state = channel.presenceState() || {};
+      const entries = Object.values(state).flat().filter(Boolean);
       const count = Math.max(1, Object.keys(state).length);
       onCountChange?.(count);
+      if (onUsersChange) {
+        const dedup = new Map();
+        entries.forEach((m) => {
+          const idKey = m.userId || m.username || Math.random().toString(36);
+          if (!dedup.has(idKey) || (!dedup.get(idKey).avatarUrl && m.avatarUrl)) {
+            dedup.set(idKey, {
+              userId: m.userId || null,
+              username: m.username || "Player",
+              avatarUrl: m.avatarUrl || ""
+            });
+          }
+        });
+        onUsersChange([...dedup.values()]);
+      }
     } catch {
       onCountChange?.(1);
     }
@@ -834,7 +856,7 @@ export async function joinSitePresence({ key, userId = null, username = "Guest",
     .on("presence", { event: "leave" }, emitCount);
 
   let subscribed = false;
-  let currentMeta = { userId, username, at: Date.now() };
+  let currentMeta = { userId, username, avatarUrl, at: Date.now() };
 
   channel.subscribe(async (status) => {
     if (status === "SUBSCRIBED") {

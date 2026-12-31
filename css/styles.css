@@ -52,6 +52,7 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --radius-card: 10px;
 }
 
 [data-theme-mode="light"] {
@@ -851,7 +852,7 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
   position: relative;
   width: 226px;
   height: 340px;
-  border-radius: 10px;
+  border-radius: var(--radius-card, 10px);
   padding: 11px;
   display: flex;
   flex-direction: column;
@@ -1467,7 +1468,7 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 .empty-slot {
   width: 226px;
   height: 340px;
-  border-radius: 10px;
+  border-radius: var(--radius-card, 10px);
   border: 1.5px dashed var(--border-strong);
   background: var(--surface);
   display: flex;
@@ -1993,7 +1994,7 @@ h1, h2, h3, .brand-battle, .card-ovr, .vs-badge, .hero-stat strong, .summary-pil
 .flip-card-wrap { width: 226px; height: 340px; perspective: 1200px; cursor: pointer; }
 .flip-card-inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 0.62s ease; }
 .flip-card-wrap.flipped .flip-card-inner { transform: rotateY(180deg); }
-.flip-face { position: absolute; inset: 0; backface-visibility: hidden; border-radius: 10px; }
+.flip-face { position: absolute; inset: 0; backface-visibility: hidden; border-radius: var(--radius-card, 10px); }
 .flip-back {
   background: repeating-linear-gradient(-45deg, rgba(255,255,255,0.03) 0 3px, transparent 3px 8px), linear-gradient(155deg, #1e232c, #0f1217);
   border: 2px solid rgba(255, 255, 255, 0.24);
@@ -4471,3 +4472,539 @@ body.auth-locked .mobile-bottom-nav {
     height: 12px;
   }
 }
+
+
+/* ============================================================
+   v3.7: BORDER RADIUS SLIDER, PUBLIC AVATARS, TIME INCOME,
+   AND UNITED PASS (FREE / PASS / PASS+ — 40 TIERS)
+   ============================================================ */
+
+/* Design Rounding Slider inside Theme Modal */
+.theme-radius-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.theme-radius-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.theme-range-input {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+  height: 6px;
+}
+.theme-radius-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* Public Avatars (Leaderboard, Online Modal, Admin, PvP) */
+.online-pill.is-clickable {
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.online-pill.is-clickable:hover {
+  background: var(--surface-2);
+  border-color: #22c55e;
+}
+
+.pub-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 800;
+  text-transform: uppercase;
+  overflow: hidden;
+}
+.pub-avatar.av-xs { width: 22px; height: 22px; font-size: 0.64rem; }
+.pub-avatar.av-sm { width: 26px; height: 26px; font-size: 0.72rem; }
+.pub-avatar.av-md { width: 34px; height: 34px; font-size: 0.86rem; }
+.pub-avatar-init {
+  background: linear-gradient(135deg, var(--accent), var(--surface-2));
+  color: #ffffff;
+}
+.lb-player-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.online-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.online-user-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+.online-user-row .online-dot { margin-inline-start: auto; }
+
+/* Active Time-on-Site Income Widget & Shop Ladder */
+.time-rate-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.time-rate-hero strong {
+  font-size: 1.55rem;
+  color: var(--accent-2);
+  font-variant-numeric: tabular-nums;
+}
+.time-rate-hero span {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+.time-next-txt {
+  font-size: 0.74rem !important;
+  color: var(--accent-3) !important;
+  font-weight: 800 !important;
+  font-variant-numeric: tabular-nums;
+}
+.home-pill.is-afk {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+}
+
+.time-upgrade-shop {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.time-steps-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 900px) { .time-steps-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .time-steps-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.time-step-tile {
+  padding: 10px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.time-step-tile.is-done {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(22, 163, 74, 0.1);
+}
+.time-step-tile.is-current {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 1px var(--accent-2);
+}
+.time-step-tile.is-next {
+  border-color: var(--accent);
+}
+.time-step-rate {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.time-step-cost {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent-2);
+}
+.time-step-tile.is-done .time-step-cost { color: #4ade80; }
+.time-shop-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ============================================================
+   UNITED PASS (HOME BANNER + 40-TIER TRACK + PASS QUESTS)
+   ============================================================ */
+.nav-btn-pass {
+  border-color: rgba(234, 179, 8, 0.5) !important;
+  color: var(--accent-2) !important;
+  font-weight: 800;
+}
+.nav-btn-pass.active {
+  background: var(--accent-2) !important;
+  color: #14110a !important;
+  border-color: var(--accent-2) !important;
+}
+
+.home-pass-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(135deg, rgba(234, 179, 8, 0.12) 0%, rgba(255, 77, 46, 0.08) 55%, var(--surface) 100%);
+  border: 1.5px solid rgba(234, 179, 8, 0.55);
+  box-shadow: var(--shadow-sm);
+}
+.home-pass-left { flex: 1; min-width: 240px; }
+.home-pass-tags { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+.home-pass-left h2 { font-size: 1.24rem; margin-bottom: 4px; }
+.home-pass-left p { font-size: 0.84rem; color: var(--muted); }
+.home-pass-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+@media (max-width: 768px) {
+  .home-pass-right { width: 100%; align-items: stretch; }
+  .home-pass-right .btn { width: 100%; }
+}
+.home-pass-timer-box {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  text-align: center;
+}
+.home-pass-timer-box span {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.home-pass-timer-box strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--accent-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pass-pill {
+  display: inline-block;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+}
+.pass-pill.is-upcoming {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+}
+.pass-pill.is-active {
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid #22c55e;
+  color: #4ade80;
+}
+.pass-season-chip, .pass-schedule-chip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.pass-mini-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.4s ease;
+}
+
+.pass-hero {
+  border-radius: var(--radius-lg);
+  padding: 24px 22px;
+  margin-bottom: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent-2);
+  text-align: center;
+}
+.pass-hero-top {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.pass-hero-title { font-size: clamp(1.65rem, 3.2vw, 2.3rem); margin-bottom: 6px; }
+.pass-hero-sub { color: var(--muted); max-width: 700px; margin: 0 auto 16px; font-size: 0.88rem; }
+.pass-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+@media (max-width: 820px) { .pass-hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.pass-xp-bar-wrap { max-width: 820px; margin: 0 auto; }
+.pass-xp-track {
+  height: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.pass-xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.45s ease;
+}
+.pass-xp-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.pass-tiers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+@media (max-width: 880px) { .pass-tiers-grid { grid-template-columns: 1fr; } }
+
+.pass-tier-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pass-tier-card.is-std { border-color: rgba(56, 189, 248, 0.55); }
+.pass-tier-card.is-plus { border-color: rgba(234, 179, 8, 0.72); }
+.pass-tier-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.pass-tier-head h3 { font-size: 1.08rem; }
+.pass-tier-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.pass-tier-badge.is-active { background: rgba(22, 163, 74, 0.2); border-color: #22c55e; color: #4ade80; }
+.pass-tier-badge.is-gold { background: rgba(234, 179, 8, 0.2); border-color: var(--accent-2); color: var(--accent-2); }
+.pass-tier-desc { font-size: 0.82rem; font-weight: 800; color: var(--accent-2); }
+.pass-tier-perks {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.pass-tier-perks li::before { content: "• "; color: var(--accent); font-weight: 800; }
+
+.pass-doubler-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+}
+.pass-doubler-info h3 { font-size: 1rem; margin-bottom: 2px; }
+.pass-doubler-info p { font-size: 0.8rem; color: var(--muted); }
+.pass-doubler-left {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 0.82rem;
+  color: var(--accent-3);
+}
+
+.pass-controls-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.pass-subtabs { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* 40-Tier Brawl-Pass-Style Horizontal Scrollable Track */
+.pass-track-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+}
+.pass-track-scroll {
+  overflow-x: auto;
+  padding-bottom: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+.pass-track-grid {
+  display: grid;
+  grid-template-columns: 112px repeat(40, 122px);
+  gap: 8px;
+  align-items: stretch;
+  min-width: max-content;
+}
+.pass-row-lbl {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--surface-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  font-weight: 800;
+  font-size: 0.74rem;
+  line-height: 1.2;
+}
+.pass-row-lbl.is-plus { border-inline-start: 3px solid var(--accent-2); color: var(--accent-2); }
+.pass-row-lbl.is-std  { border-inline-start: 3px solid #38bdf8; color: #38bdf8; }
+.pass-row-lbl.is-free { border-inline-start: 3px solid #22c55e; color: #4ade80; }
+
+.pass-tier-head-cell {
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pass-tier-head-cell.is-reached {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.pass-tier-head-cell.is-final {
+  border-color: var(--accent-2);
+  background: rgba(234, 179, 8, 0.16);
+}
+.pass-tier-head-cell strong { font-size: 0.9rem; }
+.pass-tier-head-cell span { font-size: 0.62rem; color: var(--muted); font-weight: 700; }
+
+.pass-rew-cell {
+  position: relative;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  padding: 9px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  text-align: center;
+  min-height: 98px;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.pass-rew-cell.is-locked-pass { opacity: 0.56; }
+.pass-rew-cell.is-ready {
+  border-color: #22c55e;
+  background: rgba(22, 163, 74, 0.14);
+  cursor: pointer;
+}
+.pass-rew-cell.is-ready:hover { transform: translateY(-2px); }
+.pass-rew-cell.is-claimed {
+  opacity: 0.52;
+  border-color: rgba(234, 179, 8, 0.4);
+}
+.pass-rew-cell.is-final-tier {
+  border-color: var(--accent-2);
+  background: linear-gradient(160deg, rgba(234, 179, 8, 0.18), var(--surface-2));
+}
+.pass-rew-icon { font-size: 1.35rem; line-height: 1; }
+.pass-rew-label { font-size: 0.72rem; font-weight: 800; line-height: 1.18; }
+.pass-rew-state {
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.pass-rew-cell.is-ready .pass-rew-state { background: #16a34a; color: #ffffff; }
+.pass-rew-cell.is-claimed .pass-rew-state { color: #4ade80; }
+
+/* Pass Quests */
+.pass-quest-group { margin-bottom: 20px; }
+.pass-quest-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.pass-quest-diff {
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  display: inline-block;
+  margin-bottom: 4px;
+}
+.pass-quest-diff.is-easy { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+.pass-quest-diff.is-med  { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+.pass-quest-diff.is-hard { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
+.quest-card.is-pass-locked { opacity: 0.6; border-style: dashed; }
