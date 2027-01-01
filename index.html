@@ -988,7 +988,7 @@
       <div class="squad-summary">
         <div class="summary-pill"><span data-i18n="squadOvr">Squad Rating</span><strong id="squad-ovr">0</strong></div>
         <div class="summary-pill"><span data-i18n="squadChem">Chemistry</span><strong id="squad-chem">0%</strong></div>
-        <div class="summary-pill"><span data-i18n="squadSlots">Slots</span><strong id="squad-filled">0 / 5</strong></div>
+        <div class="summary-pill"><span data-i18n="squadSlots">Slots</span><strong id="squad-filled">0 / 15</strong></div>
       </div>
 
       <div id="squad-slots" class="squad-slots"></div>
@@ -1019,10 +1019,10 @@
             <p id="drop-track-sub" style="color:var(--muted);font-size:0.88rem" data-i18n="dropOnlineSub">Find an online opponent (bot after 30s). 10s break before each round to pick a card from your squad.</p>
           </div>
           <div class="drop-stats-pills">
-            <span class="summary-pill-inline">Round: <strong id="drop-round">1 / 3</strong></span>
-            <span class="summary-pill-inline">Score: <strong id="drop-score">0</strong></span>
-            <span class="summary-pill-inline">Combo: <strong id="drop-combo">x1</strong></span>
-            <span class="summary-pill-inline">Time: <strong id="drop-time">30.0s</strong></span>
+            <span class="summary-pill-inline"><span data-i18n="dropLblRound">Раунд</span>: <strong id="drop-round">1 / 3</strong></span>
+            <span class="summary-pill-inline"><span data-i18n="dropLblScore">Баллы</span>: <strong id="drop-score">0 / 36</strong></span>
+            <span class="summary-pill-inline"><span data-i18n="dropLblRoundGrade">Оценка</span>: <strong id="drop-combo">0 pts</strong></span>
+            <span class="summary-pill-inline"><span data-i18n="dropLblTime">Время</span>: <strong id="drop-time">30.0s</strong></span>
           </div>
         </div>
 
@@ -1063,10 +1063,11 @@
               <div id="drop-notes-layer" class="drop-notes-layer"></div>
             </div>
 
-            <div class="drop-hit-buttons">
-              <button class="btn drop-hit-btn hit-mel" data-hit-cat="mel">1 • Melody</button>
-              <button class="btn drop-hit-btn hit-lyr" data-hit-cat="lyr">2 • Lyrics</button>
-              <button class="btn drop-hit-btn hit-ins" data-hit-cat="ins">3 • Staging</button>
+            <div class="drop-hit-single-wrap">
+              <button id="drop-big-hit-btn" class="btn drop-big-hit-btn" type="button">
+                <span class="drop-big-hit-title" data-i18n="dropBigBtnTitle">🎤 ПОПАСТЬ В РИТМ</span>
+                <span class="drop-big-hit-sub" data-i18n="dropBigBtnSub">Нажмите ПРОБЕЛ или тапните по кнопке</span>
+              </button>
             </div>
             <div id="drop-feedback" class="battle-log" data-i18n="dropFeedbackIdle">Online mode only: 30s search, 10s card pick break, 30s per round.</div>
             <div id="drop-round-history" class="round-history"></div>
@@ -1384,6 +1385,7 @@
 
       <!-- Broadcast Player Stage (Windowed 16:9 & True Fullscreen Container) -->
       <div id="nsh-stage" class="nsh-stage is-windowed">
+        <div class="nsh-video-frame">
         <!-- Overscan-cropped YouTube Player Container -->
         <div class="nsh-video-crop">
           <div id="nsh-yt-mount" class="nsh-yt-mount"></div>
@@ -1469,7 +1471,8 @@
           </div>
         </div>
 
-        <!-- FLOATING HUD CONTROL BAR (auto-hides on idle) -->
+        </div>
+        <!-- FLOATING HUD CONTROL BAR (auto-hides on idle; sits cleanly below video on mobile windowed) -->
         <div id="nsh-hud" class="nsh-hud">
           <div class="nsh-hud-left">
             <span id="nsh-hud-mode-pill" class="nsh-hud-live"><span class="nsh-live-dot"></span> LIVE 24/7</span>
@@ -2322,8 +2325,15 @@
   <!-- MOBILE BOTTOM NAVIGATION BAR (<= 1024px ONLY) -->
   <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Mobile Navigation">
     <button class="mob-nav-btn active" type="button" data-tab="home">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>
       <span data-i18n="navHome">Главная</span>
+    </button>
+    <button class="mob-nav-btn mob-nav-pass" type="button" data-tab="pass">
+      <span class="mob-nav-icon-wrap">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span id="mob-pass-dot" class="mob-nav-dot"></span>
+      </span>
+      <span data-i18n="navPassShort">Pass</span>
     </button>
     <button class="mob-nav-btn" type="button" data-tab="mypacks">
       <span class="mob-nav-icon-wrap">
@@ -2356,6 +2366,6 @@
     <button id="update-reload-btn" class="btn btn-gold btn-sm" type="button" data-i18n="updateReloadBtn">Обновить</button>
   </div>
   <script type="module" src="./js/app.js"></script>
-  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.12.3</div>
+  <div id="beta-watermark" class="beta-watermark">The United Battle beta v3.3</div>
 </body>
 </html>

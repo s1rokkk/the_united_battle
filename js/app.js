@@ -1,6 +1,6 @@
 import { APP_CONFIG } from "./config.js";
 import { findMatchOrBot, joinMatchRoom } from "./multiplayer.js";
-import { I18N, LANG_META, getLangFlagUrl, RU_1991_FLAG_DATA_URI, BY_OPP_FLAG_DATA_URI } from "./i18n.js";
+import { I18N, LANG_META, getLangFlagUrl, RU_1991_FLAG_DATA_URI, BY_OPP_FLAG_DATA_URI, autoTranslateString, autoLocalizeDOM, initAutoLocalizer } from "./i18n.js";
 import { collectClientIdentity, mergeKnownIps } from "./security.js";
 import {
   getCachedVideoId,
@@ -337,13 +337,30 @@ const STAT_META = {
   ovr: { get label() { return t("catOverall"); }, get short() { return t("catOverall"); } }
 };
 
+const SQUAD_SIZE = 15;
 const SQUAD_ROLES = [
-  "Captain / Hit",
-  "Melody (MEL)",
-  "Lyrics (LYR)",
-  "Staging (STG)",
-  "Joker / Final"
+  "★ Top 5 • Captain / Drop",
+  "★ Top 5 • Melody / Drop",
+  "★ Top 5 • Lyrics / Drop",
+  "★ Top 5 • Staging / Drop",
+  "★ Top 5 • Joker / Drop",
+  "Draft Slot #6",
+  "Draft Slot #7",
+  "Draft Slot #8",
+  "Draft Slot #9",
+  "Draft Slot #10",
+  "Draft Slot #11",
+  "Draft Slot #12",
+  "Draft Slot #13",
+  "Draft Slot #14",
+  "Draft Slot #15"
 ];
+
+function normalizeSquadArray(raw) {
+  const arr = Array.isArray(raw) ? raw.slice(0, SQUAD_SIZE) : [];
+  while (arr.length < SQUAD_SIZE) arr.push(null);
+  return arr;
+}
 
 const COUNTRY_CODES = {
   "albania": "al", "andorra": "ad", "armenia": "am", "australia": "au", "austria": "at",
@@ -406,7 +423,7 @@ let state = {
   packInventory: [],
   claimedCollectionSets: {},
   cardUpgrades: {},
-  squad: [null, null, null, null, null],
+  squad: Array(SQUAD_SIZE).fill(null),
   wins: 0,
   losses: 0,
   lastDailyMsk: null,
@@ -712,7 +729,7 @@ function upgradeAllAvailableCards() {
 // ---------------- Helpers ----------------
 function toast(msg) {
   const el = document.getElementById("toast");
-  el.textContent = msg;
+  el.textContent = autoTranslateString(String(msg ?? ""), CURRENT_LANG);
   el.classList.add("show");
   clearTimeout(window.__toastTimer);
   window.__toastTimer = setTimeout(() => el.classList.remove("show"), 3400);
@@ -1158,6 +1175,7 @@ function loadLocalState() {
         packInventory: Array.isArray(parsed.packInventory) ? parsed.packInventory : (Array.isArray(parsed.quests?.packInventory) ? parsed.quests.packInventory : []),
         lastUsernameChangeAt: parsed.lastUsernameChangeAt || parsed.quests?.lastUsernameChangeAt || null,
         claimedCollectionSets: parsed.claimedCollectionSets || parsed.quests?.claimedCollectionSets || {},
+        squad: normalizeSquadArray(parsed.squad),
         cardUpgrades: parsed.cardUpgrades || {},
         quests: parsed.quests || state.quests
       };
@@ -1623,7 +1641,14 @@ function bindAvatarUpload() {
 }
 
 function getDropSelectableCards() {
-  const squadCards = state.squad.map(id => getEffectiveCard(CARD_MAP.get(id))).filter(Boolean);
+  state.squad = normalizeSquadArray(state.squad);
+  const seen = new Set();
+  const squadCards = state.squad
+    .filter(id => id && !seen.has(id) && (seen.add(id), true))
+    .map(id => getEffectiveCard(CARD_MAP.get(id)))
+    .filter(Boolean)
+    .sort((a, b) => b.ovr - a.ovr)
+    .slice(0, 5);
   if (squadCards.length) return squadCards;
   const uniqueOwned = [...new Set(state.collection)]
     .map(id => getEffectiveCard(CARD_MAP.get(id)))
@@ -2496,7 +2521,10 @@ function renderCollection() {
   for (let i = 0; i < visible.length; i++) {
     const { eff, cnt } = visible[i];
     const el = createCardElement(eff, { count: cnt, autoFetch: false, applyUpgrade: false });
-    if (!cnt) el.style.opacity = "0.42";
+    if (!cnt) {
+      el.classList.add("is-unowned");
+      el.style.setProperty("--card-final-opacity", "0.42");
+    }
     frag.appendChild(el);
   }
   grid.innerHTML = "";
@@ -2522,9 +2550,20 @@ function renderCollection() {
 
 // ---------------- Squad Builder ----------------
 function renderSquad() {
+  state.squad = normalizeSquadArray(state.squad);
   const slotsWrap = document.getElementById("squad-slots");
   const frag = document.createDocumentFragment();
   const counts = getCollectionCounts();
+
+  // Identify Top 5 highest OVR cards in the 15-card squad (used for 12 Points Drop!)
+  const top5Ids = new Set(
+    state.squad
+      .map(id => id ? getEffectiveCard(CARD_MAP.get(id)) : null)
+      .filter(Boolean)
+      .sort((a, b) => b.ovr - a.ovr)
+      .slice(0, 5)
+      .map(c => c.id)
+  );
 
   let totalOvr = 0;
   let filled = 0;
@@ -2533,12 +2572,16 @@ function renderSquad() {
   state.squad.forEach((cardId, idx) => {
     const slot = document.createElement("div");
     slot.className = "squad-slot";
+    const base = cardId ? CARD_MAP.get(cardId) : null;
+    const isDropTop5 = Boolean(base && top5Ids.has(base.id));
+
     const label = document.createElement("div");
-    label.className = "slot-label";
-    label.textContent = `${idx + 1}. ${SQUAD_ROLES[idx]}`;
+    label.className = `slot-label ${isDropTop5 ? "is-top5" : ""}`;
+    label.textContent = isDropTop5
+      ? `${idx + 1}. ★ TOP 5 • DROP`
+      : `${idx + 1}. ${SQUAD_ROLES[idx] || `Draft #${idx + 1}`}`;
     slot.appendChild(label);
 
-    const base = cardId ? CARD_MAP.get(cardId) : null;
     if (base) {
       const eff = getEffectiveCard(base);
       filled++;
@@ -2548,7 +2591,7 @@ function renderSquad() {
     } else {
       const empty = document.createElement("div");
       empty.className = "empty-slot";
-      empty.innerHTML = `<span style="font-size:2rem">＋</span><span>Выбрать карту</span>`;
+      empty.innerHTML = `<span style="font-size:2rem">＋</span><span>${escapeHtml(t("pickCard"))}</span>`;
       empty.addEventListener("click", () => openSquadPicker(idx));
       slot.appendChild(empty);
     }
@@ -2559,10 +2602,10 @@ function renderSquad() {
   slotsWrap.appendChild(frag);
 
   const avgOvr = filled ? Math.round(totalOvr / filled) : 0;
-  const chemBonus = filled === 5 ? (seasonsUsed.size <= 2 ? 100 : 80) : filled * 15;
+  const chemBonus = filled >= 15 ? 100 : Math.min(100, Math.round((filled / SQUAD_SIZE) * 100));
   document.getElementById("squad-ovr").textContent = avgOvr;
   document.getElementById("squad-chem").textContent = `${chemBonus}%`;
-  document.getElementById("squad-filled").textContent = `${filled} / 5`;
+  document.getElementById("squad-filled").textContent = `${filled} / ${SQUAD_SIZE}`;
 }
 
 function openSquadPicker(slotIndex) {
@@ -2617,16 +2660,16 @@ function autoFillSquad() {
     .map(id => getEffectiveCard(CARD_MAP.get(id)))
     .filter(Boolean)
     .sort((a, b) => b.ovr - a.ovr)
-    .slice(0, 5);
+    .slice(0, SQUAD_SIZE);
 
   if (!uniqueOwned.length) {
     toast("Сначала откройте хотя бы один Пак!");
     return;
   }
-  state.squad = [0, 1, 2, 3, 4].map(i => uniqueOwned[i]?.id || null);
+  state.squad = Array.from({ length: SQUAD_SIZE }, (_, i) => uniqueOwned[i]?.id || null);
   saveState();
   renderSquad();
-  toast("Лучший состав (с учётом всех прокачек) собран!");
+  toast(t("squadAutoToast"));
 }
 
 // ============================================================
@@ -3908,7 +3951,7 @@ function bindAdminPanel() {
     if (!isAdminUser()) return;
     state.collection = [];
     state.cardUpgrades = {};
-    state.squad = [null, null, null, null, null];
+    state.squad = Array(SQUAD_SIZE).fill(null);
     saveState();
     renderCollection();
     renderSquad();
@@ -4179,7 +4222,7 @@ function bindModals() {
       ud: 0,
       collection: [],
       card_upgrades: {},
-      squad: [null, null, null, null, null],
+      squad: Array(SQUAD_SIZE).fill(null),
       wins: 0,
       losses: 0,
       last_daily_msk: null,
@@ -4312,7 +4355,7 @@ function applyLocalUserRecord(rec) {
   state.ud = Number(rec.ud || 0);
   state.collection = Array.isArray(rec.collection) ? rec.collection : [];
   state.cardUpgrades = rec.card_upgrades || {};
-  state.squad = Array.isArray(rec.squad) && rec.squad.length === 5 ? rec.squad : [null, null, null, null, null];
+  state.squad = normalizeSquadArray(rec.squad);
   state.wins = rec.wins || 0;
   state.losses = rec.losses || 0;
   state.lastDailyMsk = rec.last_daily_msk || null;
@@ -4411,7 +4454,7 @@ async function handleCloudUserSignedIn(user) {
       state.ud = Number(profile.ud || 0);
       state.collection = Array.isArray(profile.collection) ? profile.collection : [];
       state.cardUpgrades = profile.card_upgrades || {};
-      state.squad = Array.isArray(profile.squad) && profile.squad.length === 5 ? profile.squad : [null, null, null, null, null];
+      state.squad = normalizeSquadArray(profile.squad);
       state.wins = profile.wins || 0;
       state.losses = profile.losses || 0;
       state.lastDailyMsk = profile.last_daily_msk || null;
@@ -4449,7 +4492,7 @@ async function handleCloudUserSignedIn(user) {
       state.collection = [];
       state.cardUpgrades = {};
       state.packInventory = [];
-      state.squad = [null, null, null, null, null];
+      state.squad = Array(SQUAD_SIZE).fill(null);
       state.wins = 0;
       state.losses = 0;
     }
@@ -4880,6 +4923,8 @@ function applyLanguage(lang) {
   if (typeof renderTimeUpgradeShop === "function") renderTimeUpgradeShop();
   if (typeof syncUnitedPassUI === "function") syncUnitedPassUI();
   if (typeof refreshUpdateBannerLocale === "function") refreshUpdateBannerLocale();
+  initAutoLocalizer(() => CURRENT_LANG);
+  autoLocalizeDOM(CURRENT_LANG, document.body);
 }
 
 function bindLanguagePicker() {
@@ -5056,18 +5101,42 @@ const MM_TIMEOUT_MS = 30000;
 const DROP_BREAK_SECONDS = 10;
 
 const DROP_ROUNDS = [
-  { num: 1, name: "Semi-Final",  duration: 30, speed: 112, spawnMs: 700, mult: 1.0,  botAcc: 0.80 },
-  { num: 2, name: "Jury Show",   duration: 30, speed: 132, spawnMs: 610, mult: 1.25, botAcc: 0.84 },
-  { num: 3, name: "Grand Final", duration: 30, speed: 154, spawnMs: 520, mult: 1.5,  botAcc: 0.88 }
+  { num: 1, name: "Semi-Final",  duration: 30, speed: 150, spawnMs: 600, mult: 1.0,  botAcc: 0.78 },
+  { num: 2, name: "Jury Show",   duration: 30, speed: 178, spawnMs: 520, mult: 1.25, botAcc: 0.82 },
+  { num: 3, name: "Grand Final", duration: 30, speed: 208, spawnMs: 440, mult: 1.5,  botAcc: 0.86 }
 ];
+
+// Official Eurovision Song Contest round grading: 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12 (3 rounds -> max 36 pts!)
+function computeEurovisionRoundPoints(hits, totalNotes, maxCombo = 0) {
+  const denom = Math.max(1, totalNotes);
+  const acc = hits / denom;
+  const comboBonus = Math.min(0.06, (maxCombo / Math.max(12, denom)) * 0.06);
+  const perf = Math.min(1, acc + comboBonus);
+  if (hits <= 0) return 0;
+  if (perf >= 0.90) return 12;
+  if (perf >= 0.81) return 10;
+  if (perf >= 0.72) return 8;
+  if (perf >= 0.63) return 7;
+  if (perf >= 0.54) return 6;
+  if (perf >= 0.45) return 5;
+  if (perf >= 0.36) return 4;
+  if (perf >= 0.27) return 3;
+  if (perf >= 0.18) return 2;
+  if (perf >= 0.08) return 1;
+  return 0;
+}
 
 let dropGame = {
   phase: "idle", // "idle" | "searching" | "break" | "playing" | "syncing"
   running: false,
   notesActive: false,
   roundIndex: 0,
-  totalScore: 0,
-  roundScore: 0,
+  totalScore: 0,       // Sum of completed Eurovision round points (0..36)
+  roundScore: 0,       // Live Eurovision points in current round (0..12)
+  roundHits: 0,
+  roundMisses: 0,
+  roundSpawned: 0,
+  roundMaxCombo: 0,
   totalHits: 0,
   totalMisses: 0,
   combo: 0,
@@ -5090,6 +5159,9 @@ let activeRoom = null;
 let botTimer = null;
 let botActive = false;
 let botCombo = 0;
+let botRoundHits = 0;
+let botRoundAttempts = 0;
+let botRoundMaxCombo = 0;
 let rivalScore = 0;
 let rivalRoundScore = 0;
 let rivalName = "";
@@ -5294,7 +5366,9 @@ function updateDropPhaseBanner() {
   } else if (dropGame.phase === "playing") {
     banner.style.display = "flex";
     banner.className = "drop-phase-banner is-live";
-    mainEl.textContent = `🎤 РАУНД ${rInfo.num} / ${DROP_ROUNDS.length} (${rInfo.name}) • Вы: ${dropGame.totalScore} vs ${rivalName}: ${rivalScore}`;
+    const liveTotalMe = Math.min(36, dropGame.totalScore + dropGame.roundScore);
+    const liveTotalRival = Math.min(36, rivalScore + rivalRoundScore);
+    mainEl.textContent = `🎤 РАУНД ${rInfo.num} / ${DROP_ROUNDS.length} (${rInfo.name}) • Вы: ${liveTotalMe}/36 (${dropGame.roundScore} pts) vs ${rivalName}: ${liveTotalRival}/36`;
     subEl.textContent = dropGame.track
       ? `Играет ваша карта: ${dropGame.track.artist} — ${dropGame.track.song} (${dropGame.track.ovr} OVR)`
       : "";
@@ -5353,7 +5427,7 @@ function finalizeDropResultsUI() {
     activeRoom = null;
   }
 
-  let rewardUc = Math.max(5, Math.round(dropGame.totalScore * 0.018));
+  let rewardUc = Math.max(10, Math.round(dropGame.totalScore * 4.5));
   let badge = "MATCH COMPLETE";
   let title = isBotMatch ? "Итоги матча (vs Stage Bot)" : `Онлайн-матч vs ${rivalName}`;
 
@@ -5389,7 +5463,7 @@ function finalizeDropResultsUI() {
   if (card) {
     document.getElementById("drop-res-badge").textContent = badge;
     document.getElementById("drop-res-title").textContent = title;
-    document.getElementById("drop-res-score").textContent = dropGame.totalScore;
+    document.getElementById("drop-res-score").textContent = `${dropGame.totalScore} / 36`;
     document.getElementById("drop-res-hits").textContent = `${dropGame.totalHits} / ${dropGame.totalMisses}`;
     document.getElementById("drop-res-reward").textContent = `+${rewardUc} UC`;
     renderDropRoundHistory("drop-res-rounds");
@@ -5397,13 +5471,13 @@ function finalizeDropResultsUI() {
     if (rivalBox) {
       rivalBox.style.display = "block";
       document.getElementById("drop-res-rival-lbl").textContent = rivalName || "Соперник";
-      document.getElementById("drop-res-rival").textContent = rivalScore;
+      document.getElementById("drop-res-rival").textContent = `${rivalScore} / 36`;
     }
     card.style.display = "block";
   }
 
   const fb = document.getElementById("drop-feedback");
-  if (fb) fb.textContent = `Матч завершён! Вы: ${dropGame.totalScore} vs ${rivalName}: ${rivalScore} → +${rewardUc} UC`;
+  if (fb) fb.textContent = `Матч завершён! Вы: ${dropGame.totalScore}/36 vs ${rivalName}: ${rivalScore}/36 → +${rewardUc} UC`;
 }
 
 function finishDropMatch() {
@@ -5571,18 +5645,31 @@ function finishDropRound() {
   dropGame.notes = [];
 
   const rInfo = DROP_ROUNDS[dropGame.roundIndex];
+  const myRoundEscPts = computeEurovisionRoundPoints(dropGame.roundHits, Math.max(dropGame.roundSpawned, dropGame.roundHits + dropGame.roundMisses), dropGame.roundMaxCombo);
+  dropGame.roundScore = myRoundEscPts;
+  dropGame.totalScore = Math.min(36, dropGame.totalScore + myRoundEscPts);
+
+  let rivalRoundEscPts = rivalRoundScore;
+  if (isBotMatch) {
+    rivalRoundEscPts = computeEurovisionRoundPoints(botRoundHits, Math.max(1, botRoundAttempts), botRoundMaxCombo);
+    rivalRoundScore = rivalRoundEscPts;
+    rivalScore = Math.min(36, rivalScore + rivalRoundEscPts);
+  } else {
+    rivalScore = Math.min(36, rivalScore + rivalRoundEscPts);
+  }
+
   dropGame.history.push({
     round: rInfo.num,
     name: rInfo.name,
-    pts: dropGame.roundScore,
-    rivalPts: rivalRoundScore
+    pts: myRoundEscPts,
+    rivalPts: rivalRoundEscPts
   });
   renderDropRoundHistory("drop-round-history");
 
   activeRoom?.sendRoundDone?.({
     round: rInfo.num,
     totalScore: dropGame.totalScore,
-    roundScore: dropGame.roundScore
+    roundScore: myRoundEscPts
   });
 
   if (dropGame.roundIndex + 1 >= DROP_ROUNDS.length) {
@@ -5602,6 +5689,14 @@ async function startDropRound() {
   dropGame.running = true;
   dropGame.notesActive = false;
   dropGame.roundScore = 0;
+  dropGame.roundHits = 0;
+  dropGame.roundMisses = 0;
+  dropGame.roundSpawned = 0;
+  dropGame.roundMaxCombo = 0;
+  botRoundHits = 0;
+  botRoundAttempts = 0;
+  botRoundMaxCombo = 0;
+  botCombo = 0;
   rivalRoundScore = 0;
   dropGame.timeLeft = rInfo.duration;
   dropGame.notes = [];
@@ -5645,10 +5740,11 @@ async function startDropRound() {
     if (!dropGame.running) return;
     const cat = cats[Math.floor(Math.random() * cats.length)];
     const el = document.createElement("div");
-    el.className = `drop-note cat-${cat}`;
-    el.textContent = labels[cat];
+    el.className = `drop-note is-single-lane cat-${cat}`;
+    el.textContent = `★ ${labels[cat]}`;
     layer.appendChild(el);
-    dropGame.notes.push({ cat, y: -26, el, hit: false });
+    dropGame.roundSpawned++;
+    dropGame.notes.push({ cat, y: -30, el, hit: false });
   }, rInfo.spawnMs);
 
   let last = performance.now();
@@ -5665,16 +5761,19 @@ async function startDropRound() {
       if (n.y > 215) {
         if (!n.hit) {
           dropGame.totalMisses++;
+          dropGame.roundMisses++;
           dropGame.combo = 0;
-          dropGame.hype = Math.max(0, dropGame.hype - 8);
+          dropGame.hype = Math.max(0, dropGame.hype - 7);
+          dropGame.roundScore = computeEurovisionRoundPoints(dropGame.roundHits, Math.max(1, dropGame.roundHits + dropGame.roundMisses), dropGame.roundMaxCombo);
         }
         n.el.remove();
         dropGame.notes.splice(i, 1);
       }
     }
 
-    document.getElementById("drop-score").textContent = dropGame.totalScore;
-    document.getElementById("drop-combo").textContent = `x${Math.min(8, 1 + Math.floor(dropGame.combo / 4))}`;
+    const liveTotal = Math.min(36, dropGame.totalScore + dropGame.roundScore);
+    document.getElementById("drop-score").textContent = `${liveTotal} / 36`;
+    document.getElementById("drop-combo").textContent = `${dropGame.roundScore} pts`;
     document.getElementById("drop-time").textContent = `${dropGame.timeLeft.toFixed(1)}s`;
     document.getElementById("drop-hype-bar").style.width = `${dropGame.hype}%`;
 
@@ -5713,8 +5812,8 @@ function startOnlineDropMatch({ opponentName, isBot = false }) {
   dropGame.usedCardIds = [];
   renderDropRoundHistory("drop-round-history");
 
-  document.getElementById("drop-score").textContent = "0";
-  document.getElementById("drop-combo").textContent = "x1";
+  document.getElementById("drop-score").textContent = "0 / 36";
+  document.getElementById("drop-combo").textContent = "0 pts";
   document.getElementById("drop-hype-bar").style.width = "50%";
 
   if (isBot) {
@@ -5725,41 +5824,84 @@ function startOnlineDropMatch({ opponentName, isBot = false }) {
   startDropPickBreak(0);
 }
 
-function handleDropHit(cat) {
+function flashDropTargetLine(isHit) {
+  const line = document.querySelector(".drop-target-line");
+  const btn = document.getElementById("drop-big-hit-btn");
+  if (line) {
+    line.classList.remove("is-flash-hit", "is-flash-miss");
+    void line.offsetWidth;
+    line.classList.add(isHit ? "is-flash-hit" : "is-flash-miss");
+    setTimeout(() => line.classList.remove("is-flash-hit", "is-flash-miss"), 160);
+  }
+  if (btn) {
+    btn.classList.add("is-pressed");
+    setTimeout(() => btn.classList.remove("is-pressed"), 110);
+  }
+}
+
+function handleDropHit() {
   if (!dropGame.running || dropGame.phase !== "playing") return;
-  const idx = dropGame.notes.findIndex(n => !n.hit && n.cat === cat && n.y >= 122 && n.y <= 198);
+  // Find the closest unhit note inside the target zone (y between 116 and 202)
+  let bestIdx = -1;
+  let bestDist = Infinity;
+  for (let i = 0; i < dropGame.notes.length; i++) {
+    const n = dropGame.notes[i];
+    if (!n.hit && n.y >= 116 && n.y <= 202) {
+      const dist = Math.abs(n.y - 160);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+  }
   const fb = document.getElementById("drop-feedback");
   const rInfo = DROP_ROUNDS[dropGame.roundIndex] || DROP_ROUNDS[0];
 
-  if (idx !== -1) {
-    const n = dropGame.notes[idx];
+  if (bestIdx !== -1) {
+    const n = dropGame.notes[bestIdx];
     n.hit = true;
     n.el.remove();
-    dropGame.notes.splice(idx, 1);
+    dropGame.notes.splice(bestIdx, 1);
     dropGame.totalHits++;
+    dropGame.roundHits++;
     dropGame.combo++;
+    if (dropGame.combo > dropGame.roundMaxCombo) dropGame.roundMaxCombo = dropGame.combo;
     addDailyQuestProgress("dropHits", 1);
-    const comboMult = Math.min(8, 1 + Math.floor(dropGame.combo / 4));
-    const pts = Math.round(12 * comboMult * rInfo.mult);
-    dropGame.roundScore += pts;
-    dropGame.totalScore += pts;
-    dropGame.hype = Math.min(100, dropGame.hype + 7);
+
+    dropGame.roundScore = computeEurovisionRoundPoints(
+      dropGame.roundHits,
+      Math.max(1, dropGame.roundHits + dropGame.roundMisses),
+      dropGame.roundMaxCombo
+    );
+    dropGame.hype = Math.min(100, dropGame.hype + 6);
+    flashDropTargetLine(true);
     playCoin();
+
+    const liveTotalMe = Math.min(36, dropGame.totalScore + dropGame.roundScore);
+    const liveTotalRival = Math.min(36, rivalScore + rivalRoundScore);
     activeRoom?.sendHit?.({
       round: rInfo.num,
-      pts,
-      totalScore: dropGame.totalScore,
       roundScore: dropGame.roundScore,
-      combo: comboMult
+      totalScore: liveTotalMe,
+      combo: dropGame.combo
     });
     updateDropPhaseBanner();
-    fb.textContent = `12 POINTS! +${pts} (x${comboMult}) • Вы: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`;
+    fb.textContent = `⭐ ${dropGame.roundScore} pts (серия ×${dropGame.combo}) • Вы: ${liveTotalMe}/36 | ${rivalName}: ${liveTotalRival}/36`;
   } else {
     dropGame.totalMisses++;
+    dropGame.roundMisses++;
     dropGame.combo = 0;
     dropGame.hype = Math.max(0, dropGame.hype - 5);
+    dropGame.roundScore = computeEurovisionRoundPoints(
+      dropGame.roundHits,
+      Math.max(1, dropGame.roundHits + dropGame.roundMisses),
+      dropGame.roundMaxCombo
+    );
+    flashDropTargetLine(false);
     playLose();
-    fb.textContent = `Мимо! • Вы: ${dropGame.totalScore} | ${rivalName}: ${rivalScore}`;
+    const liveTotalMe = Math.min(36, dropGame.totalScore + dropGame.roundScore);
+    const liveTotalRival = Math.min(36, rivalScore + rivalRoundScore);
+    fb.textContent = `Мимо! • Вы: ${liveTotalMe}/36 | ${rivalName}: ${liveTotalRival}/36`;
   }
 }
 
@@ -5809,18 +5951,16 @@ function scheduleNextBotAction(delayOverride = null) {
     if (dropGame.totalScore > rivalScore + 260) acc = Math.min(0.92, acc + 0.05);
     if (botCombo >= 20) acc = Math.max(0.70, acc - 0.12);
 
+    botRoundAttempts++;
     if (Math.random() < acc) {
       botCombo++;
-      const comboMult = Math.min(8, 1 + Math.floor(botCombo / 4));
-      const pts = Math.round(12 * comboMult * curRound.mult);
-      rivalScore += pts;
-      rivalRoundScore += pts;
-      updateDropPhaseBanner();
-      const fb = document.getElementById("drop-feedback");
-      if (fb) fb.textContent = `Вы: ${dropGame.totalScore} | ${rivalName}: ${rivalScore} (x${comboMult})`;
+      botRoundHits++;
+      if (botCombo > botRoundMaxCombo) botRoundMaxCombo = botCombo;
     } else {
       botCombo = 0;
     }
+    rivalRoundScore = computeEurovisionRoundPoints(botRoundHits, botRoundAttempts, botRoundMaxCombo);
+    updateDropPhaseBanner();
 
     scheduleNextBotAction();
   }, delay);
@@ -5871,31 +6011,24 @@ function startOnlineMatchmaking() {
         },
         onHit: (p) => {
           if (!p) return;
-          if (typeof p.totalScore === "number") {
-            rivalScore = Math.max(rivalScore, p.totalScore);
-          } else {
-            rivalScore += (p.pts || 12);
-          }
           if (typeof p.roundScore === "number" && p.round === (dropGame.roundIndex + 1)) {
-            rivalRoundScore = Math.max(rivalRoundScore, p.roundScore);
-          } else {
-            rivalRoundScore += (p.pts || 12);
+            rivalRoundScore = Math.max(0, Math.min(12, p.roundScore));
           }
           updateDropPhaseBanner();
-          const fb = document.getElementById("drop-feedback");
-          if (fb && dropGame.phase === "playing") {
-            fb.textContent = `Вы: ${dropGame.totalScore} | ${opponentName}: ${rivalScore}`;
-          }
         },
         onRoundDone: (p) => {
           if (!p) return;
-          if (typeof p.totalScore === "number") rivalScore = Math.max(rivalScore, p.totalScore);
           if (typeof p.round === "number" && typeof p.roundScore === "number") {
+            const rPts = Math.max(0, Math.min(12, p.roundScore));
             const histEntry = dropGame.history.find(h => h.round === p.round);
             if (histEntry) {
-              histEntry.rivalPts = p.roundScore;
+              histEntry.rivalPts = rPts;
               renderDropRoundHistory("drop-round-history");
+              rivalScore = Math.min(36, dropGame.history.reduce((s, h) => s + (h.rivalPts || 0), 0));
             }
+          }
+          if (typeof p.totalScore === "number") {
+            rivalScore = Math.max(rivalScore, Math.min(36, p.totalScore));
           }
         },
         onFinalScore: (p) => {
@@ -5957,15 +6090,22 @@ function bindDropGame() {
     startOnlineMatchmaking();
   });
 
-  document.querySelectorAll("[data-hit-cat]").forEach(btn => {
-    btn.addEventListener("click", () => handleDropHit(btn.dataset.hitCat));
-  });
+  const bigHitBtn = document.getElementById("drop-big-hit-btn");
+  if (bigHitBtn) {
+    bigHitBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      handleDropHit();
+    });
+  }
 
   document.addEventListener("keydown", (e) => {
     if (!dropGame.running || dropGame.phase !== "playing") return;
-    if (e.key === "1") handleDropHit("mel");
-    if (e.key === "2") handleDropHit("lyr");
-    if (e.key === "3") handleDropHit("ins");
+    const tag = (e.target?.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.code === "Space" || e.key === " ") {
+      e.preventDefault();
+      if (!e.repeat) handleDropHit();
+    }
   });
 
   window.addEventListener("beforeunload", () => {
@@ -6958,6 +7098,25 @@ function bindBlindStageGame() {
     playFlip();
   });
 
+  // PC Keyboard Controls 1, 2, 3, 4 for Blind Stage options (v3.3)
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target?.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (!document.getElementById("sec-battle")?.classList.contains("active")) return;
+    if (document.getElementById("mode-blind")?.style.display === "none") return;
+    if (!blindGame.active || blindGame.locked || blindGame.myAnsweredRound) return;
+
+    const keyMap = { "1": 0, "2": 1, "3": 2, "4": 3, "Digit1": 0, "Digit2": 1, "Digit3": 2, "Digit4": 3, "Numpad1": 0, "Numpad2": 1, "Numpad3": 2, "Numpad4": 3 };
+    const idx = keyMap[e.code] ?? keyMap[e.key];
+    if (idx === undefined) return;
+    const btns = document.querySelectorAll("#blind-options-grid .blind-opt-btn");
+    const targetBtn = btns[idx];
+    if (targetBtn && !targetBtn.disabled && targetBtn.dataset.cardId) {
+      e.preventDefault();
+      answerBlindRound(targetBtn.dataset.cardId);
+    }
+  });
+
   // Hint 3: Season & Status (40 UC)
   document.getElementById("blind-hint-info")?.addEventListener("click", () => {
     if (!blindGame.active || blindGame.locked || blindGame.hintsUsed.info) return;
@@ -7051,22 +7210,21 @@ function rollDraftUpgradePack() {
   return { pack, upgradeCost };
 }
 
-function rollThreeDraftChoices(usedSet) {
-  const pool = ALL_CARDS.filter(c => !usedSet.has(c.id));
-  const high = pool.filter(c => c.ovr >= 86);
-  const mid = pool.filter(c => c.ovr >= 78 && c.ovr < 86);
-  const pickRand = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const chosen = [];
-  const localSeen = new Set();
-  const addOne = (src) => {
-    const avail = src.filter(c => !localSeen.has(c.id));
-    const c = avail.length ? pickRand(avail) : pickRand(pool.filter(x => !localSeen.has(x.id)));
-    if (c) { localSeen.add(c.id); chosen.push(c); }
-  };
-  addOne(high.length ? high : pool);
-  addOne(mid.length ? mid : pool);
-  addOne(pool);
-  return chosen.sort(() => Math.random() - 0.5);
+function getDraftSquadPool() {
+  state.squad = normalizeSquadArray(state.squad);
+  const seen = new Set();
+  return state.squad
+    .filter(id => id && !seen.has(id) && (seen.add(id), true))
+    .map(id => getEffectiveCard(CARD_MAP.get(id)))
+    .filter(Boolean);
+}
+
+function rollThreeDraftChoices(usedSet, squadPool = null) {
+  const basePool = Array.isArray(squadPool) && squadPool.length ? squadPool : getDraftSquadPool();
+  // Filter out cards already picked into the 5-card draft hand
+  const unpicked = basePool.filter(c => !usedSet.has(c.id));
+  const shuffled = [...unpicked].sort(() => Math.random() - 0.5);
+  return shuffled.slice(0, Math.min(3, shuffled.length));
 }
 
 function generateDraftCategories() {
@@ -7076,18 +7234,26 @@ function generateDraftCategories() {
 
 function startNewStageDraft({ online = false, isBot = true, rivalName = "Rival", roundCategories = null } = {}) {
   if (!requireAuthenticated()) return;
-  if (ALL_CARDS.length < 15) return toast("Not enough cards loaded.");
+  const squadPool = getDraftSquadPool();
+  if (squadPool.length < 5) {
+    if (online) stopDraftOnline({ leaveOnline: true });
+    return toast(t("draftNeedSquad5"));
+  }
   if (!online) stopDraftOnline({ leaveOnline: true });
 
+  // Track already-picked cards in usedPoolIds (if squad has 15 cards, every pick shows 3 fresh squad cards!)
   const usedSet = new Set();
-  const choices = rollThreeDraftChoices(usedSet);
-  choices.forEach(c => usedSet.add(c.id));
+  const choices = rollThreeDraftChoices(usedSet, squadPool);
+  if (squadPool.length >= 15) {
+    choices.forEach(c => usedSet.add(c.id));
+  }
 
   draftState = {
     online,
     isBot,
     rivalName,
     phase: "pick", // "pick" | "waiting_rival" | "match" | "reward"
+    squadPool,
     pickedCards: [],
     usedPoolIds: usedSet,
     currentChoices: choices,
@@ -7157,8 +7323,11 @@ function pickDraftCard(card) {
     return;
   }
 
-  const nextChoices = rollThreeDraftChoices(draftState.usedPoolIds);
-  nextChoices.forEach(c => draftState.usedPoolIds.add(c.id));
+  draftState.usedPoolIds.add(card.id);
+  const nextChoices = rollThreeDraftChoices(draftState.usedPoolIds, draftState.squadPool);
+  if ((draftState.squadPool?.length || 0) >= 15) {
+    nextChoices.forEach(c => draftState.usedPoolIds.add(c.id));
+  }
   draftState.currentChoices = nextChoices;
   renderStageDraft();
 }
@@ -7274,6 +7443,7 @@ function finishStageDraftMatch() {
 
 function startStageDraftOnlineMatchmaking() {
   if (!requireAuthenticated()) return;
+  if (getDraftSquadPool().length < 5) return toast(t("draftNeedSquad5"));
   if (draftMmSession || draftSearching) return;
   stopDraftOnline({ leaveOnline: true });
 
@@ -8682,21 +8852,19 @@ function renderHomeDashboard({ refreshLeaderboard = false } = {}) {
   }
   updateMskClockUI();
 
-  // 2. Squad
+  // 2. Squad (15 cards total, Top 5 previewed on Home)
+  state.squad = normalizeSquadArray(state.squad);
   const squadStrip = document.getElementById("home-squad-strip");
-  const seasonsUsed = new Set();
-  let totalOvr = 0;
-  let filled = 0;
+  const allSquadEff = state.squad.map(id => id ? getEffectiveCard(CARD_MAP.get(id)) : null).filter(Boolean);
+  const filled = allSquadEff.length;
+  const totalOvr = allSquadEff.reduce((s, c) => s + c.ovr, 0);
+  const top5Preview = [...allSquadEff].sort((a, b) => b.ovr - a.ovr).slice(0, 5);
   if (squadStrip) {
     const frag = document.createDocumentFragment();
-    state.squad.forEach((cardId) => {
-      const base = cardId ? CARD_MAP.get(cardId) : null;
+    for (let i = 0; i < 5; i++) {
+      const eff = top5Preview[i] || null;
       const cell = document.createElement("div");
-      if (base) {
-        const eff = getEffectiveCard(base);
-        filled++;
-        totalOvr += eff.ovr;
-        seasonsUsed.add(eff.season);
+      if (eff) {
         cell.className = `home-squad-mini rarity-${eff.rarity}`;
         cell.title = `${eff.artist} — ${eff.song} (${eff.ovr} OVR)`;
         cell.innerHTML = `
@@ -8710,12 +8878,12 @@ function renderHomeDashboard({ refreshLeaderboard = false } = {}) {
       }
       cell.addEventListener("click", () => navigateToTab("squad", { push: true }));
       frag.appendChild(cell);
-    });
+    }
     squadStrip.innerHTML = "";
     squadStrip.appendChild(frag);
   }
   const avgOvr = filled ? Math.round(totalOvr / filled) : 0;
-  const chem = filled === 5 ? (seasonsUsed.size <= 2 ? 100 : 80) : filled * 15;
+  const chem = filled >= SQUAD_SIZE ? 100 : Math.min(100, Math.round((filled / SQUAD_SIZE) * 100));
   const squadOvrEl = document.getElementById("home-squad-ovr");
   const squadSubEl = document.getElementById("home-squad-sub");
   if (squadOvrEl) squadOvrEl.textContent = String(avgOvr);
@@ -10724,9 +10892,10 @@ function countUnitedPassClaimable() {
 
 function updateUnitedPassNotifDot() {
   const dot = document.getElementById("pass-notif");
-  if (!dot) return;
   const { rewards, quests } = countUnitedPassClaimable();
-  dot.classList.toggle("visible", (rewards + quests) > 0);
+  const hasAny = (rewards + quests) > 0;
+  if (dot) dot.classList.toggle("visible", hasAny);
+  document.getElementById("mob-pass-dot")?.classList.toggle("visible", hasAny);
   syncDrawerNotifDot();
 }
 
@@ -11227,6 +11396,7 @@ function triggerMotionWave(rootEl) {
     el.classList.remove("motion-wave");
     void el.offsetWidth;
     el.classList.add("motion-wave");
+    el.addEventListener("animationend", () => el.classList.remove("motion-wave"), { once: true });
   });
 }
 
@@ -12139,6 +12309,23 @@ async function confirmGiftClaim() {
   awardGiftPrizeToPlayer(finalLink);
   document.getElementById("gift-claim-modal")?.classList.remove("open");
   currentClaimCandidate = null;
+
+  // Real-time update of the Telegram channel post showing who already claimed!
+  (async () => {
+    try {
+      const cfg = typeof loadTgBotConfig === "function" ? loadTgBotConfig() : {};
+      const origin = (window.location.origin && window.location.origin !== "null")
+        ? window.location.origin
+        : "https://theunitedbattle.vercel.app";
+      await callTelegramBotApi({
+        action: "sync_gift_claim",
+        code: finalLink.code,
+        siteUrl: origin,
+        channelId: finalLink.telegram_channel_id || cfg.channelId || undefined,
+        botToken: cfg.botToken || undefined
+      });
+    } catch {}
+  })();
 }
 
 function openGiftClaimModal(prefillToken = "") {

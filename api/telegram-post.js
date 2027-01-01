@@ -86,6 +86,118 @@ function decodeDataUrlToPngBytes(dataUrl) {
   return Buffer.from(b64, "base64");
 }
 
+
+const PACK_NAMES_RU = {
+  free: "Бесплатный пак",
+  rare: "Редкий пак",
+  super_rare: "Сверхредкий пак",
+  epic: "Эпический пак",
+  mythic: "Мифический пак",
+  legendary: "Легендарный пак",
+  elite: "Элитный пак",
+  ultra: "Ультра пак (10 карт)",
+  new_year: "Новогодний пак"
+};
+
+const RARITY_NAMES_RU = {
+  common: "Обычная",
+  rare: "Редкая",
+  super_rare: "Сверхредкая",
+  epic: "Эпическая",
+  mythic: "Мифическая",
+  legendary: "Легендарная",
+  ultra_legendary: "Сверхлегендарная (>100)",
+  ultra: "ULTRA (115–125)"
+};
+
+function escHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function describeGiftPrizeServer(link) {
+  if (!link) return "Подарок";
+  const amt = Number(link.prize_amount || 1);
+  if (link.prize_kind === "pack") {
+    const nm = PACK_NAMES_RU[link.prize_type] || link.prize_type;
+    return `${nm}${amt > 1 ? ` ×${amt}` : ""}`;
+  }
+  if (link.prize_kind === "currency") {
+    const sym = String(link.prize_type || "uc").toUpperCase();
+    const fmt = sym === "UD" ? Number(amt.toFixed(2)) : Math.floor(amt).toLocaleString("ru-RU");
+    return `+${fmt} ${sym}`;
+  }
+  if (link.prize_kind === "card") {
+    if (String(link.prize_type).startsWith("random:")) {
+      const rar = String(link.prize_type).slice(7);
+      return `Случайная карта (${RARITY_NAMES_RU[rar] || rar})`;
+    }
+    return `Карточка #${link.prize_type}`;
+  }
+  return "Подарок";
+}
+
+function formatLeftServer(expiresIso) {
+  const ms = Date.parse(expiresIso || "") - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "Истекла";
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return `${mins} мин`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  if (hrs < 48) return rem ? `${hrs}ч ${rem}м` : `${hrs}ч`;
+  return `${Math.floor(hrs / 24)}д ${hrs % 24}ч`;
+}
+
+function buildLiveSyncCaption(link, claims, shareUrl) {
+  const prizeTxt = describeGiftPrizeServer(link);
+  const names = (Array.isArray(claims) ? claims : [])
+    .map(c => (typeof c === "string" ? c : c?.username))
+    .filter(Boolean);
+  const dedup = [...new Set(names)];
+  const claimersLine = dedup.length
+    ? `🏅 <b>Забрали (${dedup.length}):</b> ${dedup.slice(0, 18).map(escHtml).join(", ")}${dedup.length > 18 ? ` и ещё ${dedup.length - 18}` : ""}`
+    : "";
+
+  const claimedCount = Math.max(Number(link.claimed_count || 0), dedup.length);
+  const maxClaims = Math.max(1, Number(link.max_claims || 1));
+  const expired = Date.parse(link.expires_at || "") <= Date.now();
+  const maxed = claimedCount >= maxClaims;
+  const revoked = link.is_active === false;
+  const isClosed = revoked || expired || maxed;
+
+  if (isClosed) {
+    const reason = revoked ? "Отключена администратором" : maxed ? "Все призы разобрали!" : "Время действия истекло";
+    const caption = [
+      `🔒 <b>РАЗДАЧА ЗАВЕРШЕНА • THE UNITED BATTLE</b>`,
+      link.label ? `📌 <i>${escHtml(link.label)}</i>` : "",
+      ``,
+      `🏆 <b>Приз:</b> ${escHtml(prizeTxt)}`,
+      `👥 <b>Активаций:</b> ${claimedCount} / ${maxClaims}`,
+      claimersLine,
+      `📌 <b>Статус:</b> ${escHtml(reason)}`,
+      `🔑 <b>Код:</b> <code>${escHtml(link.code)}</code>`
+    ].filter(Boolean).join("\n");
+    return { caption, isClosed: true, prizeTxt };
+  }
+
+  const caption = [
+    `🎁 <b>РАЗДАЧА ПРИЗОВ • THE UNITED BATTLE</b>`,
+    link.label ? `📌 <i>${escHtml(link.label)}</i>` : "",
+    ``,
+    `🏆 <b>Приз:</b> ${escHtml(prizeTxt)}`,
+    `👥 <b>Активаций:</b> ${claimedCount} / ${maxClaims}`,
+    claimersLine,
+    `⏱ <b>Действует:</b> ${escHtml(formatLeftServer(link.expires_at))}`,
+    `🔑 <b>Код:</b> <code>${escHtml(link.code)}</code>`,
+    ``,
+    `👉 Нажми кнопку ниже, отсканируй QR-код или перейди по ссылке:`,
+    `<a href="${escHtml(shareUrl)}">${escHtml(shareUrl)}</a>`
+  ].filter(Boolean).join("\n");
+  return { caption, isClosed: false, prizeTxt };
+}
+
 async function tgApiJson(token, method, payload) {
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
@@ -147,6 +259,81 @@ export default async function handler(req, res) {
   const customToken = String(body.botToken || "").trim();
   const token = customToken || envToken;
   const channelId = String(body.channelId || "").trim() || envChannel;
+
+  // Special real-time action: sync_gift_claim (updates Telegram post live when ANY player claims a gift!)
+  if (action === "sync_gift_claim") {
+    const code = String(body.code || "").trim();
+    if (!code) return sendJson(400, { ok: false, error: "code is required" });
+    if (!token) return sendJson(200, { ok: false, skipped: "no_bot_token" });
+
+    const sbUrl = (process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, "");
+    const sbService = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const sbKey = sbService || (process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY).trim();
+    const authHdr = sbService ? `Bearer ${sbService}` : (req.headers["authorization"] || `Bearer ${sbKey}`);
+
+    try {
+      const lRes = await fetch(
+        `${sbUrl}/rest/v1/gift_links?code=ilike.${encodeURIComponent(code)}&select=*&limit=1`,
+        { headers: { apikey: sbKey, Authorization: authHdr } }
+      );
+      const lRows = lRes.ok ? await lRes.json() : [];
+      const link = Array.isArray(lRows) ? lRows[0] : null;
+      if (!link || !link.telegram_posted || !link.telegram_message_id) {
+        return sendJson(200, { ok: true, skipped: "not_posted_to_telegram" });
+      }
+
+      const cRes = await fetch(
+        `${sbUrl}/rest/v1/gift_link_claims?link_id=eq.${encodeURIComponent(link.id)}&select=username,claimed_at&order=claimed_at.asc&limit=50`,
+        { headers: { apikey: sbKey, Authorization: authHdr } }
+      );
+      const claims = cRes.ok ? await cRes.json() : [];
+
+      const siteOrigin = String(body.siteUrl || process.env.SITE_URL || "https://theunitedbattle.vercel.app").replace(/\/+$/, "");
+      const shareUrl = `${siteOrigin}/?gift=${encodeURIComponent(link.code)}`;
+      const { caption, isClosed, prizeTxt } = buildLiveSyncCaption(link, claims, shareUrl);
+      const targetChat = String(link.telegram_channel_id || channelId || "").trim();
+      if (!targetChat) return sendJson(200, { ok: false, skipped: "no_channel" });
+
+      const replyMarkup = isClosed
+        ? { inline_keyboard: [] }
+        : (buildReplyMarkup(`🎁 Забрать: ${prizeTxt}`.slice(0, 42), shareUrl) || { inline_keyboard: [] });
+
+      let tgData = await tgApiJson(token, "editMessageCaption", {
+        chat_id: targetChat,
+        message_id: Number(link.telegram_message_id),
+        caption: caption.slice(0, 1020),
+        parse_mode: "HTML",
+        reply_markup: replyMarkup
+      });
+      if (!tgData?.ok && !/message is not modified/i.test(String(tgData?.description || ""))) {
+        tgData = await tgApiJson(token, "editMessageText", {
+          chat_id: targetChat,
+          message_id: Number(link.telegram_message_id),
+          text: caption.slice(0, 4000),
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+          reply_markup: replyMarkup
+        });
+      }
+
+      if (isClosed && sbService) {
+        fetch(`${sbUrl}/rest/v1/gift_links?id=eq.${encodeURIComponent(link.id)}`, {
+          method: "PATCH",
+          headers: { apikey: sbService, Authorization: `Bearer ${sbService}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ telegram_closed: true })
+        }).catch(() => {});
+      }
+
+      return sendJson(200, {
+        ok: true,
+        updated: Boolean(tgData?.ok),
+        isClosed,
+        claimersCount: Array.isArray(claims) ? claims.length : 0
+      });
+    } catch (err) {
+      return sendJson(200, { ok: false, error: err?.message || "sync_failed" });
+    }
+  }
 
   // If using the server-stored TELEGRAM_BOT_TOKEN, strictly enforce Supabase admin JWT!
   if (!customToken && envToken) {

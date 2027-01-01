@@ -5265,7 +5265,7 @@ body[data-motion-fx="1"] .motion-wave {
     transform: translate3d(0, 22px, 0) scale(0.94);
   }
   100% {
-    opacity: 1;
+    opacity: var(--card-final-opacity, 1);
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
@@ -6527,4 +6527,288 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
   }
   .cur-icon-uc { width: 14px; height: 14px; }
   .cur-icon-ud { width: 18px; height: 11px; }
+}
+
+
+/* ============================================================
+   v3.3: PHOTO 1 & 2 BUGFIXES, 6-TAB MOBILE NAV (UNITED PASS),
+   UNOWNED INVENTORY FIX, 12 POINTS DROP SINGLE BUTTON & 15-CARD SQUAD
+   ============================================================ */
+
+/* --- FIX INVENTORY BUG: Unowned cards stay dimmed even after motion animations --- */
+.tusc-card.is-unowned {
+  --card-final-opacity: 0.42;
+  opacity: 0.42 !important;
+  filter: grayscale(0.42) brightness(0.78);
+}
+.tusc-card.is-unowned:hover {
+  --card-final-opacity: 0.65;
+  opacity: 0.65 !important;
+  filter: grayscale(0.2) brightness(0.9);
+}
+
+/* --- PHOTO 1 FIX: Language Menu NEVER clips inside .topbar-drawer or off right screen edge --- */
+.lang-menu {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translate(-50%, -50%) !important;
+  width: min(380px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: min(460px, 72dvh) !important;
+  overflow-y: auto !important;
+  z-index: 360 !important;
+  padding: 12px !important;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.78), 0 0 0 100vmax rgba(0, 0, 0, 0.48) !important;
+  border-radius: 16px !important;
+}
+.topbar-drawer .lang-menu {
+  left: 50% !important;
+  right: auto !important;
+  transform: translate(-50%, -50%) !important;
+}
+
+/* --- PHOTO 2 FIX: Non Stop Hits Video Frame & Clean Mobile Layout --- */
+.nsh-video-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #020817;
+}
+.nsh-stage:fullscreen .nsh-video-frame,
+.nsh-stage:-webkit-full-screen .nsh-video-frame,
+.nsh-stage.is-fullscreen .nsh-video-frame {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+@media (max-width: 820px) {
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) {
+    aspect-ratio: auto !important;
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    background: var(--surface);
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-video-frame {
+    aspect-ratio: 16 / 9;
+    height: auto;
+    border-radius: 16px 16px 0 0;
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-hud {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    border-radius: 0 0 16px 16px !important;
+    border: none !important;
+    border-top: 1px solid rgba(147, 197, 253, 0.22) !important;
+    background: rgba(6, 13, 34, 0.94) !important;
+    justify-content: space-between !important;
+    padding: 8px 10px !important;
+    gap: 6px !important;
+    opacity: 1 !important;
+    transform: none !important;
+    pointer-events: auto !important;
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen).is-hud-hidden .nsh-hud {
+    opacity: 1 !important;
+    transform: none !important;
+    pointer-events: auto !important;
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-hud-left,
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-hud-right {
+    gap: 5px;
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-ctrl-btn {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+    min-height: 32px;
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-watermark {
+    top: 8px;
+    right: 10px;
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-watermark-img {
+    height: 32px;
+    max-width: 110px;
+  }
+  .nsh-stage:not(:fullscreen):not(.is-fullscreen) .nsh-info-pill {
+    left: 10px;
+    bottom: 10px;
+    max-width: calc(100% - 20px);
+    padding: 6px 14px;
+    font-size: 0.74rem;
+  }
+  /* Compact single-row HUD in mobile fullscreen */
+  .nsh-stage:fullscreen .nsh-hud,
+  .nsh-stage:-webkit-full-screen .nsh-hud,
+  .nsh-stage.is-fullscreen .nsh-hud {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: 10px !important;
+    max-width: calc(100% - 20px) !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    justify-content: space-between !important;
+    padding: 5px 8px !important;
+    gap: 6px !important;
+  }
+  .nsh-stage:fullscreen .nsh-ctrl-btn,
+  .nsh-stage.is-fullscreen .nsh-ctrl-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+  .nsh-settings-panel {
+    position: fixed !important;
+    left: 50% !important;
+    top: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) !important;
+    width: min(350px, calc(100vw - 24px)) !important;
+    max-height: 78dvh !important;
+    z-index: 360 !important;
+  }
+}
+
+/* --- 6-BUTTON MOBILE BOTTOM NAV (WITH UNITED PASS) --- */
+@media (max-width: 1024px) {
+  .mobile-bottom-nav {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    padding: 5px 2px calc(5px + env(safe-area-inset-bottom)) !important;
+  }
+  .mob-nav-btn {
+    font-size: 0.6rem !important;
+    padding: 4px 1px !important;
+    min-height: 46px !important;
+    gap: 2px !important;
+  }
+  .mob-nav-btn.mob-nav-pass {
+    color: var(--accent-2);
+  }
+  .mob-nav-btn.mob-nav-pass.active {
+    background: rgba(234, 179, 8, 0.18);
+    color: var(--accent-2);
+  }
+}
+@media (max-width: 375px) {
+  .mob-nav-btn { font-size: 0.54rem !important; }
+  .mob-nav-btn svg { width: 17px; height: 17px; }
+}
+
+/* --- 12 POINTS DROP: SINGLE CENTERED TRACK + GIANT SPACE/TAP BUTTON --- */
+.drop-note.is-single-lane {
+  left: 16% !important;
+  width: 68% !important;
+  height: 30px !important;
+  border-radius: 999px !important;
+  font-size: 0.78rem !important;
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+}
+.drop-note.is-single-lane.cat-mel { background: linear-gradient(90deg, #2563eb, #1d4ed8); }
+.drop-note.is-single-lane.cat-lyr { background: linear-gradient(90deg, #7c3aed, #5b21b6); }
+.drop-note.is-single-lane.cat-ins { background: linear-gradient(90deg, #e11d48, #9f1239); }
+
+.drop-target-line {
+  height: 32px !important;
+  bottom: 30px !important;
+  transition: background-color 0.1s ease, box-shadow 0.1s ease;
+}
+.drop-target-line.is-flash-hit {
+  background: rgba(34, 197, 94, 0.38) !important;
+  border-color: #4ade80 !important;
+  box-shadow: 0 0 22px rgba(34, 197, 94, 0.65);
+}
+.drop-target-line.is-flash-miss {
+  background: rgba(239, 68, 68, 0.32) !important;
+  border-color: #f87171 !important;
+}
+
+.drop-hit-single-wrap {
+  width: 100%;
+}
+.drop-big-hit-btn {
+  width: 100%;
+  min-height: 76px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 52%, #0f256e 100%);
+  border: 2px solid rgba(147, 197, 253, 0.62);
+  color: #ffffff;
+  box-shadow: 0 10px 28px rgba(37, 99, 235, 0.38);
+  touch-action: manipulation;
+  user-select: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.12s ease, filter 0.12s ease;
+}
+.drop-big-hit-btn:active,
+.drop-big-hit-btn.is-pressed {
+  transform: scale(0.97) translateY(2px);
+  filter: brightness(1.18);
+  box-shadow: 0 4px 18px rgba(59, 130, 246, 0.65);
+}
+.drop-big-hit-title {
+  font-size: 1.08rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+.drop-big-hit-sub {
+  font-size: 0.74rem;
+  opacity: 0.85;
+  font-weight: 600;
+}
+
+/* --- 15-CARD SQUAD TOP-5 BADGE --- */
+.slot-label.is-top5 {
+  color: var(--accent-2);
+}
+.squad-top5-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* --- ADDITIONAL MOBILE BUG-FREE POLISH --- */
+@media (max-width: 768px) {
+  .drop-big-hit-btn {
+    min-height: 84px;
+  }
+  .pass-tiers-grid {
+    gap: 10px;
+  }
+  .pass-doubler-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pass-doubler-bar .btn {
+    width: 100%;
+  }
+  .home-pass-banner {
+    padding: 14px;
+    gap: 12px;
+  }
+  .nsh-page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .nsh-head-actions .btn {
+    width: 100%;
+  }
 }

@@ -16697,3 +16697,369 @@ export const I18N = {
     passClaimedRewardToast: (lbl) => `🎁 United Pass-ის ჯილდო აღებულია: ${lbl}!`
   }
 };
+
+
+// ============================================================
+// v3.3: UNIVERSAL FULL LOCALIZATION + AUTOMATIC UPDATE LOCALIZER
+// Automatically translates ALL UI sections, modals, toasts, and future updates
+// across all 31 languages without losing original text on language switch.
+// ============================================================
+export const V33_EXTRA_KEYS = {
+  en: {
+    navPassShort: "Pass",
+    dropLblRound: "Round",
+    dropLblScore: "Score",
+    dropLblRoundGrade: "Round Pts",
+    dropLblTime: "Time",
+    dropBigBtnTitle: "🎤 HIT THE BEAT",
+    dropBigBtnSub: "Press SPACE or tap the button",
+    dropOnlineTitle: "Online 12 Points Drop • 3 Rounds (Max 36 pts)",
+    dropOnlineSub: "Online PvP (bot after 30s). Pick from your Top 5 Squad cards before each round. Eurovision scoring: up to 12 pts/round (36 max)!",
+    dropSquadPickerHead: "Top 5 best cards from your 15-card Squad (pick during the 10s break):",
+    dropFeedbackIdle: "Press SPACE (PC) or tap the big button when a note hits the zone! Max 12 pts/round (36 total).",
+    squadSub: "Assemble up to 15 cards (for Stage Draft). Your Top 5 highest-OVR cards are used in 12 Points Drop!",
+    homeSlotsFmt: (f, chem) => `${f} / 15 slots • Chem ${chem}%`,
+    draftSub: "Draft 5 cards exclusively from your 15-card Squad and win the 5-round duel! Victory awards a Rare Pack or a -50% rolled upgrade!",
+    draftNeedSquad5: "Add at least 5 cards to your Squad first (up to 15 recommended for Stage Draft)!",
+    blindSub: "Listen to the live clip under blur and pick the right entry (keys 1–4 on PC). Answering removes blur; next round starts automatically!"
+  },
+  ru: {
+    navPassShort: "Пасс",
+    dropLblRound: "Раунд",
+    dropLblScore: "Баллы",
+    dropLblRoundGrade: "Раунд",
+    dropLblTime: "Время",
+    dropBigBtnTitle: "🎤 ПОПАСТЬ В РИТМ",
+    dropBigBtnSub: "Нажмите ПРОБЕЛ или тапните по кнопке",
+    dropOnlineTitle: "Онлайн 12 Points Drop • 3 раунда (до 36 баллов)",
+    dropOnlineSub: "Онлайн (бот через 30с). Выбирайте из 5 лучших карт состава. Оценка как на Евровидении: до 12 баллов за раунд (макс. 36)!",
+    dropSquadPickerHead: "5 лучших карт из вашего состава (15 карт) — выберите во время 10с перерыва:",
+    dropFeedbackIdle: "Жмите ПРОБЕЛ (ПК) или большую кнопку при попадании ноты в зону! Максимум 12 баллов за раунд (36 за матч).",
+    squadSub: "Соберите состав до 15 карт (для Драфта финала). 5 лучших по OVR автоматически идут в 12 Points Drop!",
+    homeSlotsFmt: (f, chem) => `${f} / 15 слотов • Сыгранность ${chem}%`,
+    draftSub: "Соберите 5 карт только из своего состава (до 15 карт) и выиграйте дуэль! За победу — Редкий пак или апгрейд со скидкой -50% UC!",
+    draftNeedSquad5: "Добавьте минимум 5 карт в «Состав» (рекомендуется 15 для полного Драфта финала)!",
+    blindSub: "Слушай живой клип под блюром и выбери верную карту (на ПК клавиши 1–4). После ответа блюр исчезает, а по таймеру стартует следующий раунд!"
+  },
+  uk: {
+    navPassShort: "Пас",
+    dropLblRound: "Раунд",
+    dropLblScore: "Бали",
+    dropLblRoundGrade: "Раунд",
+    dropLblTime: "Час",
+    dropBigBtnTitle: "🎤 ВЛУЧИТИ В РИТМ",
+    dropBigBtnSub: "Натисніть ПРОБІЛ або тапніть по кнопці",
+    dropOnlineTitle: "Онлайн 12 Points Drop • 3 раунди (до 36 балів)",
+    dropOnlineSub: "Онлайн (бот через 30с). Обирайте з 5 найкращих карток складу. Оцінка як на Євробаченні: до 12 балів за раунд (макс. 36)!",
+    dropSquadPickerHead: "5 найкращих карток вашого складу (15 карток) — оберіть під час 10с перерви:",
+    dropFeedbackIdle: "Тисніть ПРОБІЛ (ПК) або велику кнопку, коли нота в зоні! Максимум 12 балів за раунд (36 за матч).",
+    squadSub: "Зберіть склад до 15 карток (для Драфту фіналу). 5 найкращих за OVR автоматично йдуть у 12 Points Drop!",
+    homeSlotsFmt: (f, chem) => `${f} / 15 слотів • Зіграність ${chem}%`,
+    draftSub: "Зберіть 5 карток лише зі свого складу (до 15 карток) і виграйте дуель! За перемогу — Рідкісний пак або апгрейд зі знижкою -50% UC!",
+    draftNeedSquad5: "Додайте мінімум 5 карток до «Складу» (рекомендується 15 для повного Драфту фіналу)!",
+    blindSub: "Слухай живий кліп під блюром і обери правильну картку (на ПК клавіші 1–4). Після відповіді блюр зникає, а по таймеру стартує наступний раунд!"
+  }
+};
+
+// Merge V33_EXTRA_KEYS cleanly into all 31 languages in I18N
+(function patchAllLocalesWithV33Keys() {
+  for (const [langCode, dict] of Object.entries(I18N)) {
+    const src = V33_EXTRA_KEYS[langCode] || V33_EXTRA_KEYS.en;
+    for (const [k, v] of Object.entries(src)) {
+      dict[k] = v;
+    }
+  }
+})();
+
+// Comprehensive automatic phrase dictionary (RU <-> EN <-> UK) for any hardcoded or future-update UI strings!
+const AUTO_PHRASE_PAIRS = [
+  // Non Stop Hits
+  ["Единый синхронный круглосуточный эфир заявок The United Song Contest — все зрители смотрят один и тот же клип одновременно.", "Unified 24/7 synchronized broadcast of The United Song Contest entries — every viewer watches the exact same clip together.", "Єдиний синхронний цілодобовий ефір заявок The United Song Contest — усі глядачі дивляться один і той самий кліп одночасно."],
+  ["Круглосуточный музыкальный эфир главных заявок The United Song Contest в случайном порядке — без интерфейса YouTube.", "24/7 random broadcast of main The United Song Contest entries — clean TV stream without YouTube UI.", "Цілодобовий музичний ефір головних заявок The United Song Contest у випадковому порядку — без інтерфейсу YouTube."],
+  ["⛶ Полный экран", "⛶ Fullscreen", "⛶ Повний екран"],
+  ["🗗 Изначальный", "🗗 Windowed", "🗗 Віконний"],
+  ["🔊 Звук", "🔊 Sound", "🔊 Звук"],
+  ["🔇 Без звука", "🔇 Muted", "🔇 Без звуку"],
+  ["🎬 Видео", "🎬 Video", "🎬 Відео"],
+  ["🙈 Видео выкл", "🙈 Video Off", "🙈 Відео вимк"],
+  ["⚙️ Настройки", "⚙️ Settings", "⚙️ Налаштування"],
+  ["📡 Синхр.", "📡 Sync", "📡 Синхр."],
+  ["✓ СИНХР.", "✓ SYNCED", "✓ СИНХР."],
+  ["⟳ СИНХР...", "⟳ SYNCING...", "⟳ СИНХР..."],
+  ["⟳ ПОДСТРОЙКА...", "⟳ ADJUSTING...", "⟳ ПІДЛАШТУВАННЯ..."],
+  ["⏭ Далее (все)", "⏭ Skip (All)", "⏭ Далі (усі)"],
+  ["🔊 Включить звук эфира", "🔊 Unmute Broadcast", "🔊 Увімкнути звук ефіру"],
+  ["Видео скрыто • Эфир продолжается со звуком", "Video hidden • Audio broadcast continues", "Відео приховано • Ефір триває зі звуком"],
+  ["СЕЙЧАС В ЭФИРЕ", "NOW ON AIR", "ЗАРАЗ В ЕФІРІ"],
+  ["ДАЛЕЕ В ЭФИРЕ (24/7)", "UP NEXT (24/7)", "ДАЛІ В ЕФІРІ (24/7)"],
+  ["Синхронизация эфира...", "Syncing broadcast...", "Синхронізація ефіру..."],
+  ["Синхронизация с сервером...", "Syncing with server...", "Синхронізація з сервером..."],
+  ["⚙️ Управление эфиром (Админ)", "⚙️ Broadcast Control (Admin)", "⚙️ Керування ефіром (Адмін)"],
+  ["Изменения применяются глобально для всех зрителей канала в реальном времени.", "Changes apply globally to all viewers in real time.", "Зміни застосовуються глобально для всіх глядачів у реальному часі."],
+  ["Показ плашки заявки (для всех)", "Entry Banner Visibility (All)", "Показ плашки заявки (для всіх)"],
+  ["Всегда видна", "Always visible", "Завжди видима"],
+  ["Только первые 15 сек трека", "First 15s of each track", "Лише перші 15 с треку"],
+  ["Скрыть плашку", "Hide banner", "Приховати плашку"],
+  ["Авто-скрытие панели управления", "Auto-hide control bar", "Автоприховування панелі керування"],
+  ["Включать полуфиналистов (NQ)", "Include Semi-Finalists (NQ)", "Включати півфіналістів (NQ)"],
+  ["Играть в фоне (локально для админа)", "Keep playing in background (admin local)", "Грати у фоні (локально для адміна)"],
+  ["Сезоны в ротации эфира (для всех)", "Seasons in Broadcast Rotation (All)", "Сезони в ротації ефіру (для всіх)"],
+  ["💾 Применить для всех зрителей", "💾 Apply to All Viewers", "💾 Застосувати для всіх глядачів"],
+  ["⏭ Следующий хит для всех", "⏭ Next Hit for All", "⏭ Наступний хіт для всіх"],
+  // United Pass perks
+  ["Паки, UC, UD и рандом-карточки на 40 уровнях", "Packs, UC, UD & random cards across 40 tiers", "Паки, UC, UD та рандом-картки на 40 рівнях"],
+  ["Базовые ежедневные и сезонные квесты пасса", "Base daily & seasonal Pass quests", "Базові щоденні та сезонні квести паса"],
+  ["Открывает всю платную дорожку наград (40 уровней)", "Unlocks the entire paid reward track (40 tiers)", "Відкриває всю платну доріжку нагород (40 рівнів)"],
+  ["Дополнительные квесты United Pass (+XP быстрее)", "Bonus United Pass quests (faster XP)", "Додаткові квести United Pass (+XP швидше)"],
+  ["Включает United Pass + эксклюзивную 3-ю дорожку Pass+", "Includes United Pass + exclusive 3rd Pass+ track", "Включає United Pass + ексклюзивну 3-тю доріжку Pass+"],
+  ["Дополнительные квесты Pass и Pass+ (макс. скорость XP)", "Extra Pass & Pass+ quests (max XP speed)", "Додаткові квести Pass та Pass+ (макс. швидкість XP)"],
+  // New Year Event
+  ["🎄 Новогодний общий ивент", "🎄 New Year Community Event", "🎄 Новорічний спільний івент"],
+  ["Набираем 1 000 побед всем сайтом и открываем Новогодние паки со всеми редкостями!", "Reach 1,000 community wins together and unlock New Year Packs with all rarities!", "Набираємо 1 000 перемог усім сайтом і відкриваємо Новорічні паки з усіма рідкостями!"],
+  ["🎄 Открыть ивент →", "🎄 Open Event →", "🎄 Відкрити івент →"],
+  ["Общий счёт сайта", "Community Score", "Загальний рахунок сайту"],
+  ["Ваш вклад", "Your Contribution", "Ваш внесок"],
+  ["Новогодних паков открыто", "New Year Packs Opened", "Новорічних паків відкрито"],
+  ["До конца ивента (МСК)", "Event ends in (MSK)", "До кінця івенту (МСК)"],
+  ["🎁 Промежуточные награды ивента", "🎁 Community Milestone Rewards", "🎁 Проміжні нагороди івенту"],
+  ["Как только сайт достигает отметки, каждый игрок может забрать награду!", "Once the site reaches a milestone, every player can claim the reward!", "Щойно сайт досягає позначки, кожен гравець може забрати нагороду!"],
+  ["🎄 Новогодний пак (Все редкости!)", "🎄 New Year Pack (All Rarities!)", "🎄 Новорічний пак (Усі рідкості!)"],
+  ["🎄 Купить Новогодний пак (900 UC)", "🎄 Buy New Year Pack (900 UC)", "🎄 Купити Новорічний пак (900 UC)"],
+  ["Открыть «Мои паки»", "Open My Packs", "Відкрити «Мої паки»"],
+  ["↻ Обновить", "↻ Refresh", "↻ Оновити"],
+  // Admin Panel, Promos, Gift Links & Telegram Bot
+  ["🎁 Генератор подарочных ссылок и QR-кодов", "🎁 Gift Activation Links & QR Generator", "🎁 Генератор подарункових посилань і QR-кодів"],
+  ["Создайте ссылку и QR-код на активацию пака, валюты или карточки с таймером и лимитом получателей. Готово к публикации в Telegram!", "Create a gift link & QR code for packs, currency, or cards with timer and claim limit. Ready for Telegram!", "Створіть посилання та QR-код на активацію пака, валюти або картки з таймером та лімітом отримувачів!"],
+  ["⏱ Действие ссылки (в минутах)", "⏱ Link Lifetime (minutes)", "⏱ Дія посилання (у хвилинах)"],
+  ["👥 Кол-во получающих", "👥 Max Recipients", "👥 К-сть отримувачів"],
+  ["🎁 Приз", "🎁 Prize", "🎁 Приз"],
+  ["Тип пака и кол-во", "Pack Type & Quantity", "Тип пака та к-сть"],
+  ["Тип валюты и сумма", "Currency & Amount", "Тип валюти та сума"],
+  ["Тип карты (конкретная или рандом)", "Card Type (specific or random)", "Тип картки (конкретна або рандом)"],
+  ["📝 Название / подпись (необязательно)", "📝 Title / Caption (optional)", "📝 Назва / підпис (необов'язково)"],
+  ["✈️ Автопост в Telegram-канал при создании", "✈️ Auto-post to Telegram channel on create", "✈️ Автопост у Telegram-канал при створенні"],
+  ["⚙️ Настроить ТГ-бота", "⚙️ Setup TG Bot", "⚙️ Налаштувати ТГ-бота"],
+  ["⚡ Сгенерировать ссылку и QR-код", "⚡ Generate Link & QR Code", "⚡ Згенерувати посилання та QR-код"],
+  ["📋 Ссылка", "📋 Link", "📋 Посилання"],
+  ["⬇️ QR PNG", "⬇️ QR PNG", "⬇️ QR PNG"],
+  ["📝 Текст TG", "📝 TG Text", "📝 Текст TG"],
+  ["✈️ Опубликовать в Telegram-канал", "✈️ Publish to Telegram Channel", "✈️ Опублікувати в Telegram-канал"],
+  ["Созданные ссылки", "Created Links", "Створені посилання"],
+  ["🏷️ Редактор акций и скидок", "🏷️ Promotions & Discounts Editor", "🏷️ Редактор акцій і знижок"],
+  ["Запускайте глобальные скидки (например −10% на паки, наборы UD или United Pass) для всех игроков в реальном времени.", "Launch global discounts (e.g. -10% on packs, UD bundles, or United Pass) for all players in real time.", "Запускайте глобальні знижки (напр. −10% на паки, набори UD чи United Pass) для всіх гравців у реальному часі."],
+  ["Название акции", "Promotion Title", "Назва акції"],
+  ["Скидка (%)", "Discount (%)", "Знижка (%)"],
+  ["Длительность (мин, 0 = бессрочно)", "Duration (min, 0 = unlimited)", "Тривалість (хв, 0 = безстроково)"],
+  ["Область действия акции", "Promotion Scope", "Область дії акції"],
+  ["Все платные паки", "All Paid Packs", "Усі платні паки"],
+  ["Выбранные паки", "Selected Packs", "Обрані паки"],
+  ["Наборы UD (акции)", "UD Bundles (Deals)", "Набори UD (акції)"],
+  ["United Pass и Pass+", "United Pass & Pass+", "United Pass та Pass+"],
+  ["Весь магазин (Паки + UD + Pass)", "Entire Shop (Packs + UD + Pass)", "Весь магазин (Паки + UD + Pass)"],
+  ["⚡ Запустить акцию", "⚡ Launch Promotion", "⚡ Запустити акцію"],
+  ["⚠️ Только твинки", "⚠️ Alts Only", "⚠️ Лише твінки"],
+  ["📊 База CSV", "📊 Export CSV", "📊 База CSV"],
+  ["🟢 Включить ивент сейчас", "🟢 Enable Event Now", "🟢 Увімкнути івент зараз"],
+  ["🕒 Авто-режим (01.01–08.01 МСК)", "🕒 Auto Mode (Jan 1–8 MSK)", "🕒 Авто-режим (01.01–08.01 МСК)"],
+  ["🔴 Выключить ивент", "🔴 Disable Event", "🔴 Вимкнути івент"],
+  ["👁 Открыть страницу ивента", "👁 Open Event Page", "👁 Відкрити сторінку івенту"],
+  ["↺ Сбросить прогресс", "↺ Reset Progress", "↺ Скинути прогрес"],
+  ["🟢 Включить сезон сейчас (тест)", "🟢 Enable Season Now (Test)", "🟢 Увімкнути сезон зараз (тест)"],
+  ["🕒 Авто-режим (01.01–14.01 МСК)", "🕒 Auto Mode (Jan 1–14 MSK)", "🕒 Авто-режим (01.01–14.01 МСК)"],
+  ["🎖 Выдать себе United Pass", "🎖 Grant Self United Pass", "🎖 Видати собі United Pass"],
+  ["👑 Выдать себе United Pass+", "👑 Grant Self United Pass+", "👑 Видати собі United Pass+"],
+  ["+1 000 XP себе", "+1,000 XP Self", "+1 000 XP собі"],
+  ["↺ Сбросить мой пасс", "↺ Reset My Pass", "↺ Скинути мій пас"],
+  ["💾 Сохранить настройки ТГ", "💾 Save TG Settings", "💾 Зберегти налаштування ТГ"],
+  ["🧪 Проверить бота", "🧪 Test Bot", "🧪 Перевірити бота"],
+  ["Отправлять с QR-карточкой PNG", "Send with QR card PNG", "Надсилати з QR-карткою PNG"],
+  ["Кнопка «🎁 Активировать приз»", "Inline button «🎁 Claim Prize»", "Кнопка «🎁 Активувати приз»"],
+  ["Без звука", "Silent notification", "Без звуку"],
+  ["Пак", "Pack", "Пак"],
+  ["Валюта (UC / UD)", "Currency (UC / UD)", "Валюта (UC / UD)"],
+  ["Карта", "Card", "Картка"],
+  ["QR-код появится после генерации", "QR code will appear after generation", "QR-код з'явиться після генерації"],
+  ["Настройте приз и нажмите «Сгенерировать»", "Configure the prize and click Generate", "Налаштуйте приз і натисніть «Згенерувати»"],
+  ["Пока не создано ни одной подарочной ссылки.", "No gift links created yet.", "Поки не створено жодного подарункового посилання."],
+  ["Бесплатный пак", "Free Pack", "Безкоштовний пак"],
+  ["Редкий пак", "Rare Pack", "Рідкісний пак"],
+  ["Сверхредкий пак", "Super Rare Pack", "Надзвичайний пак"],
+  ["Эпический пак", "Epic Pack", "Епічний пак"],
+  ["Мифический пак", "Mythic Pack", "Міфічний пак"],
+  ["Легендарный пак", "Legendary Pack", "Легендарний пак"],
+  ["Элитный пак", "Elite Pack", "Елітний пак"],
+  ["Ультра пак (10 карт)", "Ultra Pack (10 cards)", "Ультра пак (10 карток)"],
+  ["Новогодний пак", "New Year Pack", "Новорічний пак"],
+  ["Все карты", "All Cards", "Усі картки"],
+  ["Основной конкурс", "Main Contest", "Основний конкурс"],
+  ["Нацотборы", "National Finals", "Нацвідбори"]
+];
+
+const AUTO_PHRASE_MAP_EN = new Map();
+const AUTO_PHRASE_MAP_UK = new Map();
+const AUTO_PHRASE_MAP_RU = new Map();
+
+for (const [ru, en, uk] of AUTO_PHRASE_PAIRS) {
+  AUTO_PHRASE_MAP_EN.set(ru, en);
+  AUTO_PHRASE_MAP_UK.set(ru, uk);
+  AUTO_PHRASE_MAP_RU.set(en, ru);
+  AUTO_PHRASE_MAP_UK.set(en, uk);
+}
+
+// Regex pattern translators for dynamic strings (counts, timers, statuses, future updates)
+const AUTO_PATTERNS = {
+  en: [
+    [/^👁\s*(\d+)\s*в эфире$/i, "👁 $1 watching"],
+    [/^(\d+)\s*хитов основного конкурса.*$/i, "$1 main contest hits"],
+    [/^Активных акций:\s*(\d+)$/i, "Active promotions: $1"],
+    [/^🏅\s*Пока никто не забрал$/i, "🏅 Nobody has claimed yet"],
+    [/^🏅\s*Забрали:/i, "🏅 Claimed by:"],
+    [/^Сезон\s*(\d+)\s*•\s*14 дней$/i, "Season $1 • 14 Days"],
+    [/^Ур\.\s*(\d+)\s*\/\s*40$/i, "Tier $1 / 40"],
+    [/^(\d+)\s*побед$/i, "$1 wins"],
+    [/^Осталось\s+([\d\s]+)\s+побед$/i, "$1 wins remaining"],
+    [/^В наличии:\s*×(\d+)$/i, "In stock: ×$1"],
+    [/^Выдано:/i, "Granted:"],
+    [/^Подарок\s+([A-Z0-9-]+)\s+создан/i, "Gift $1 created"],
+    [/^Пак\s+«(.+?)»\s+добавлен в «Мои паки»!/i, "Pack «$1» added to My Packs!"],
+    [/^Карта выбрана на раунд\s+(\d+):/i, "Card selected for Round $1:"],
+    [/^Перерыв\s+(\d+)с/i, "Break $1s"],
+    [/^Раунд\s+(\d+)\s*\/\s*(\d+)/i, "Round $1 / $2"],
+    [/^Вы:\s*(\d+)\s*\|\s*(.+?):\s*(\d+)/i, "You: $1 | $2: $3"],
+    [/^Поиск онлайн-соперника\.\.\.\s*(\d+)с/i, "Searching for online opponent... $1s"],
+    [/^Эфир синхронизирован с сервером 24\/7!/i, "Broadcast synced with 24/7 server!"],
+    [/^Переключено на следующий хит для всех зрителей!/i, "Switched to next hit for all viewers!"],
+    [/^Настройки эфира применены для всех зрителей!/i, "Broadcast settings applied for all viewers!"],
+    [/^Вы покинули матч\.$/i, "You left the match."],
+    [/^Поиск матча отменён\.$/i, "Match search cancelled."]
+  ],
+  uk: [
+    [/^👁\s*(\d+)\s*в эфире$/i, "👁 $1 в ефірі"],
+    [/^(\d+)\s*хитов основного конкурса.*$/i, "$1 хітів основного конкурсу"],
+    [/^Активных акций:\s*(\d+)$/i, "Активних акцій: $1"],
+    [/^🏅\s*Пока никто не забрал$/i, "🏅 Поки ніхто не забрав"],
+    [/^🏅\s*Забрали:/i, "🏅 Забрали:"],
+    [/^Сезон\s*(\d+)\s*•\s*14 дней$/i, "Сезон $1 • 14 днів"],
+    [/^Ур\.\s*(\d+)\s*\/\s*40$/i, "Рів. $1 / 40"],
+    [/^(\d+)\s*побед$/i, "$1 перемог"],
+    [/^Осталось\s+([\d\s]+)\s+побед$/i, "Залишилось $1 перемог"],
+    [/^Эфир синхронизирован с сервером 24\/7!/i, "Ефір синхронізовано з сервером 24/7!"],
+    [/^Вы покинули матч\.$/i, "Ви покинули матч."],
+    [/^Поиск матча отменён\.$/i, "Пошук матчу скасовано."]
+  ],
+  ru: [
+    [/^👁\s*(\d+)\s*watching$/i, "👁 $1 в эфире"],
+    [/^(\d+)\s*main contest hits$/i, "$1 хитов основного конкурса"],
+    [/^Season\s*(\d+)\s*•\s*14 Days$/i, "Сезон $1 • 14 дней"]
+  ]
+};
+
+export function autoTranslateString(str, lang = "en") {
+  if (typeof str !== "string" || !str) return str;
+  const trimmed = str.trim();
+  if (!trimmed || trimmed.length < 2) return str;
+
+  const targetBucket = lang === "ru" ? "ru" : lang === "uk" ? "uk" : "en";
+  const exactMap = targetBucket === "ru" ? AUTO_PHRASE_MAP_RU : targetBucket === "uk" ? AUTO_PHRASE_MAP_UK : AUTO_PHRASE_MAP_EN;
+  const hit = exactMap.get(trimmed);
+  if (hit) {
+    return str.replace(trimmed, hit);
+  }
+
+  const patterns = AUTO_PATTERNS[targetBucket] || [];
+  for (const [rx, rep] of patterns) {
+    if (rx.test(trimmed)) {
+      return str.replace(trimmed, trimmed.replace(rx, rep));
+    }
+  }
+  return str;
+}
+
+const AUTO_LOCALE_TEXT_ORIG = new WeakMap();
+let _autoLocaleObserver = null;
+let _autoLocaleLang = "en";
+let _autoLocaleBusy = false;
+
+export function autoLocalizeDOM(lang = _autoLocaleLang, root = document.body) {
+  _autoLocaleLang = lang || "en";
+  if (!root || _autoLocaleBusy) return;
+  _autoLocaleBusy = true;
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        const tag = p.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "CODE" || tag === "PRE") {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (p.hasAttribute("data-i18n") || p.hasAttribute("data-no-autolocale")) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+
+    let node;
+    while ((node = walker.nextNode())) {
+      const cur = node.nodeValue;
+      let orig = AUTO_LOCALE_TEXT_ORIG.get(node);
+      if (!orig) {
+        AUTO_LOCALE_TEXT_ORIG.set(node, cur);
+        orig = cur;
+      }
+      const nextVal = autoTranslateString(orig, _autoLocaleLang);
+      if (nextVal !== cur) {
+        node.nodeValue = nextVal;
+      }
+    }
+
+    // Also localize placeholder and title attributes without data-i18n
+    root.querySelectorAll("[placeholder], [title]").forEach((el) => {
+      if (el.hasAttribute("data-no-autolocale")) return;
+      for (const attr of ["placeholder", "title"]) {
+        const val = el.getAttribute(attr);
+        if (!val) continue;
+        const origKey = `ubOrig${attr}`;
+        if (!el.dataset[origKey]) el.dataset[origKey] = val;
+        const translated = autoTranslateString(el.dataset[origKey], _autoLocaleLang);
+        if (translated !== val) el.setAttribute(attr, translated);
+      }
+    });
+  } finally {
+    _autoLocaleBusy = false;
+  }
+}
+
+export function initAutoLocalizer(getLangFn) {
+  if (_autoLocaleObserver || typeof MutationObserver === "undefined") return;
+  let rafScheduled = false;
+  const pendingRoots = new Set();
+
+  _autoLocaleObserver = new MutationObserver((mutations) => {
+    if (_autoLocaleBusy) return;
+    for (const m of mutations) {
+      if (m.type === "childList") {
+        m.addedNodes.forEach((n) => {
+          if (n.nodeType === 1) pendingRoots.add(n);
+        });
+      }
+    }
+    if (!pendingRoots.size || rafScheduled) return;
+    rafScheduled = true;
+    requestAnimationFrame(() => {
+      rafScheduled = false;
+      const lang = typeof getLangFn === "function" ? getLangFn() : _autoLocaleLang;
+      const list = [...pendingRoots];
+      pendingRoots.clear();
+      for (const el of list) {
+        if (el.isConnected) autoLocalizeDOM(lang, el);
+      }
+    });
+  });
+
+  if (document.body) {
+    _autoLocaleObserver.observe(document.body, { childList: true, subtree: true });
+  }
+}

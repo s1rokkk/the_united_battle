@@ -200,14 +200,17 @@ function formatDurationLeft(expiresIso) {
   return `${Math.floor(hrs / 24)}д ${hrs % 24}ч`;
 }
 
-function buildActiveCaption(link, url) {
+function buildActiveCaption(link, url, claims = []) {
   const prizeTxt = describePrize(link);
+  const claimersLine = formatClaimersLine(claims);
+  const claimedCount = Math.max(Number(link.claimed_count || 0), Array.isArray(claims) ? claims.length : 0);
   const lines = [
     `🎁 <b>РАЗДАЧА ПРИЗОВ • THE UNITED BATTLE</b>`,
     link.label ? `📌 <i>${escapeHtml(link.label)}</i>` : "",
     ``,
     `🏆 <b>Приз:</b> ${escapeHtml(prizeTxt)}`,
-    `👥 <b>Количество мест:</b> ${link.max_claims}`,
+    `👥 <b>Активаций:</b> ${claimedCount} / ${link.max_claims}`,
+    claimersLine,
     `⏱ <b>Действует:</b> ${formatDurationLeft(link.expires_at)}`,
     `🔑 <b>Код:</b> <code>${escapeHtml(link.code)}</code>`,
     ``,
@@ -215,6 +218,32 @@ function buildActiveCaption(link, url) {
     `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`
   ].filter((x) => x !== "");
   return lines.join("\n");
+}
+
+const LIVE_CLAIMS_SEEN = new Map();
+
+async function updateActiveTelegramPost(link, claims) {
+  const chatId = link.telegram_channel_id || TG_CHANNEL;
+  const msgId = Number(link.telegram_message_id || 0);
+  if (!chatId || !msgId) return;
+  const shareUrl = `${SITE_URL}/?gift=${encodeURIComponent(link.code)}`;
+  const caption = buildActiveCaption(link, shareUrl, claims);
+  const payload = {
+    chat_id: chatId,
+    message_id: msgId,
+    caption: caption.slice(0, 1020),
+    parse_mode: "HTML"
+  };
+  if (/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(shareUrl)) {
+    payload.reply_markup = {
+      inline_keyboard: [[{ text: "🎁 Активировать приз", url: shareUrl }]]
+    };
+  }
+  await fetch(`https://api.telegram.org/bot${TG_TOKEN}/editMessageCaption`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  }).catch(() => {});
 }
 
 function formatClaimersLine(claims) {
@@ -366,7 +395,17 @@ async function runCycle() {
       const expired = Date.parse(link.expires_at) <= nowMs;
       const maxed = Number(link.claimed_count || 0) >= Number(link.max_claims || 1);
       const revoked = !link.is_active;
-      if (!expired && !maxed && !revoked) continue;
+      if (!expired && !maxed && !revoked) {
+        const curCnt = Number(link.claimed_count || 0);
+        const prevCnt = LIVE_CLAIMS_SEEN.has(link.id) ? LIVE_CLAIMS_SEEN.get(link.id) : -1;
+        if (curCnt > 0 && curCnt !== prevCnt) {
+          const claims = await fetchClaimsForLink(link.id);
+          await updateActiveTelegramPost(link, claims);
+          LIVE_CLAIMS_SEEN.set(link.id, curCnt);
+          console.log(`🔄 [LIVE UPDATE] ${link.code} -> ${curCnt}/${link.max_claims} (${claims.map(c => c.username).join(", ")})`);
+        }
+        continue;
+      }
 
       const reason = revoked
         ? "Отключена администратором"
