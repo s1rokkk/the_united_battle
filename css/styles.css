@@ -6093,18 +6093,22 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
    ============================================================ */
 .nsh-watermark {
   position: absolute;
-  top: 12px;
-  right: 16px;
+  top: 20px;
+  right: 28px;
   z-index: 8;
   pointer-events: none;
-  color: #ffffff;
-  font-size: calc(24px * var(--nsh-scale, 1));
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  line-height: 1.1;
-  text-align: right;
-  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.78), 0 1px 3px rgba(0, 0, 0, 0.9);
+  user-select: none;
+  line-height: 0;
   opacity: 0.96;
+}
+.nsh-watermark-img {
+  display: block;
+  height: calc(108px * var(--nsh-scale, 1));
+  width: auto;
+  max-width: calc(320px * var(--nsh-scale, 1));
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
 }
 
 .nsh-info-pill {
@@ -6178,8 +6182,8 @@ body[data-motion-fx="1"] .rip-pack.ripping::after {
 .nsh-stage:fullscreen .nsh-watermark,
 .nsh-stage:-webkit-full-screen .nsh-watermark,
 .nsh-stage.is-fullscreen .nsh-watermark {
-  top: 14px;
-  right: 18px;
+  top: 28px;
+  right: 38px;
 }
 .nsh-stage:fullscreen .nsh-hud,
 .nsh-stage:-webkit-full-screen .nsh-hud,
