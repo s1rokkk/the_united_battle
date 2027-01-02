@@ -95,8 +95,8 @@ export async function initSupabase() {
   if (!url || !key) return null;
   if (supabase) return supabase;
   try {
-    const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
-    supabase = createClient(url, key);
+    const { createClient } = await import("./vendor/supabase.js");
+    if (!supabase) supabase = createClient(url, key);
     return supabase;
   } catch (err) {
     console.warn("Cloud DB init failed:", err);
@@ -160,6 +160,7 @@ export async function signUpUsername(username, password, identity = {}) {
     }
     throw new Error(msg || "Ошибка регистрации");
   }
+  if (!data.session || !data.user) throw new Error("Нет активной сессии. Проверьте настройки подтверждения регистрации в Supabase.");
   if (data.user) {
     const nowIso = new Date().toISOString();
     const baseRow = {

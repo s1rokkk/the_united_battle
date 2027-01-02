@@ -1,6 +1,6 @@
 {
   "name": "unitedbattle",
-  "version": "21.0.0",
+  "version": "22.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "sync": "node scripts/sync-tusc.mjs",
     "fetch-videos": "node scripts/fetch-all-youtube.mjs",
     "tg-bot": "node scripts/telegram-gift-bot.mjs",
-    "tg-bot:once": "node scripts/telegram-gift-bot.mjs --once"
+    "tg-bot:once": "node scripts/telegram-gift-bot.mjs --once",
+    "test": "node --test"
   }
 }

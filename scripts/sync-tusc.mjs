@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const DEFAULT_YT_KEY = "AIzaSyDAP6yyaTNY96Ygy5e6KaSZHzY3L6ahoYI";
+
 const FINAL_RESULTS = JSON.parse(
   fs.readFileSync(path.resolve("data/final-results.json"), "utf-8")
 );
@@ -314,7 +314,7 @@ async function scrapeAllWithPlaywright() {
 }
 
 async function run() {
-  const apiKey = process.env.YOUTUBE_API_KEY || DEFAULT_YT_KEY;
+  const apiKey = process.env.YOUTUBE_API_KEY || "";
   const seasonMaps = new Map();
   let totalFoundPlain = 0;
 

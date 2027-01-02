@@ -1,3 +1,9 @@
+# United Tour 4.0
+
+[Запуск, обновление на Vercel, правила арены и баланс](UNITED-TOUR.md)
+
+---
+
 # UnitedBattle v21 — Release Build
 
 ## Что нового в v21

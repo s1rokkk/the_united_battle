@@ -58,7 +58,7 @@ async function checkServerProxy() {
   if (serverProxyAvailable !== null) return serverProxyAvailable;
   try {
     const res = await fetch("./api/health", { method: "GET" });
-    serverProxyAvailable = res.ok;
+    serverProxyAvailable = res.ok && (await res.json()).youtube !== false;
   } catch {
     serverProxyAvailable = false;
   }
@@ -164,8 +164,8 @@ export function getFallbackArtwork(card) {
   const initials = (card.artist || card.country || "?")
     .split(/\s+/)
     .slice(0, 2)
-    .map(w => w[0]?.toUpperCase() || "")
-    .join("");
+    .map(w => Array.from(w)[0]?.toUpperCase() || "")
+    .join("").replaceAll("&","&amp;").replaceAll("<","&lt;");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">
     <defs>
       <radialGradient id="rg" cx="50%" cy="35%" r="75%">
@@ -176,7 +176,7 @@ export function getFallbackArtwork(card) {
     <rect width="320" height="180" fill="url(#rg)"/>
     <circle cx="160" cy="80" r="44" fill="rgba(0,0,0,0.32)" stroke="${c3}" stroke-width="2.2"/>
     <text x="160" y="92" text-anchor="middle" font-family="Inerta,system-ui,sans-serif" font-weight="800" font-size="30" fill="${c3}">${initials}</text>
-    <text x="160" y="156" text-anchor="middle" font-family="Inerta,system-ui,sans-serif" font-weight="700" font-size="12" letter-spacing="1.2" fill="rgba(255,255,255,0.88)">TUSC #${card.season} • ${card.country.toUpperCase()}</text>
+    <text x="160" y="156" text-anchor="middle" font-family="Inerta,system-ui,sans-serif" font-weight="700" font-size="12" letter-spacing="1.2" fill="rgba(255,255,255,0.88)">TUSC #${card.season} • ${String(card.country || "").toUpperCase().replaceAll("&","&amp;").replaceAll("<","&lt;")}</text>
   </svg>`;
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }

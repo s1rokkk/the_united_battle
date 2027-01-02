@@ -32,7 +32,7 @@ if (fs.existsSync(envPath)) {
 
 const PORT = Number(process.env.PORT || 3000);
 const BASE_PATH = (process.env.BASE_PATH || "/").replace(/\/+$/, "") || "";
-const YT_KEY = process.env.YOUTUBE_API_KEY || "AIzaSyDAP6yyaTNY96Ygy5e6KaSZHzY3L6ahoYI";
+const YT_KEY = process.env.YOUTUBE_API_KEY || "";
 const ytMemCache = new Map();
 
 const MIME = {
@@ -70,7 +70,7 @@ const server = http.createServer(async (req, res) => {
     // Health check
     if (pathname === "/api/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      return res.end(JSON.stringify({ ok: true, basePath: BASE_PATH || "/" }));
+      return res.end(JSON.stringify({ ok: true, youtube: Boolean(YT_KEY), basePath: BASE_PATH || "/" }));
     }
 
     // Server UTC clock endpoint for synchronized Non Stop Hits 24/7 broadcast (v3.12)
@@ -106,6 +106,7 @@ const server = http.createServer(async (req, res) => {
 
     // Server-side cached YouTube search proxy
     if (pathname === "/api/youtube") {
+      if (!YT_KEY) { res.writeHead(503); return res.end("YouTube search not configured"); }
       const q = (reqUrl.searchParams.get("q") || "").trim();
       if (!q) {
         res.writeHead(400, { "Content-Type": "application/json" });
@@ -127,7 +128,7 @@ const server = http.createServer(async (req, res) => {
     // Serve static files (with SPA fallback for /ShopPage, /MyProfilePage, etc.)
     const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
     let safePath = path.resolve(ROOT_DIR, relPath);
-    if (!safePath.startsWith(ROOT_DIR) || !fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) {
+    if (!safePath.startsWith(ROOT_DIR + path.sep) || relPath.split("/").some(part => part.startsWith(".")) || !fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) {
       if (!path.extname(pathname)) {
         safePath = path.resolve(ROOT_DIR, "index.html");
       } else {
@@ -139,7 +140,7 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(safePath).toLowerCase();
     res.writeHead(200, {
       "Content-Type": MIME[ext] || "application/octet-stream",
-      "Cache-Control": ext === ".json" ? "no-cache" : "public, max-age=3600"
+      "Cache-Control": [".json",".html",".js",".css"].includes(ext) ? "no-cache" : "public, max-age=3600"
     });
     fs.createReadStream(safePath).pipe(res);
   } catch (err) {

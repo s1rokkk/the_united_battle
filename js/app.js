@@ -1,3 +1,6 @@
+import {available, cents, purchase, spend, bonus} from "./wallet.js";
+import {installTour} from "./tour.js";
+import {grantLimited, TIME_LIMIT, drawCard, remix} from "./tourEngine.js";
 import { APP_CONFIG } from "./config.js";
 import { findMatchOrBot, joinMatchRoom } from "./multiplayer.js";
 import { I18N, LANG_META, getLangFlagUrl, RU_1991_FLAG_DATA_URI, BY_OPP_FLAG_DATA_URI, autoTranslateString, autoLocalizeDOM, initAutoLocalizer } from "./i18n.js";
@@ -71,7 +74,7 @@ import {
 
 const LOCAL_STATE_KEY = "ub_local_state_v20";
 const LANG_KEY = "ub_lang_v16";
-let CURRENT_LANG = localStorage.getItem(LANG_KEY) || "en";
+let CURRENT_LANG = localStorage.getItem(LANG_KEY) || "ru";
 function t(key) { return (I18N[CURRENT_LANG] && I18N[CURRENT_LANG][key]) || I18N.en[key] || key; }
 const LOCAL_USERS_DB_KEY = "ub_local_users_db_v9";
 const CUSTOM_CARDS_KEY = "ub_admin_cards_v9";
@@ -439,8 +442,7 @@ let state = {
 };
 
 // ---------------- Moscow Time (UTC+3) Helpers ----------------
-function getMoscowNowParts(date = new Date()) {
-  const fmt = new Intl.DateTimeFormat("en-GB", {
+const moscowClock = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Moscow",
     year: "numeric",
     month: "2-digit",
@@ -450,7 +452,8 @@ function getMoscowNowParts(date = new Date()) {
     second: "2-digit",
     hour12: false
   });
-  const parts = Object.fromEntries(fmt.formatToParts(date).map(p => [p.type, p.value]));
+function getMoscowNowParts(date = new Date()) {
+  const parts = Object.fromEntries(moscowClock.formatToParts(date).map(p => [p.type, p.value]));
   const h = Number(parts.hour === "24" ? 0 : parts.hour);
   const m = Number(parts.minute);
   const s = Number(parts.second);
@@ -844,6 +847,7 @@ function setAuthGateError(msg = "") {
 }
 
 function syncAuthGateUI({ checking = false } = {}) {
+  if (!checking) renderTour();
   const loadingEl = document.getElementById("auth-gate-loading");
   const formEl = document.getElementById("auth-gate-form-box");
 
@@ -867,6 +871,7 @@ function syncAuthGateUI({ checking = false } = {}) {
     if (formEl) formEl.style.display = "block";
     // Close any open modals/stages and stop running mini-games when locked
     document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open"));
+    document.getElementById("detail-yt-wrap").replaceChildren();
     document.getElementById("pack-stage")?.classList.remove("open");
     document.getElementById("walkout-overlay")?.classList.remove("active");
     if (typeof dropGame !== "undefined" && (dropGame.running || dropGame.phase !== "idle" || mmSession)) stopDropGame(false);
@@ -1088,9 +1093,7 @@ function refreshAllStateUI() {
   renderMyPacks();
   renderProfileSection();
   updateCollectionNotifDot();
-  if (document.getElementById("sec-home")?.classList.contains("active")) {
-    renderHomeDashboard({ refreshLeaderboard: false });
-  }
+
   syncNewYearEventVisibility();
   if (document.getElementById("sec-event")?.classList.contains("active")) {
     renderNewYearEventPage();
@@ -1107,6 +1110,7 @@ function saveState({ skipCloud = false } = {}) {
   if (!Array.isArray(state.packInventory)) {
     state.packInventory = [];
   }
+  if (state.quests.bonusCents) state.quests.bonusCents = bonus(state);
   state.quests.claimedCollectionSets = state.claimedCollectionSets;
   state.quests.packInventory = state.packInventory;
   if (state.avatarDataUrl) state.quests.avatarUrl = state.avatarDataUrl;
@@ -1271,6 +1275,11 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
   const div = document.createElement("div");
   div.className = `tusc-card rarity-${card.rarity}`;
   div.dataset.cardId = card.id;
+  div.tabIndex = 0;
+  div.setAttribute("role","button");
+  div.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); div.click(); }
+  });
 
   const ytId = getCachedVideoId(card);
   const imgSrc = ytId ? getThumbnailUrl(ytId) : getFallbackArtwork(card);
@@ -1299,19 +1308,19 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
       <div class="card-rating-col">
         <div class="card-rating-left">
           <div class="card-ovr">${hideStats ? "??" : card.ovr}</div>
-          <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${card.country}" loading="lazy" decoding="async" />
+          <img class="card-flag" src="${getFlagUrl(card.code)}" onerror="window.__ubFlagFallback(this,'${card.code}')" alt="${escapeHtml(card.country)}" loading="lazy" decoding="async" />
         </div>
         <span class="card-season-tag ${card.isNationalFinal ? "is-nf" : ""}">${card.isNationalFinal ? `NF • S${card.season}` : `S${card.season}`}</span>
       </div>
       <div class="card-thumb-wrap">
         ${badgeHtml}
-        <img class="card-thumb" src="${imgSrc}" alt="${card.song}" loading="lazy" decoding="async" />
+        <img class="card-thumb" src="${imgSrc}" alt="${escapeHtml(card.song)}" loading="lazy" decoding="async" />
         <span class="card-play-badge">PLAY</span>
       </div>
     </div>
     <div class="card-meta">
-      <div class="card-artist" title="${card.artist}">${card.artist}</div>
-      <div class="card-song" title="${card.song}">${card.song}</div>
+      <div class="card-artist" title="${escapeHtml(card.artist)}">${escapeHtml(card.artist)}</div>
+      <div class="card-song" title="${escapeHtml(card.song)}">${escapeHtml(card.song)}</div>
     </div>
     <div class="card-stats">
       <div class="stat-cell"><div class="stat-val">${hideStats ? "??" : card.mel}</div><div class="stat-lbl">${t("catMelody")}</div></div>
@@ -1320,11 +1329,15 @@ function createCardElement(rawCard, { count = 0, onClick = null, hideStats = fal
     </div>
     ${showEvoBar ? `<div class="evo-mini-bar"><div class="evo-mini-fill" style="width:${evoPct}%"></div></div>` : ""}
     <div class="card-footer-badge">
-      <span>${card.isNationalFinal && card.nfName ? `${card.nfName} ${card.nfPlace ? `#${card.nfPlace}` : "NQ"}` : card.country}</span>
+      <span>${card.isNationalFinal && card.nfName ? `${escapeHtml(card.nfName)} ${card.nfPlace ? `#${card.nfPlace}` : "NQ"}` : card.country}</span>
       <span>${getRarityLabel(card.rarity)}</span>
     </div>
   `;
 
+  if (ytId) {
+    const thumb = div.querySelector(".card-thumb");
+    thumb.addEventListener("error", () => { thumb.src = getFallbackArtwork(card); }, {once:true});
+  }
   if (autoFetch && !ytId && !card.needsSync && getEffectiveYouTubeKey()) {
     resolveCardYouTubeId(card).then(foundId => {
       if (foundId) {
@@ -1384,6 +1397,9 @@ function updateTopbar() {
   const exUd = document.getElementById("ex-ud-bal");
   if (exUc) exUc.textContent = `${state.coins} UC`;
   if (exUd) exUd.textContent = `${udFmt} UD`;
+  document.getElementById("ex-available").textContent = CURRENT_LANG === "ru"
+    ? `Для обмена: ${available(state)/100} UD. Бонусные ${bonus(state)/100} UD тратятся первыми на паки и улучшения.`
+    : `Exchangeable: ${available(state)/100} UD. Bonus ${bonus(state)/100} UD is spent first on packs and upgrades.`;
   document.getElementById("mute-btn").textContent = isMuted() ? "SFX OFF" : "SFX ON";
 
   const adminTab = document.getElementById("nav-admin-btn");
@@ -1447,7 +1463,7 @@ function buyPackToInventory(pack, { currencyOverride = null } = {}) {
         toast(t("notEnoughCoins")(`${payPrice} UD`));
         return;
       }
-      state.ud = Number(((state.ud || 0) - payPrice).toFixed(2));
+      if (!spend(state, payPrice)) return;
     } else {
       if (state.coins < payPrice) {
         toast(t("notEnoughCoins")(`${payPrice} ${APP_CONFIG.CURRENCY_SYMBOL}`));
@@ -1474,9 +1490,8 @@ function openPackFromInventory(packId) {
   if (idx === -1) return;
   const pack = PACKS.find(p => p.id === packId);
   if (!pack) return;
+  if (!ALL_CARDS.length) return;
   state.packInventory.splice(idx, 1);
-  saveState();
-  renderMyPacks();
   openPack(pack, { free: true, labelOverride: t(pack.i18nKey) || pack.name });
 }
 
@@ -1732,8 +1747,7 @@ function buyUdBundle(bundle) {
     toast(t("notEnoughCoins")(`${finalUcCost} ${APP_CONFIG.CURRENCY_SYMBOL}`));
     return;
   }
-  state.coins -= finalUcCost;
-  state.ud = Number(((state.ud || 0) + bundle.ud).toFixed(2));
+  if (!purchase(state, bundle.ud, finalUcCost)) return;
   saveState();
   playCoin();
   renderUdBundles();
@@ -1768,7 +1782,7 @@ function renderUdBundles() {
         <span class="ud-bundle-old-price">${bundle.normalUc.toLocaleString()} UC</span>
         <span class="ud-bundle-new-price">${pricing.finalUcCost.toLocaleString()} UC</span>
       </div>
-      <div class="ud-bundle-save">${escapeHtml(t("udBundleSave")(saved.toLocaleString()))}</div>
+      <div class="ud-bundle-save">${saved/100} UD · ${CURRENT_LANG==="ru"?"бонус только для паков и улучшений":"bonus for packs and upgrades only"}</div>
       <button class="btn ${bundle.featured ? "btn-gold" : "btn-success"} pack-buy-btn" type="button">
         ${escapeHtml(t("buyFor")(pricing.finalUcCost.toLocaleString(), APP_CONFIG.CURRENCY_SYMBOL))}
       </button>
@@ -1870,7 +1884,7 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
         toast(`Need ${pricing.finalPrice} UD! Swap UC to UD in the top bar.`);
         return;
       }
-      state.ud = Number(((state.ud || 0) - pricing.finalPrice).toFixed(2));
+      if (!spend(state, pricing.finalPrice)) return;
     } else {
       if (state.coins < pricing.finalPrice) {
         toast(`Not enough ${APP_CONFIG.CURRENCY_NAME}!`);
@@ -1884,6 +1898,7 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
   lastOpenedPack = free ? null : pack;
 
   const pulled = [];
+  const counts = new Map(Object.entries(getCollectionCounts()));
   for (let i = 0; i < pack.count; i++) {
     const targetRarity = rollRarity(pack.weights);
     let pool = targetRarity === "ultra"
@@ -1892,8 +1907,9 @@ function openPack(pack, { free = false, labelOverride = null } = {}) {
         ? ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === "legendary" || (c.baseRarity || c.rarity) === "ultra_legendary")
         : ALL_CARDS.filter(c => (c.baseRarity || c.rarity) === targetRarity);
     if (!pool.length) pool = ALL_CARDS;
-    const picked = pool[Math.floor(Math.random() * pool.length)];
-    const prevCount = state.collection.filter(id => id === picked.id).length;
+    const picked = drawCard(pool, counts);
+    const prevCount = counts.get(picked.id) || 0;
+    counts.set(picked.id, prevCount + 1);
     state.collection.push(picked.id);
     if (targetRarity === "ultra") {
       if (!state.cardUpgrades) state.cardUpgrades = {};
@@ -2028,7 +2044,7 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
           }
         } else {
           againBtn.style.display = "inline-block";
-          againBtn.textContent = `Открыть ещё (${pack.price} ${pack.currency === "ud" ? "UD" : APP_CONFIG.CURRENCY_SYMBOL})`;
+          againBtn.textContent = `Открыть ещё (${getPackEffectivePricing(pack).finalPrice} ${pack.currency === "ud" ? "UD" : APP_CONFIG.CURRENCY_SYMBOL})`;
         }
       }
     }
@@ -2088,6 +2104,15 @@ function renderFlipCards(pack, pulledItems, { free = false, labelOverride = null
     };
 
     wrap.addEventListener("click", () => flipThisCard());
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role","button");
+    wrap.setAttribute("aria-label",t("openPackBtn"));
+    wrap.addEventListener("keydown", e => {
+      if (e.target === wrap && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        flipThisCard();
+      }
+    });
     wrap.__flip = flipThisCard;
     wraps.push({ wrap, card, effCard });
     row.appendChild(wrap);
@@ -2465,7 +2490,39 @@ function stopMskClock() {
 }
 
 // ---------------- Collection (Batched DocumentFragment) ----------------
+function renderRemix(counts) {
+  const box = document.getElementById("remix");
+  const ru = CURRENT_LANG === "ru";
+  const sources = ALL_CARDS.filter(c => c.baseRarity === "common" && counts[c.id] >= 4);
+  const targets = ALL_CARDS.filter(c => c.baseRarity === "rare" && !counts[c.id]);
+  const used = state.quests.dailyProgress.remixes || 0;
+  const list = cards => cards.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.song)} — ${escapeHtml(c.artist)} · S${c.season}</option>`).join("");
+  box.innerHTML = `<summary>${ru?"Студия ремиксов":"Remix studio"} · ${used}/3</summary>
+    <p>${ru?"Отдай три повтора одной обычной карты и 100 UC за редкую карту на выбор. Последняя копия останется у тебя. Три обмена в день до 00:00 МСК.":"Trade three duplicates of one common card and 100 UC for a missing rare. Keep your last copy. Three trades per Moscow day."}</p>
+    ${!targets.length ? (ru?"Все редкие карты собраны!":"Rare set complete!") :
+      !sources.length ? (ru?"Пока нет обычной карты с тремя повторами.":"No common card has three duplicates yet.") :
+      `<div><label>${ru?"Отдать ×3":"Give ×3"}<select class="select">${list(sources)}</select></label>
+      <label>${ru?"Получить":"Receive"}<select class="select">${list(targets)}</select></label>
+      <button type="button" class="btn btn-gold" ${used>=3||state.coins<100?"disabled":""}>${ru?"Обменять":"Trade"} · 100 UC</button></div>`}`;
+  box.querySelector("button")?.addEventListener("click", () => {
+    if (!requireAuthenticated()) return;
+    ensureMskDailyFreshness();
+    const [from,to] = box.querySelectorAll("select");
+    if (remix(state, ALL_CARDS, from.value, to.value)) {
+      saveState();
+      playCoin();
+      toast("★ " + to.selectedOptions[0].textContent);
+    }
+    renderCollection();
+  });
+}
+
 function renderCollection() {
+  if (!document.getElementById("sec-inventory").classList.contains("active")) {
+    updateCollectionNotifDot();
+    if (document.getElementById("sec-collection").classList.contains("active")) renderCollectionBook();
+    return;
+  }
   const grid = document.getElementById("collection-grid");
   const search = (document.getElementById("filter-search").value || "").trim().toLowerCase();
   const rarity = document.getElementById("filter-rarity").value;
@@ -2473,10 +2530,13 @@ function renderCollection() {
   const country = document.getElementById("filter-country")?.value || "all";
   const source = document.getElementById("filter-source")?.value || "all";
   const onlyOwned = document.getElementById("filter-owned").checked;
+  const favorites = document.getElementById("filter-favorites").checked;
+  const ratings = state.quests.ratings || {};
   const onlyUpgradable = document.getElementById("filter-upgradable").checked;
 
   const counts = getCollectionCounts();
 
+  renderRemix(counts);
   // Compute ready-to-upgrade count across entire collection
   let readyUpgradeCount = 0;
   const effectiveAll = ALL_CARDS.map(base => {
@@ -2494,6 +2554,7 @@ function renderCollection() {
   }
 
   const filtered = effectiveAll.filter(({ eff, cnt, canUp }) => {
+    if (favorites && !(ratings[eff.id] >= 4)) return false;
     if (onlyOwned && !cnt) return false;
     if (onlyUpgradable && !canUp) return false;
     if (rarity !== "all" && eff.rarity !== rarity) return false;
@@ -2503,7 +2564,7 @@ function renderCollection() {
     if (source === "nf" && !eff.isNationalFinal) return false;
     if (search && !`${eff.artist} ${eff.song} ${eff.country} ${eff.nfName || ""}`.toLowerCase().includes(search)) return false;
     return true;
-  }).sort((a, b) => b.eff.ovr - a.eff.ovr || a.eff.season - b.eff.season);
+  }).sort((a, b) => (favorites && ratings[b.eff.id] - ratings[a.eff.id]) || b.eff.ovr - a.eff.ovr || a.eff.season - b.eff.season);
 
   const uniqueOwned = Object.keys(counts).length;
   document.getElementById("collection-counter").textContent =
@@ -2514,8 +2575,13 @@ function renderCollection() {
     return;
   }
 
-  const LIMIT = 60;
-  const showAll = Boolean(grid.dataset.showAll === "1" || search || rarity !== "all" || season !== "all" || country !== "all" || source !== "all" || onlyOwned || onlyUpgradable);
+  const filterKey = JSON.stringify([search,rarity,season,country,source,onlyOwned,onlyUpgradable,favorites]);
+  if (filterKey !== grid.dataset.filterKey) {
+    grid.dataset.filterKey = filterKey;
+    grid.dataset.limit = "36";
+  }
+  const LIMIT = Number(grid.dataset.limit);
+  const showAll = filtered.length <= LIMIT;
   const visible = showAll ? filtered : filtered.slice(0, LIMIT);
   const frag = document.createDocumentFragment();
   for (let i = 0; i < visible.length; i++) {
@@ -2534,9 +2600,9 @@ function renderCollection() {
     moreWrap.style.cssText = "grid-column:1/-1;text-align:center;margin-top:8px";
     const moreBtn = document.createElement("button");
     moreBtn.className = "btn btn-primary";
-    moreBtn.textContent = `Show All ${filtered.length} Cards`;
+    moreBtn.textContent = `${CURRENT_LANG==="ru"?"Показать ещё":"Show more"} · ${LIMIT}/${filtered.length}`;
     moreBtn.addEventListener("click", () => {
-      grid.dataset.showAll = "1";
+      grid.dataset.limit = String(LIMIT + 36);
       renderCollection();
     });
     moreWrap.appendChild(moreBtn);
@@ -3000,7 +3066,29 @@ async function renderLeaderboard() {
 }
 
 // ---------------- Card Detail, Upgrade & YouTube Modal ----------------
+function renderRating(card) {
+  const root = document.getElementById("rating-stars");
+  const current = state.quests.ratings?.[card.id] || 0;
+  root.innerHTML = `<b>${CURRENT_LANG==="ru"?"Моя оценка":"My rating"}</b><div>${[1,2,3,4,5].map(n =>
+    `<button type="button" aria-label="${n}/5" aria-pressed="${n===current}" data-score="${n}" class="${n<=current?"lit":""}">★</button>`
+  ).join("")}</div>`;
+  root.onclick = event => {
+    const score = Number(event.target.dataset.score);
+    if (!score || !requireAuthenticated()) return;
+    const ratings = state.quests.ratings ||= {};
+    if (ratings[card.id] === score) delete ratings[card.id];
+    else ratings[card.id] = score;
+    saveState();
+    renderRating(card);
+    renderCollection();
+  };
+}
+
+let detailRequest = 0;
 async function openCardDetailModal(baseCard) {
+  if (!requireAuthenticated()) return;
+  const request = ++detailRequest;
+  renderRating(baseCard);
   const modal = document.getElementById("detail-modal");
   const card = getEffectiveCard(baseCard);
 
@@ -3060,7 +3148,7 @@ async function openCardDetailModal(baseCard) {
     sellBtn.textContent = `Продать 1 повторку (+${sellVal} ${APP_CONFIG.CURRENCY_SYMBOL})`;
     sellBtn.onclick = () => {
       const idx = state.collection.indexOf(card.id);
-      if (idx !== -1) {
+      if (idx !== -1 && idx !== state.collection.lastIndexOf(card.id)) {
         state.collection.splice(idx, 1);
         state.coins += sellVal;
         saveState();
@@ -3079,6 +3167,7 @@ async function openCardDetailModal(baseCard) {
     editBtn.style.display = "inline-block";
     editBtn.onclick = () => {
       modal.classList.remove("open");
+      document.getElementById("detail-yt-wrap").replaceChildren();
       openAdminEditCard(baseCard);
     };
   } else {
@@ -3103,6 +3192,7 @@ async function openCardDetailModal(baseCard) {
 
   ytWrap.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:var(--muted);padding:16px;text-align:center">Поиск клипа на YouTube...</div>`;
   const videoId = await resolveCardYouTubeId(baseCard);
+  if (request !== detailRequest || !modal.classList.contains("open")) return;
   if (videoId) {
     document.querySelectorAll(`.tusc-card[data-card-id="${card.id}"] .card-thumb`).forEach(img => {
       img.src = getThumbnailUrl(videoId);
@@ -4362,10 +4452,10 @@ function applyLocalUserRecord(rec) {
   state.dailyStreak = rec.daily_streak || 0;
   state.freeDropsMsk = rec.free_drops_msk || null;
   state.freeDropsUsed = rec.free_drops_used || 0;
-  state.quests = rec.quests_data || state.quests;
+  state.quests = rec.quests_data || {};
   state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
   state.packInventory = Array.isArray(state.quests?.packInventory) ? [...state.quests.packInventory] : [];
-  state.avatarDataUrl = rec.avatar_url || state.quests?.avatarUrl || state.avatarDataUrl || "";
+  state.avatarDataUrl = rec.avatar_url || state.quests?.avatarUrl || "";
   state.lastIp = CLIENT_IDENTITY.ip || rec.last_ip || "";
   state.knownIps = mergeKnownIps(rec.known_ips, state.lastIp);
   state.deviceId = CLIENT_IDENTITY.deviceId || rec.device_id || "";
@@ -4461,9 +4551,9 @@ async function handleCloudUserSignedIn(user) {
       state.dailyStreak = profile.daily_streak || 0;
       state.freeDropsMsk = profile.free_drops_msk || null;
       state.freeDropsUsed = profile.free_drops_used || 0;
-      state.quests = profile.quests_data || state.quests;
+      state.quests = profile.quests_data || {};
       state.claimedCollectionSets = state.quests?.claimedCollectionSets || {};
-      state.avatarDataUrl = profile.avatar_url || state.quests?.avatarUrl || state.avatarDataUrl || "";
+      state.avatarDataUrl = profile.avatar_url || state.quests?.avatarUrl || "";
       if (Array.isArray(state.quests?.packInventory) && state.quests.packInventory.length > 0) {
         state.packInventory = [...state.quests.packInventory];
       } else if (profile.pack_counts && typeof profile.pack_counts === "object") {
@@ -4486,7 +4576,12 @@ async function handleCloudUserSignedIn(user) {
     }
   } else {
     // Genuinely new cloud account (profile row does not exist yet)
-    if (state._ownerId && state._ownerId !== user.id) {
+    if (state._ownerId !== user.id) {
+      state.quests = {};
+      state.avatarDataUrl = "";
+      state.claimedCollectionSets = {};
+      state.lastUsernameChangeAt = state.lastDailyMsk = state.freeDropsMsk = null;
+      state.dailyStreak = state.freeDropsUsed = 0;
       state.coins = APP_CONFIG.STARTING_COINS;
       state.ud = 0;
       state.collection = [];
@@ -4764,7 +4859,7 @@ function bindNavigation() {
   });
 
   document.getElementById("filter-search").addEventListener("input", debounce(renderCollection, 140));
-  ["filter-rarity", "filter-season", "filter-country", "filter-source", "filter-owned", "filter-upgradable"].forEach(id => {
+  ["filter-rarity", "filter-season", "filter-country", "filter-source", "filter-owned", "filter-upgradable", "filter-favorites"].forEach(id => {
     document.getElementById(id).addEventListener("change", renderCollection);
   });
 
@@ -4777,7 +4872,9 @@ function bindNavigation() {
 async function init() {
   loadLocalState();
   const cardsRes = await fetch("./data/cards.json");
+  if (!cardsRes.ok) throw new Error("Card catalog unavailable");
   const baseCards = await cardsRes.json();
+  if (!Array.isArray(baseCards) || !baseCards.length) throw new Error("Empty catalog");
 
   const mainSeasonsAvailable = new Set(
     baseCards.filter(c => !c.isNationalFinal && !c.hidden).map(c => c.season)
@@ -4786,8 +4883,11 @@ async function init() {
 
   const savedAdminCards = localStorage.getItem(CUSTOM_CARDS_KEY);
   if (savedAdminCards) {
-    const cached = JSON.parse(savedAdminCards);
+    let cached;
+    try { cached = JSON.parse(savedAdminCards); } catch {}
+    if (!Array.isArray(cached)) cached = [];
     const freshById = new Map(baseCards.map(c => [c.id, c]));
+    cached = cached.filter(c => c && typeof c.id === "string");
     const cachedIds = new Set(cached.map(c => c.id));
     cached.forEach(c => {
       const fresh = freshById.get(c.id);
@@ -4908,9 +5008,10 @@ function applyLanguage(lang) {
     document.getElementById("adm-users-refresh-btn").textContent = t("refreshBtn");
   }
 
+  renderTour();
   renderMyPacks();
   renderProfileSection();
-  renderCollectionBook();
+  if (document.querySelector("#sec-collection.active")) renderCollectionBook();
   renderDropSquadPicker();
   renderPacks();
   renderQuests();
@@ -4971,18 +5072,10 @@ function bindLanguagePicker() {
   applyLanguage(CURRENT_LANG);
   bindModals();
   bindAdminPanel();
-  renderPacks();
-  renderDifficultySelector();
-  renderCollection();
-  renderSquad();
-  updateTopbar();
   updateHeroStats();
   updateDailyNotificationDot();
   updateQuestsNotificationDot();
   updateCollectionNotifDot();
-  renderMyPacks();
-  renderProfileSection();
-  renderCollectionBook();
 
   // Apply initial clean URL route (/ShopPage, /MyProfilePage, /CollectionPage, /InventoryPage, etc.)
   const initialSp = new URLSearchParams(window.location.search);
@@ -5003,7 +5096,7 @@ function bindLanguagePicker() {
   refreshClientIdentity().catch(() => {});
 
   if (isSupabaseConfigured()) {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser().catch(() => null);
     if (user) {
       const ok = await handleCloudUserSignedIn(user);
       if (ok && resolveTabFromLocation() === "admin" && isAdminUser()) {
@@ -5055,7 +5148,7 @@ function bindCurrencyExchange() {
     const ucVal = Math.max(0, parseInt(ucInput?.value || "0", 10) || 0);
     if (ucPrev) ucPrev.textContent = `= ${(ucVal / 100).toFixed(2)} UD`;
     const udVal = Math.max(0, parseFloat(udInput?.value || "0") || 0);
-    if (udPrev) udPrev.textContent = `= ${Math.floor(udVal * 100)} UC`;
+    if (udPrev) udPrev.textContent = `= ${cents(udVal)} UC`;
   };
 
   ucInput?.addEventListener("input", updatePreviews);
@@ -5070,7 +5163,7 @@ function bindCurrencyExchange() {
   document.getElementById("ex-uc-to-ud-btn")?.addEventListener("click", () => {
     if (!requireAuthenticated()) return;
     const ucAmt = Math.floor(Number(ucInput?.value || 0));
-    if (ucAmt < 1) return toast("Enter at least 1 UC.");
+    if (!Number.isSafeInteger(ucAmt) || ucAmt < 1) return toast("Enter at least 1 UC.");
     if (state.coins < ucAmt) return toast(`Not enough UC (you have ${state.coins} UC).`);
     const udGain = Number((ucAmt / 100).toFixed(2));
     state.coins -= ucAmt;
@@ -5084,9 +5177,8 @@ function bindCurrencyExchange() {
     if (!requireAuthenticated()) return;
     const udAmt = Number(parseFloat(udInput?.value || "0").toFixed(2));
     if (udAmt < 0.01) return toast("Enter at least 0.01 UD.");
-    if ((state.ud || 0) + 0.0001 < udAmt) return toast(`Not enough UD (you have ${(state.ud || 0).toFixed(2)} UD).`);
-    const ucGain = Math.floor(udAmt * 100);
-    state.ud = Math.max(0, Number(((state.ud || 0) - udAmt).toFixed(2)));
+    const ucGain = cents(udAmt);
+    if (!spend(state, udAmt, false)) return toast(t("notEnoughCoins")("UD"));
     state.coins += ucGain;
     saveState();
     playCoin();
@@ -8037,10 +8129,10 @@ function bindRocketGame() {
     const cur = document.getElementById("rocket-currency").value;
     const bet = Math.max(1, parseInt(document.getElementById("rocket-bet").value, 10) || 1);
     const autoCash = parseFloat(document.getElementById("rocket-autocash")?.value || "0") || 0;
-    const bal = cur === "ud" ? (state.ud || 0) : state.coins;
+    const bal = cur === "ud" ? available(state)/100 : state.coins;
     if (bal < bet) return toast(t("notEnoughCoins")(cur.toUpperCase()));
 
-    if (cur === "ud") state.ud = Number((state.ud - bet).toFixed(2));
+    if (cur === "ud") { if (!spend(state, bet, false)) return; }
     else state.coins -= bet;
     saveState();
 
@@ -8799,6 +8891,7 @@ async function loadHomeLeaderboard(force = false) {
 }
 
 function renderHomeDashboard({ refreshLeaderboard = false } = {}) {
+  renderTour();
   if (!document.getElementById("sec-home")) return;
 
   // Welcome hero
@@ -9738,6 +9831,7 @@ function bindNewYearEvent() {
 const THEME_STORAGE_KEY = "ub_theme_colors_v38";
 
 const THEME_PRESETS = [
+  {id:"pulse", i18nKey:"presetPulse", bg:"#110d2c", surface:"#251c50", accent:"#60eaff", accent2:"#ffce31", text:"#fcfaff"},
   {
     id: "monochrome",
     i18nKey: "presetMono",
@@ -10081,7 +10175,7 @@ function loadSavedTheme() {
       }
     }
   } catch {}
-  applyThemeColors({ ...THEME_PRESETS[0], radius: 10, glassEnabled: true, glassAlpha: 62, motionFx: true }, { persist: false });
+  applyThemeColors({ ...THEME_PRESETS[0], radius: 18, glassEnabled: true, glassAlpha: 62, motionFx: true }, { persist: false });
 }
 
 function bindThemeCustomizer() {
@@ -10126,7 +10220,7 @@ function bindThemeCustomizer() {
   });
 
   document.getElementById("theme-reset-btn")?.addEventListener("click", () => {
-    applyThemeColors({ ...THEME_PRESETS[0], radius: 10, glassEnabled: true, glassAlpha: 62, motionFx: true });
+    applyThemeColors({ ...THEME_PRESETS[0], radius: 18, glassEnabled: true, glassAlpha: 62, motionFx: true });
     toast(t("themeResetToast"));
   });
 }
@@ -10415,7 +10509,16 @@ async function initLiveOnlineCounter() {
 }
 
 bindRocketGame();
-init();
+const renderTour = installTour({
+  profile: () => state, catalog: () => ALL_CARDS, effective: c => getEffectiveCard(c),
+  refreshDay: ensureMskDailyFreshness, save: saveState, authenticated: isAuthenticatedPlayer,
+  language: () => CURRENT_LANG, esc: escapeHtml
+});
+init().catch(err => {
+  console.error(err);
+  document.getElementById("auth-gate-loading").innerHTML = '<button type="button" class="pulse-btn">Повторить / Retry</button>';
+  document.querySelector("#auth-gate-loading button").onclick = () => location.reload();
+});
 initUpdateChecker();
 initLiveOnlineCounter();
 
@@ -10457,7 +10560,7 @@ function buyNextTimeRewardUpgrade() {
   if ((state.ud || 0) + 0.0001 < nextTier.udCost) {
     return toast(t("notEnoughCoins")(`${nextTier.udCost} UD`));
   }
-  state.ud = Math.max(0, Number(((state.ud || 0) - nextTier.udCost).toFixed(2)));
+  if (!spend(state, nextTier.udCost)) return;
   state.quests.timeRewardLevel = nextTier.level;
   saveState();
   playWin();
@@ -10476,13 +10579,15 @@ function renderTimeRewardUI() {
   const earnedEl = document.getElementById("home-time-earned");
   const upBtn = document.getElementById("home-time-upgrade-btn");
 
-  if (rateEl) rateEl.textContent = String(tier.rate);
+  const today = state.quests.dailyProgress.timeUC || 0;
+  const capped = today >= TIME_LIMIT;
+  if (rateEl) rateEl.textContent = String(capped ? 0 : tier.rate);
   if (statusEl) {
     statusEl.textContent = timeRewIsAfk ? t("timeRewAfk") : t("timeRewActive");
     statusEl.className = `home-pill ${timeRewIsAfk ? "is-afk" : "is-ready"}`;
   }
   const secsLeft = Math.max(1, 60 - timeRewSecAccum);
-  if (nextEl) nextEl.textContent = timeRewIsAfk ? t("timeRewAfk") : t("timeRewNextIn")(secsLeft);
+  if (nextEl) nextEl.textContent = (capped ? "00:00 MSK" : timeRewIsAfk ? t("timeRewAfk") : t("timeRewNextIn")(secsLeft)) + " · " + today + "/" + TIME_LIMIT + " UC";
   if (barEl) barEl.style.width = `${Math.min(100, Math.round((timeRewSecAccum / 60) * 100))}%`;
   const totalUc = Number(state.quests?.timeRewardTotalUc || 0);
   const totalMin = Number(state.quests?.timeRewardMinutes || 0);
@@ -10524,6 +10629,7 @@ function renderTimeUpgradeShop() {
 
   wrap.innerHTML = `
     <div class="time-steps-row">${tilesHtml}</div>
+    <p>${CURRENT_LANG==="ru"?"Улучшения ускоряют заработок. Общий лимит за активность":"Upgrades increase earning speed. Total daily activity limit"} · ${TIME_LIMIT} UC / 00:00 MSK</p>
     <div class="time-shop-footer">
       <div style="font-size:0.84rem;color:var(--muted)">
         <strong style="color:var(--text)">${curTier.rate} ${escapeHtml(t("timeRewPerMin"))}</strong> •
@@ -10567,6 +10673,15 @@ function initActiveTimeRewards() {
     if (!isAuthenticatedPlayer()) return;
     const idleMs = Date.now() - timeRewLastActivityAt;
     const isAfkNow = document.hidden || idleMs >= AFK_LIMIT_MS;
+    if (document.hidden) return;
+    const previousDate = state.quests.dailyDateMsk;
+    ensureMskDailyFreshness();
+    if (previousDate !== state.quests.dailyDateMsk) {
+      renderTour();
+      renderPacks();
+      renderQuests();
+      renderCollection();
+    }
     timeRewIsAfk = isAfkNow;
 
     if (!isAfkNow) {
@@ -10574,15 +10689,15 @@ function initActiveTimeRewards() {
       if (timeRewSecAccum >= 60) {
         timeRewSecAccum = 0;
         const tier = getCurrentTimeRewardTier();
-        state.coins += tier.rate;
+        const paid = grantLimited(state.quests.dailyProgress, "timeUC", tier.rate, TIME_LIMIT);
+        state.coins += paid;
         state.quests.timeRewardMinutes = Number(state.quests.timeRewardMinutes || 0) + 1;
-        state.quests.timeRewardTotalUc = Number(state.quests.timeRewardTotalUc || 0) + tier.rate;
+        state.quests.timeRewardTotalUc = Number(state.quests.timeRewardTotalUc || 0) + paid;
         if (typeof trackUnitedPassAction === "function") {
           trackUnitedPassAction("activeMinutes", 1);
         }
         saveState();
-        playCoin();
-        toast(t("timeRewToast")(tier.rate));
+        if (paid) { playCoin(); toast(t("timeRewToast")(paid)); }
       }
     }
     renderTimeRewardUI();
